@@ -1,6 +1,8 @@
 package com.github.wellch4n.oops.infrastructure.kubernetes.informer;
 
+import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
 import com.github.wellch4n.oops.application.event.EnvironmentConfigChangedEvent;
+import com.github.wellch4n.oops.application.event.PipelineBuildJobEvent;
 import com.github.wellch4n.oops.application.port.repository.EnvironmentRepository;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesClients;
@@ -8,6 +10,7 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.apps.StatefulSet;
 import io.fabric8.kubernetes.api.model.batch.v1.Job;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.informers.SharedIndexInformer;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Duration;
@@ -35,8 +38,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Manages per-environment {@link io.fabric8.kubernetes.client.informers.SharedIndexInformer} bundles on this
- * OOPS server.
+ * Manages per-environment {@link SharedIndexInformer} bundles on this OOPS server.
  *
  * <p>Each OOPS instance in a multi-server deployment runs its own informer bundles (because HTTP/SSE traffic and
  * pipeline work can land on any node). Every bundle owns a dedicated long-lived {@link KubernetesClient} separate
@@ -128,7 +130,9 @@ public class KubernetesInformerManager {
         this.bundleFactory = bundleFactory;
         this.dispatchExecutor = dispatchExecutor;
         this.clock = clock;
-        this.ownedExecutor = ownsExecutor && dispatchExecutor instanceof ExecutorService es ? es : null;
+        this.ownedExecutor = ownsExecutor && dispatchExecutor instanceof ExecutorService executorService
+                ? executorService
+                : null;
         this.lifecycleHooks = new EnvironmentInformers.LifecycleHooks() {
             @Override
             public void onBuildJobEvent(PipelineBuildJobEvent event) {
@@ -414,9 +418,9 @@ public class KubernetesInformerManager {
             rebuildCooldowns.remove(name);
             return false;
         }
-        CooldownEntry cooldown = rebuildCooldowns.compute(name, (_, prev) ->
-                (prev != null && prev.fingerprint().equals(fingerprint))
-                        ? prev
+        CooldownEntry cooldown = rebuildCooldowns.compute(name, (_, previous) ->
+                (previous != null && previous.fingerprint().equals(fingerprint))
+                        ? previous
                         : new CooldownEntry(fingerprint, now.plus(REBUILD_COOLDOWN)));
         if (now.isBefore(cooldown.retryAfter()) || bundle.hasActiveSubscribers()) {
             return false;

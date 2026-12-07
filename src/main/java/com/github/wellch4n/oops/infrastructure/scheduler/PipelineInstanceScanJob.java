@@ -12,12 +12,12 @@ import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.delivery.PipelineStateMachine;
 import com.github.wellch4n.oops.domain.environment.Environment;
+import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
+import com.github.wellch4n.oops.application.event.PipelineBuildJobEvent;
 import com.github.wellch4n.oops.application.event.PipelineNotificationEvent;
 import com.github.wellch4n.oops.application.event.PipelineNotificationType;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
-import com.github.wellch4n.oops.infrastructure.kubernetes.informer.ApplicationWorkloadEvent;
-import com.github.wellch4n.oops.infrastructure.kubernetes.informer.PipelineBuildJobEvent;
 import com.github.wellch4n.oops.infrastructure.lock.NamedLockRegistry;
 import com.github.wellch4n.oops.application.service.EnvironmentService;
 import com.github.wellch4n.oops.shared.exception.EnvironmentUnreachableException;
@@ -67,7 +67,7 @@ public class PipelineInstanceScanJob {
     private static final List<PipelineStatus> ACTIVE_STATUSES = List.of(
             PipelineStatus.RUNNING, PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT);
 
-    private record WorkloadTarget(String environmentName, String namespace, String applicationName) {
+    private record WorkloadTarget(String environment, String namespace, String applicationName) {
     }
 
     private final AtomicBoolean pipelineJobScanInProgress = new AtomicBoolean(false);
@@ -129,8 +129,8 @@ public class PipelineInstanceScanJob {
         if (shuttingDown.get()) {
             return;
         }
-        if (event != null && !StringUtils.isAnyBlank(event.environmentName(), event.namespace(), event.applicationName())) {
-            pendingRolloutTargets.add(new WorkloadTarget(event.environmentName(), event.namespace(), event.applicationName()));
+        if (event != null && !StringUtils.isAnyBlank(event.environment(), event.namespace(), event.applicationName())) {
+            pendingRolloutTargets.add(new WorkloadTarget(event.environment(), event.namespace(), event.applicationName()));
         } else {
             fullRolloutScanPending.set(true);
         }

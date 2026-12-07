@@ -34,10 +34,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -407,8 +409,8 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
     private InformerAwaitResult awaitPodFromInformer(
             Environment environment,
             String jobName,
-            java.util.function.Predicate<Pod> matchPredicate,
-            java.util.function.Predicate<Pod> terminalPredicate,
+            Predicate<Pod> matchPredicate,
+            Predicate<Pod> terminalPredicate,
             EventStreamSink sink,
             KubernetesStreamHandle handle
     ) throws InterruptedException {
@@ -440,7 +442,7 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
                     return outcome.get(1, TimeUnit.SECONDS);
                 } catch (TimeoutException _) {
                     // Re-check sink liveness each second.
-                } catch (java.util.concurrent.ExecutionException _) {
+                } catch (ExecutionException _) {
                     return InformerAwaitResult.unavailable();
                 }
             }

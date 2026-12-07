@@ -1,5 +1,7 @@
 package com.github.wellch4n.oops.infrastructure.kubernetes.informer;
 
+import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
+import com.github.wellch4n.oops.application.event.PipelineBuildJobEvent;
 import com.github.wellch4n.oops.application.port.PipelineJobStatus;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.OopsTypes;
@@ -689,10 +691,10 @@ final class EnvironmentInformers implements AutoCloseable {
                 if (containers != null) {
                     minimalPodSpec.setContainers(containers.stream()
                             .filter(Objects::nonNull)
-                            .map(c -> {
+                            .map(container -> {
                                 Container minimal = new Container();
-                                minimal.setName(c.getName());
-                                minimal.setImage(c.getImage());
+                                minimal.setName(container.getName());
+                                minimal.setImage(container.getImage());
                                 return minimal;
                             })
                             .toList());
@@ -843,7 +845,7 @@ final class EnvironmentInformers implements AutoCloseable {
         return statefulSet.getMetadata().getAnnotations().get(StatefulSetProcessor.PIPELINE_ID_ANNOTATION);
     }
 
-    private static String label(io.fabric8.kubernetes.api.model.HasMetadata resource, String key) {
+    private static String label(HasMetadata resource, String key) {
         if (resource == null || resource.getMetadata() == null || resource.getMetadata().getLabels() == null) {
             return null;
         }

@@ -6,6 +6,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
+import com.github.wellch4n.oops.application.event.PipelineBuildJobEvent;
 import com.github.wellch4n.oops.application.port.repository.EnvironmentRepository;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PipelineBuildPod;
@@ -26,6 +28,7 @@ import io.fabric8.kubernetes.client.informers.cache.Store;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,7 +66,7 @@ class KubernetesInformerManagerTests {
             }
 
             @Override
-            public Clock withZone(java.time.ZoneId zone) {
+            public Clock withZone(ZoneId zone) {
                 return this;
             }
 
@@ -427,7 +431,7 @@ class KubernetesInformerManagerTests {
 
         FakeBundle(String name,
                    EnvironmentInformers.Fingerprint fingerprint,
-                   java.util.concurrent.Executor executor,
+                   Executor executor,
                    EnvironmentInformers.LifecycleHooks hooks) {
             configureLive(appPods, appPodsStopped, appPodHandler);
             configureLive(appStatefulSets, new CompletableFuture<>(), appStsHandler);

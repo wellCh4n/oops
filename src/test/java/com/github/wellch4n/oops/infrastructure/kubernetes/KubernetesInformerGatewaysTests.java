@@ -178,7 +178,7 @@ class KubernetesInformerGatewaysTests {
     }
 
     @Test
-    void findLiveCurrentImageBypassesStaleInformerCacheForNamespaceMigration() {
+    void snapshotDeployedImageBypassesStaleInformerCacheForNamespaceMigration() {
         KubernetesClientPool clientPool = mock(KubernetesClientPool.class);
         KubernetesInformerManager informerManager = mock(KubernetesInformerManager.class);
         KubernetesApplicationRuntimeGateway gateway = new KubernetesApplicationRuntimeGateway(clientPool, informerManager);
@@ -198,7 +198,7 @@ class KubernetesInformerGatewaysTests {
                 .build();
         mockStatefulSetAndPodsGet(clientPool, env, "team", "shop", liveOnApi, List.of());
 
-        assertThat(gateway.findLiveCurrentImage(env, "team", "shop")).isEqualTo("registry.local/shop:v2");
+        assertThat(gateway.snapshotDeployedImage(env, "team", "shop")).isEqualTo("registry.local/shop:v2");
         verify(informerManager, never()).findApplicationStatefulSet(any(), any(), any());
     }
 

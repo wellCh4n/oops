@@ -73,7 +73,6 @@ public class EnvironmentService {
         syncDockerHubSecret(existingEnvironment);
         syncGitCredentialSecret(existingEnvironment);
         environmentRepository.saveAndFlush(existingEnvironment);
-        eventPublisher.publishEvent(new EnvironmentConfigChangedEvent(existingEnvironment.getName()));
         return true;
     }
 

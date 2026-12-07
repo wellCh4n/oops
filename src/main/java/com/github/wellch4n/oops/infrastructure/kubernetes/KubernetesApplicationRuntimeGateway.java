@@ -510,7 +510,7 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
     }
 
     @Override
-    public String findLiveCurrentImage(Environment environment, String namespace, String applicationName) {
+    public String snapshotDeployedImage(Environment environment, String namespace, String applicationName) {
         return extractContainerImage(fetchStatefulSetDirect(environment, namespace, applicationName), applicationName);
     }
 
@@ -539,17 +539,12 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
     }
 
     @Override
-    public DeploymentHealth getDeploymentHealth(Environment environment, String namespace, String applicationName) {
-        return getDeploymentHealth(environment, namespace, applicationName, null);
-    }
-
-    @Override
     public DeploymentHealth getDeploymentHealth(Environment environment,
                                                 String namespace,
                                                 String applicationName,
-                                                String expectedPipelineId) {
+                                                String pipelineId) {
         ResolvedStatefulSet resolved = resolveStatefulSetForHealth(
-                environment, namespace, applicationName, expectedPipelineId);
+                environment, namespace, applicationName, pipelineId);
         StatefulSet statefulSet = resolved.statefulSet();
         if (statefulSet == null) {
             return new DeploymentHealth(true, false, null, null, null, null);
