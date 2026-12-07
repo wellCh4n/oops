@@ -346,6 +346,8 @@ export type ApplicationStatusEvents = {
   status: ApplicationPodStatus[]
 }
 
+const SNAPSHOT_SSE_HIDDEN_PAUSE_MS = 30_000
+
 export const watchApplicationStatus = (
   namespace: string,
   name: string,
@@ -354,6 +356,7 @@ export const watchApplicationStatus = (
 ): (() => void) => {
   return watchSse<ApplicationStatusEvents>({
     url: `/api/namespaces/${namespace}/applications/${name}/status/watch?environment=${encodeURIComponent(env)}`,
+    pauseWhenHiddenAfterMs: SNAPSHOT_SSE_HIDDEN_PAUSE_MS,
     ...options,
   })
 }

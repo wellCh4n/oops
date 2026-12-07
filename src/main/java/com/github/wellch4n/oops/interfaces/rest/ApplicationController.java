@@ -285,7 +285,9 @@ public class ApplicationController {
     public SseEmitter watchApplicationStatus(@PathVariable String namespace,
                                               @PathVariable String name,
                                               @RequestParam String environment) {
-        return applicationService.watchApplicationStatus(namespace, name, environment);
+        SseEventStream stream = new SseEventStream();
+        stream.attach(applicationService.watchApplicationStatus(namespace, name, environment, stream));
+        return stream.emitter();
     }
 
     /**

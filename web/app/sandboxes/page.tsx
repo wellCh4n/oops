@@ -16,6 +16,7 @@ import { Switch } from "@/components/ui/switch"
 import { Copyable } from "@/components/ui/copyable"
 import { ContentPage } from "@/components/content-page"
 import { TableForm } from "@/components/ui/table-form"
+import { usePolling } from "@/hooks/use-polling"
 import { DataTable } from "@/components/ui/data-table"
 import { SelectWithSearch } from "@/components/ui/select-with-search"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -107,14 +108,16 @@ function SandboxesContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const fetchSandboxes = useCallback(async () => {
-    if (!envFilter) return
+  const fetchSandboxes = useCallback(async (): Promise<boolean> => {
+    if (!envFilter) return true
     setLoading(true)
     try {
       const res = await listSandboxes(envFilter)
       setSandboxes(res.data ?? [])
+      return true
     } catch {
       toast.error(t("sandbox.fetchError"))
+      return false
     } finally {
       setLoading(false)
       setInitialLoad(false)
@@ -125,12 +128,16 @@ function SandboxesContent() {
     fetchSandboxes()
   }, [fetchSandboxes])
 
-  useEffect(() => {
-    const hasPending = sandboxes.some((sandbox) => sandbox.status === "PENDING" || sandbox.status === "TERMINATING")
-    if (!hasPending) return
-    const timer = setInterval(fetchSandboxes, 5000)
-    return () => clearInterval(timer)
-  }, [sandboxes, fetchSandboxes])
+  const hasPendingSandboxes = sandboxes.some(
+    (sandbox) => sandbox.status === "PENDING" || sandbox.status === "TERMINATING"
+  )
+
+  usePolling(fetchSandboxes, {
+    intervalMs: 5000,
+    enabled: hasPendingSandboxes && Boolean(envFilter),
+    immediate: false,
+    resetKey: envFilter,
+  })
 
   const filteredSandboxes = useMemo(() => {
     const keyword = nameFilter.trim().toLowerCase()

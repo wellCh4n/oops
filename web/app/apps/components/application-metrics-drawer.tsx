@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts"
 import { Loader2, RefreshCw, X } from "lucide-react"
 
@@ -30,6 +30,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { useLanguage } from "@/contexts/language-context"
+import { usePolling } from "@/hooks/use-polling"
 import { isAdmin } from "@/lib/auth"
 
 const RANGES: MetricHistoryRange[] = ["30m", "1h", "6h", "24h"]
@@ -138,13 +139,9 @@ export function ApplicationMetricsDrawer({
     ApplicationRuntimeSpecEnvironmentConfig | null
   >(null)
 
-  // Only the first load of a given range should blank the charts; the periodic refresh swaps the data in place so
-  // the drawer does not flash a spinner every 30 seconds.
-  const hasLoadedRef = useRef(false)
-
   const load = useCallback(
-    async (showSpinner: boolean) => {
-      if (!environment) return
+    async (showSpinner: boolean): Promise<boolean> => {
+      if (!environment) return true
       if (showSpinner) setLoading(true)
       try {
         const response = await getApplicationMetricsHistory(
@@ -157,33 +154,26 @@ export function ApplicationMetricsDrawer({
         if (response.success && response.data) {
           setHistory(response.data)
           setError(null)
-        } else {
-          setError(response.message || t("apps.metrics.fetchError"))
+          return true
         }
+        setError(response.message || t("apps.metrics.fetchError"))
+        return false
       } catch {
         setError(t("apps.metrics.fetchError"))
+        return false
       } finally {
         setLoading(false)
-        hasLoadedRef.current = true
       }
     },
     [namespace, applicationName, environment, range, aggregation, t]
   )
 
-  useEffect(() => {
-    if (!open) {
-      hasLoadedRef.current = false
-      return
-    }
-    load(!hasLoadedRef.current)
-    const timer = setInterval(() => load(false), REFRESH_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [open, load])
-
-  // Reset to a first-load spinner whenever the query changes, since the previous range's data is not comparable.
-  useEffect(() => {
-    hasLoadedRef.current = false
-  }, [range, aggregation, environment])
+  // Only the first load of a given open/query shows a spinner; periodic refreshes swap data in place.
+  usePolling(({ isInitial }) => load(isInitial), {
+    intervalMs: REFRESH_INTERVAL_MS,
+    enabled: open && Boolean(environment),
+    resetKey: `${namespace}:${applicationName}:${environment}:${range}:${aggregation}`,
+  })
 
   // Configured request/limit levels, drawn as guide lines. They only change when someone edits the runtime spec, so
   // this is fetched once per open rather than on the refresh tick.

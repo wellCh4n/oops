@@ -5,18 +5,22 @@ import com.github.wellch4n.oops.application.dto.ApplicationEventView;
 import com.github.wellch4n.oops.application.dto.ApplicationPodStatusView;
 import com.github.wellch4n.oops.application.dto.DeploymentHealth;
 import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
+import com.github.wellch4n.oops.application.port.EventStreamSink;
 import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.OopsTypes;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PodStates;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.RolloutUnsticker;
+import com.github.wellch4n.oops.infrastructure.kubernetes.stream.KubernetesStreamHandle;
 import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.StatefulSetProcessor;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
+import io.fabric8.kubernetes.api.model.ListOptionsBuilder;
 import io.fabric8.kubernetes.api.model.MicroTime;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.ObjectReference;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodCondition;
+import io.fabric8.kubernetes.api.model.PodList;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.ResourceRequirements;
 import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
@@ -26,6 +30,7 @@ import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.Watch;
 import io.fabric8.kubernetes.client.Watcher;
 import io.fabric8.kubernetes.client.WatcherException;
+import java.io.IOException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -40,12 +45,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Slf4j
 @Component
@@ -184,115 +187,116 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
                 .toList();
     }
 
+    private static final String STATUS_EVENT = "status";
+
     @Override
-    public SseEmitter watchPodStatuses(Environment environment, String namespace, String applicationName) {
-        SseEmitter emitter = new SseEmitter(0L);
-        AtomicBoolean closed = new AtomicBoolean(false);
-        Map<String, ApplicationPodStatusView> state = new ConcurrentHashMap<>();
-
-        // Non-pooled client: lifecycle tied to this SSE connection
-        KubernetesClient client = KubernetesClients.from(environment.getKubernetesApiServer());
-
-        Runnable cleanup = () -> {
-            if (closed.compareAndSet(false, true)) {
-                try { client.close(); } catch (Exception _) {}
-            }
-        };
-        emitter.onCompletion(cleanup);
-        emitter.onTimeout(cleanup);
-        emitter.onError(error -> {
-            log.warn("SSE error watching pod statuses for {}/{}: {}", namespace, applicationName, error.getMessage());
-            cleanup.run();
-        });
-
-        // Keepalive: the SSE comment line, which the browser discards without raising an event.
-        // Keeps the connection warm through idle proxies and lets us detect dead clients within
-        // ~25s (a failed send triggers cleanup).
+    public AutoCloseable watchPodStatuses(Environment environment, String namespace, String applicationName, EventStreamSink sink) {
+        KubernetesStreamHandle handle = new KubernetesStreamHandle();
         Thread.startVirtualThread(() -> {
-            while (!closed.get()) {
-                try {
-                    Thread.sleep(25_000);
-                    if (closed.get()) {
-                        return;
-                    }
-                    emitter.send(SseEmitter.event().comment("keepalive"));
-                } catch (InterruptedException _) {
-                    Thread.currentThread().interrupt();
-                    return;
-                } catch (Exception _) {
-                    // Receiver disconnected — emitter callbacks will clean up
-                    return;
-                }
-            }
-        });
-
-        Thread.startVirtualThread(() -> {
+            KubernetesClient client = null;
             try {
-                var podsResource = client.pods()
-                        .inNamespace(namespace)
-                        .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
-                        .withLabel(APPLICATION_NAME_LABEL, applicationName);
+                client = KubernetesClients.from(environment.getKubernetesApiServer());
+                watchPodStatuses(client, namespace, applicationName, sink, handle);
+            } catch (Exception exception) {
+                log.error("Failed to start pod status watch for {}/{}", namespace, applicationName, exception);
+                if (client != null) {
+                    handle.add(client);
+                }
+                closeQuietly(sink, handle);
+            }
+        });
+        return handle;
+    }
 
-                var initial = podsResource.list();
+    void watchPodStatuses(
+            KubernetesClient client,
+            String namespace,
+            String applicationName,
+            EventStreamSink sink,
+            KubernetesStreamHandle handle
+    ) {
+        handle.add(client);
+        Map<String, ApplicationPodStatusView> state = new ConcurrentHashMap<>();
+        try {
+            var podsResource = client.pods()
+                    .inNamespace(namespace)
+                    .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
+                    .withLabel(APPLICATION_NAME_LABEL, applicationName);
+
+            PodList initial = podsResource.list();
+            if (initial != null && initial.getItems() != null) {
                 for (Pod pod : initial.getItems()) {
                     state.put(pod.getMetadata().getName(), toView(pod));
                 }
-                send(emitter, state.values());
+            }
+            if (!handle.isOpen(sink)) {
+                handle.close();
+                return;
+            }
+            sendPodStatusSnapshot(sink, state.values());
 
-                Watch watch = podsResource.watch(new Watcher<>() {
-                    @Override
-                    public void eventReceived(Action action, Pod pod) {
-                        if (closed.get()) {
-                            return;
-                        }
-                        String podName = pod.getMetadata().getName();
-                        switch (action) {
-                            case ADDED, MODIFIED -> state.put(podName, toView(pod));
-                            case DELETED -> state.remove(podName);
-                            default -> {
+            // Watching from the list's resourceVersion avoids missing events between list and watch,
+            // and stops Kubernetes from replaying the initial pods a second time.
+            String resourceVersion = (initial == null || initial.getMetadata() == null)
+                    ? null
+                    : initial.getMetadata().getResourceVersion();
+            Watch watch = podsResource.watch(
+                    new ListOptionsBuilder().withResourceVersion(resourceVersion).build(),
+                    new Watcher<>() {
+                        @Override
+                        public void eventReceived(Action action, Pod pod) {
+                            if (!handle.isOpen(sink)) {
                                 return;
                             }
+                            String podName = pod.getMetadata().getName();
+                            switch (action) {
+                                case ADDED, MODIFIED -> state.put(podName, toView(pod));
+                                case DELETED -> state.remove(podName);
+                                default -> {
+                                    return;
+                                }
+                            }
+                            try {
+                                sendPodStatusSnapshot(sink, state.values());
+                            } catch (IOException _) {
+                                handle.close();
+                            }
                         }
-                        send(emitter, state.values());
-                    }
 
-                    @Override
-                    public void onClose(WatcherException cause) {
-                        if (cause != null) {
-                            log.info("Pod watch closed for {}/{}: {}", namespace, applicationName, cause.getMessage());
-                            emitter.completeWithError(cause);
-                        } else {
-                            emitter.complete();
+                        @Override
+                        public void onClose(WatcherException cause) {
+                            if (!handle.isOpen(sink)) {
+                                return;
+                            }
+                            if (cause != null) {
+                                log.info("Pod watch closed for {}/{}: {}", namespace, applicationName, cause.getMessage());
+                            }
+                            // Ending the response without an "end" event lets EventSource reconnect
+                            // and resume from a fresh snapshot.
+                            closeQuietly(sink, handle);
                         }
-                        cleanup.run();
                     }
-                });
-
-                emitter.onCompletion(() -> {
-                    try { watch.close(); } catch (Exception _) {}
-                });
-                emitter.onTimeout(() -> {
-                    try { watch.close(); } catch (Exception _) {}
-                });
-                emitter.onError(_ -> {
-                    try { watch.close(); } catch (Exception _) {}
-                });
-            } catch (Exception e) {
-                log.error("Failed to start pod status watch for {}/{}", namespace, applicationName, e);
-                emitter.completeWithError(e);
-                cleanup.run();
-            }
-        });
-
-        return emitter;
+            );
+            handle.add(watch);
+        } catch (Exception exception) {
+            log.error("Failed to watch pod statuses for {}/{}", namespace, applicationName, exception);
+            closeQuietly(sink, handle);
+        }
     }
 
-    private void send(SseEmitter emitter, Collection<ApplicationPodStatusView> snapshot) {
+    private void sendPodStatusSnapshot(EventStreamSink sink, Collection<ApplicationPodStatusView> snapshot) throws IOException {
+        List<ApplicationPodStatusView> ordered = snapshot.stream()
+                .sorted(Comparator.comparing(ApplicationPodStatusView::getName, Comparator.nullsLast(String::compareTo)))
+                .toList();
+        sink.send(STATUS_EVENT, null, objectMapper.writeValueAsString(ordered));
+    }
+
+    private void closeQuietly(EventStreamSink sink, KubernetesStreamHandle handle) {
         try {
-            emitter.send(SseEmitter.event().name("status").data(objectMapper.writeValueAsString(snapshot)));
-        } catch (Exception e) {
-            // Receiver disconnected — let the emitter callbacks handle cleanup
-            emitter.completeWithError(e);
+            sink.close();
+        } catch (IOException _) {
+        } finally {
+            handle.close();
         }
     }
 

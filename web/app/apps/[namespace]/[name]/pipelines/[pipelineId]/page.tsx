@@ -2,7 +2,7 @@
 
 import { use, useState, useEffect, useRef, useMemo, useCallback, Fragment } from "react"
 import { getPipeline, deployPipeline, stopPipeline, watchPipelineSteps, streamPipelineStepLog } from "@/lib/api/pipelines"
-import { getApplicationStatus, getClusterDomain } from "@/lib/api/applications"
+import { getApplicationStatus, getClusterDomain, watchApplicationStatus } from "@/lib/api/applications"
 import { Pipeline, ApplicationPodStatus, ClusterDomainInfo, PipelineStepStatus } from "@/lib/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -39,6 +39,9 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { shortImageName } from "@/lib/utils"
 import { ApplicationEventsPanel } from "@/app/apps/components/application-events-panel"
+import { usePolling } from "@/hooks/use-polling"
+
+const TERMINAL_PIPELINE_STATUSES = new Set(["SUCCEEDED", "ERROR", "STOPPED"])
 
 interface LogRow {
   id: number
@@ -181,6 +184,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
   const [streamLost, setStreamLost] = useState(false)
   const [podStatuses, setPodStatuses] = useState<ApplicationPodStatus[]>([])
   const [statusLoading, setStatusLoading] = useState(false)
+  const podStatusLoadedKeyRef = useRef<string | null>(null)
   const [errorLogsMenuOpen, setErrorLogsMenuOpen] = useState(false)
   const [clusterDomain, setClusterDomain] = useState<ClusterDomainInfo | null>(null)
   const { t } = useLanguage()
@@ -191,17 +195,35 @@ export default function PipelineDetailPage({ params }: PageProps) {
   const isImagePublish = pipeline?.publishType === "IMAGE"
   const hasBuild = pipeline !== null && !isRollback && !isImagePublish
   const buildLogAvailable = hasBuild
+  const isPipelineTerminal = pipeline !== null && TERMINAL_PIPELINE_STATUSES.has(pipeline.status)
+  const pipelineEnvironment = pipeline?.environment
+  const hasReachedDeploy =
+    pipeline !== null &&
+    (pipeline.status === "DEPLOYING" || pipeline.status === "ROLLING_OUT" || pipeline.status === "SUCCEEDED")
+  const shouldWatchPodStatus =
+    pipeline !== null && (pipeline.status === "DEPLOYING" || pipeline.status === "ROLLING_OUT")
 
-  const fetchPipeline = useCallback(async () => {
+  const fetchPipeline = useCallback(async (): Promise<boolean> => {
     try {
       const res = await getPipeline(namespace, name, pipelineId)
       if (res.data) {
         setPipeline(res.data)
       }
+      return true
     } catch {
       toast.error(t("apps.pipeline.fetchError"))
+      return false
     }
   }, [namespace, name, pipelineId, t])
+
+  const fetchPipelineRef = useRef(fetchPipeline)
+  const isPipelineTerminalRef = useRef(isPipelineTerminal)
+  useEffect(() => {
+    fetchPipelineRef.current = fetchPipeline
+  }, [fetchPipeline])
+  useEffect(() => {
+    isPipelineTerminalRef.current = isPipelineTerminal
+  }, [isPipelineTerminal])
 
   const handleDeploy = async () => {
     try {
@@ -227,37 +249,76 @@ export default function PipelineDetailPage({ params }: PageProps) {
     }
   }
 
-  useEffect(() => {
-    const interval = setInterval(fetchPipeline, 5000)
-    const initialTimeout = setTimeout(fetchPipeline, 0)
-    return () => {
-      clearInterval(interval)
-      clearTimeout(initialTimeout)
-    }
-  }, [fetchPipeline])
+  usePolling(fetchPipeline, {
+    intervalMs: 5000,
+    repeat: !isPipelineTerminal,
+    resetKey: `${namespace}:${name}:${pipelineId}`,
+  })
 
-  // Poll application status when pipeline environment is known
+  // Cluster domains rarely change: fetch once when the environment is known, and re-fetch once
+  // when the pipeline reaches deploy/succeeded in case this release created the Service/Ingress.
   useEffect(() => {
-    if (!pipeline?.environment) return
-
-    const env = pipeline.environment
-    const loadStatus = (showLoading = false) => {
-      if (showLoading) setStatusLoading(true)
-      getApplicationStatus(namespace, name, env)
-        .then(res => setPodStatuses(res.data ?? []))
-        .catch(() => setPodStatuses([]))
-        .finally(() => { if (showLoading) setStatusLoading(false) })
-      getClusterDomain(namespace, name, env)
-        .then(res => setClusterDomain(res.data ?? null))
-        .catch(() => setClusterDomain(null))
-    }
-    const intervalId = setInterval(() => loadStatus(false), 1000)
-    const initialTimeout = setTimeout(() => loadStatus(true), 0)
+    if (!pipelineEnvironment) return
+    let cancelled = false
+    getClusterDomain(namespace, name, pipelineEnvironment)
+      .then((res) => {
+        if (!cancelled) setClusterDomain(res.data ?? null)
+      })
+      .catch(() => {
+        if (!cancelled) setClusterDomain(null)
+      })
     return () => {
-      clearInterval(intervalId)
-      clearTimeout(initialTimeout)
+      cancelled = true
     }
-  }, [namespace, name, pipeline?.environment])
+  }, [namespace, name, pipelineEnvironment, hasReachedDeploy])
+
+  // Stream live pod status via SSE during deploy/rollout (when build streams are already closed,
+  // avoiding 3 concurrent SSE streams under HTTP/1.1); outside rollout, fetch a single snapshot.
+  useEffect(() => {
+    if (!pipelineEnvironment) return
+    const statusKey = `${namespace}:${name}:${pipelineEnvironment}`
+
+    if (shouldWatchPodStatus) {
+      if (podStatusLoadedKeyRef.current !== statusKey) {
+        setStatusLoading(true)
+      }
+      return watchApplicationStatus(namespace, name, pipelineEnvironment, {
+        events: {
+          status: (statuses) => {
+            podStatusLoadedKeyRef.current = statusKey
+            setPodStatuses(statuses)
+            setStatusLoading(false)
+          },
+        },
+        onError: () => {
+          setStatusLoading(false)
+        },
+      })
+    }
+
+    let cancelled = false
+    if (podStatusLoadedKeyRef.current !== statusKey) {
+      setStatusLoading(true)
+    }
+    getApplicationStatus(namespace, name, pipelineEnvironment)
+      .then((res) => {
+        if (!cancelled) {
+          podStatusLoadedKeyRef.current = statusKey
+          setPodStatuses(res.data ?? [])
+        }
+      })
+      .catch(() => {
+        if (!cancelled && podStatusLoadedKeyRef.current !== statusKey) {
+          setPodStatuses([])
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setStatusLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [namespace, name, pipelineEnvironment, shouldWatchPodStatus])
 
   const visibleSteps = stepStatuses
   const buildFinished = buildPhase === "Succeeded" || buildPhase === "Failed"
@@ -284,6 +345,11 @@ export default function PipelineDetailPage({ params }: PageProps) {
         setBuildPhase(snapshot.phase)
       },
       onError: setStepsError,
+      onEnd: () => {
+        if (!isPipelineTerminalRef.current) {
+          void fetchPipelineRef.current()
+        }
+      },
       onTerminate: () => setStreamLost(true),
     })
   }, [namespace, name, pipelineId, buildLogAvailable])
@@ -753,6 +819,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
                   environment={pipeline.environment}
                   since={applicationEventSince}
                   limit={100}
+                  polling={!isPipelineTerminal}
                   compact
                 />
               )}

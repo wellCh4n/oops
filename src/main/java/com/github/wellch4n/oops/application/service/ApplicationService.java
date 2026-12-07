@@ -52,7 +52,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * @author wellCh4n
@@ -646,12 +645,12 @@ public class ApplicationService {
         return applicationRuntimeGateway.findCurrentImage(environment, namespace, name);
     }
 
-    public SseEmitter watchApplicationStatus(String namespace, String name, String environmentName) {
+    public AutoCloseable watchApplicationStatus(String namespace, String name, String environmentName, EventStreamSink sink) {
         Environment environment = environmentRepository.findFirstByName(environmentName);
         if (environment == null) {
             throw new IllegalArgumentException(ENVIRONMENT_NOT_FOUND + environmentName);
         }
-        return applicationRuntimeGateway.watchPodStatuses(environment, namespace, name);
+        return applicationRuntimeGateway.watchPodStatuses(environment, namespace, name, sink);
     }
 
     /**

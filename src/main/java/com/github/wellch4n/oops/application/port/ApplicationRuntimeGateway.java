@@ -7,7 +7,6 @@ import com.github.wellch4n.oops.application.dto.ApplicationPodStatusView;
 import com.github.wellch4n.oops.application.dto.DeploymentHealth;
 import java.time.Instant;
 import java.util.List;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 public interface ApplicationRuntimeGateway {
     void deleteWorkload(Environment environment, String namespace, String applicationName);
@@ -21,7 +20,7 @@ public interface ApplicationRuntimeGateway {
 
     List<ApplicationEventView> getEvents(Environment environment, String namespace, String applicationName, Instant since, int limit);
 
-    SseEmitter watchPodStatuses(Environment environment, String namespace, String applicationName);
+    AutoCloseable watchPodStatuses(Environment environment, String namespace, String applicationName, EventStreamSink sink);
 
     void restartPod(Environment environment, String namespace, String podName);
 

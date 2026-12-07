@@ -6,8 +6,7 @@ import { FitAddon } from "@xterm/addon-fit"
 import { WebLinksAddon } from "@xterm/addon-web-links"
 import { useTheme } from "next-themes"
 import "@xterm/xterm/css/xterm.css"
-import { API_BASE_URL } from "@/lib/api/config"
-import { getToken } from "@/lib/auth"
+import { buildWebSocketUrl } from "@/lib/api/ws"
 
 interface TerminalViewProps {
     namespace: string
@@ -104,13 +103,9 @@ export default function TerminalView({ namespace, name, pod, env, onConnectionSt
         term.focus()
 
         // WebSocket Connection
-        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-        // If API_BASE_URL is relative or absolute, handle protocol replacement
-        const baseUrl = API_BASE_URL.startsWith('http')
-            ? API_BASE_URL.replace(/^http/, 'ws')
-            : `${wsProtocol}//${window.location.host}${API_BASE_URL}`
-
-        const wsUrl = `${baseUrl}/api/namespaces/${namespace}/applications/${name}/pods/${pod}/terminal?environment=${env}&token=${getToken()}`
+        const wsUrl = buildWebSocketUrl(
+            `/api/namespaces/${namespace}/applications/${name}/pods/${pod}/terminal?environment=${encodeURIComponent(env)}`
+        )
 
         let ws: WebSocket | null = null
 

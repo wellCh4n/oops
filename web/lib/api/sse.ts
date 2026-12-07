@@ -22,6 +22,11 @@ export interface SseWatchOptions<TEventMap extends Record<string, unknown>> {
   // Defaults to 10. With the browser's 3s reconnect interval this is ~30s
   // before we give up.
   maxConsecutiveFailures?: number
+  // When set, closes the EventSource after the tab stays hidden for this long,
+  // and reconnects immediately when the tab becomes visible again. Suited to
+  // snapshot-based streams so idle background tabs do not consume HTTP/1.1's
+  // 6-connection-per-origin browser pool.
+  pauseWhenHiddenAfterMs?: number
 }
 
 export function watchSse<TEventMap extends Record<string, unknown>>(
@@ -31,44 +36,120 @@ export function watchSse<TEventMap extends Record<string, unknown>>(
     ? options.url
     : `${API_BASE_URL}${options.url}`
   const maxFailures = options.maxConsecutiveFailures ?? DEFAULT_MAX_CONSECUTIVE_FAILURES
+  const pauseWhenHiddenAfterMs = options.pauseWhenHiddenAfterMs
 
-  const eventSource = new EventSource(fullUrl, { withCredentials: true })
+  let eventSource: EventSource | null = null
   let failureCount = 0
+  let stopped = false
+  let pausedForHidden = false
+  let hiddenTimer: ReturnType<typeof setTimeout> | null = null
 
-  eventSource.onopen = () => {
-    failureCount = 0
-    options.onOpen?.()
-  }
-
-  for (const [eventName, handler] of Object.entries(options.events)) {
-    eventSource.addEventListener(eventName, (event) => {
-      try {
-        const raw = (event as MessageEvent<string>).data
-        const parsed = JSON.parse(raw) as TEventMap[keyof TEventMap]
-        ;(handler as (data: TEventMap[keyof TEventMap]) => void)(parsed)
-      } catch (error) {
-        console.error(`Failed to parse SSE event "${eventName}":`, error)
-      }
-    })
-  }
-
-  eventSource.onerror = (event) => {
-    // A non-200 or non-event-stream response — a JSON error body, say — makes the browser give
-    // up for good rather than retry, so there is nothing to count down: it is over now.
-    if (eventSource.readyState === EventSource.CLOSED) {
-      options.onTerminate?.()
-      return
+  const clearHiddenTimer = () => {
+    if (hiddenTimer !== null) {
+      clearTimeout(hiddenTimer)
+      hiddenTimer = null
     }
-    failureCount += 1
-    if (failureCount >= maxFailures) {
+  }
+
+  const disconnect = () => {
+    if (eventSource) {
       eventSource.close()
-      options.onTerminate?.()
-      return
+      eventSource = null
     }
-    options.onError?.(event)
   }
 
-  return () => eventSource.close()
+  const cleanupVisibility = () => {
+    clearHiddenTimer()
+    if (pauseWhenHiddenAfterMs !== undefined && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+    }
+  }
+
+  const connect = () => {
+    if (stopped || eventSource) return
+    const source = new EventSource(fullUrl, { withCredentials: true })
+    eventSource = source
+
+    source.onopen = () => {
+      if (eventSource !== source || stopped) return
+      failureCount = 0
+      options.onOpen?.()
+    }
+
+    for (const [eventName, handler] of Object.entries(options.events)) {
+      source.addEventListener(eventName, (event) => {
+        if (eventSource !== source || stopped) return
+        try {
+          const raw = (event as MessageEvent<string>).data
+          const parsed = JSON.parse(raw) as TEventMap[keyof TEventMap]
+          ;(handler as (data: TEventMap[keyof TEventMap]) => void)(parsed)
+        } catch (error) {
+          console.error(`Failed to parse SSE event "${eventName}":`, error)
+        }
+      })
+    }
+
+    source.onerror = (event) => {
+      if (eventSource !== source || stopped) return
+      // A non-200 or non-event-stream response — a JSON error body, say — makes the browser give
+      // up for good rather than retry, so there is nothing to count down: it is over now.
+      if (source.readyState === EventSource.CLOSED) {
+        stopped = true
+        cleanupVisibility()
+        disconnect()
+        options.onTerminate?.()
+        return
+      }
+      failureCount += 1
+      if (failureCount >= maxFailures) {
+        stopped = true
+        cleanupVisibility()
+        disconnect()
+        options.onTerminate?.()
+        return
+      }
+      options.onError?.(event)
+    }
+  }
+
+  const handleVisibilityChange = () => {
+    if (stopped || pauseWhenHiddenAfterMs === undefined || typeof document === "undefined") return
+    if (document.visibilityState === "hidden") {
+      if (!eventSource || hiddenTimer !== null) return
+      hiddenTimer = setTimeout(() => {
+        hiddenTimer = null
+        if (stopped || document.visibilityState !== "hidden") return
+        disconnect()
+        pausedForHidden = true
+      }, pauseWhenHiddenAfterMs)
+      return
+    }
+
+    clearHiddenTimer()
+    if (pausedForHidden) {
+      pausedForHidden = false
+      failureCount = 0
+      connect()
+    }
+  }
+
+  if (pauseWhenHiddenAfterMs !== undefined && typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    if (document.visibilityState === "hidden") {
+      // Opened in a background tab: wait until the user switches to it before claiming a slot.
+      pausedForHidden = true
+    } else {
+      connect()
+    }
+  } else {
+    connect()
+  }
+
+  return () => {
+    stopped = true
+    cleanupVisibility()
+    disconnect()
+  }
 }
 
 export interface SseEndingStreamHandlers {
@@ -78,6 +159,8 @@ export interface SseEndingStreamHandlers {
   onTerminate?: () => void
   // The connection is up — again, after a drop the browser recovered from.
   onOpen?: () => void
+  // Optional background-tab release delay for snapshot-based ending streams.
+  pauseWhenHiddenAfterMs?: number
 }
 
 // For a stream that ends with an "end" event. A browser EventSource reconnects on its own after
@@ -100,6 +183,7 @@ export function watchSseUntilEnd<TEventMap extends Record<string, unknown>>(
     } as SseEventHandlers<TEventMap & { end: unknown }>,
     onOpen: handlers.onOpen,
     onTerminate: handlers.onTerminate,
+    pauseWhenHiddenAfterMs: handlers.pauseWhenHiddenAfterMs,
   })
   return close
 }

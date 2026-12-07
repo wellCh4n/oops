@@ -27,6 +27,7 @@ import {
 import { ContentPage } from "@/components/content-page"
 import { AppDetailNav } from "@/app/apps/components/app-detail-nav"
 import { TableForm } from "@/components/ui/table-form"
+import { usePolling } from "@/hooks/use-polling"
 import {
   Table,
   TableBody,
@@ -156,10 +157,10 @@ function ApplicationStatusContent() {
   }, [namespace, name, selectedEnv, t])
 
   // Live resource usage (metrics-server), keyed by pod name for the status table.
-  const loadMetrics = useCallback(async () => {
+  const loadMetrics = useCallback(async (): Promise<boolean> => {
     if (!selectedEnv) {
       setMetricsByPod({})
-      return
+      return true
     }
     setMetricsLoading(true)
     try {
@@ -169,19 +170,27 @@ function ApplicationStatusContent() {
         map[metric.podName] = metric
       }
       setMetricsByPod(map)
+      return true
     } catch {
       setMetricsByPod({})
+      return false
     } finally {
       setMetricsLoading(false)
     }
   }, [namespace, name, selectedEnv])
 
-  // metrics-server samples roughly every 15s, so polling faster gains no fresher data.
   useEffect(() => {
-    loadMetrics()
-    const timer = setInterval(loadMetrics, 15000)
-    return () => clearInterval(timer)
-  }, [loadMetrics])
+    if (!selectedEnv) {
+      setMetricsByPod({})
+    }
+  }, [selectedEnv])
+
+  // metrics-server samples roughly every 15s, so polling faster gains no fresher data.
+  usePolling(loadMetrics, {
+    intervalMs: 15_000,
+    enabled: Boolean(selectedEnv),
+    resetKey: `${namespace}:${name}:${selectedEnv}`,
+  })
 
   const handleTabChange = (value: string) => {
     setSelectedEnv(value)

@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ContentPage } from "@/components/content-page"
 import { useLanguage } from "@/contexts/language-context"
+import { usePolling } from "@/hooks/use-polling"
 
 import { getSandbox, SandboxInstance, SandboxInstanceStatus } from "@/lib/api/sandbox"
 import { createSandboxDirectory, deleteSandboxPath, getSandboxFileContent, getSandboxFileDownloadUrl, listSandboxDirectory, renameSandboxPath, saveSandboxFileContent, uploadSandboxFile } from "@/lib/api/sandbox-files"
@@ -42,18 +43,20 @@ export default function SandboxDetailPage() {
   const draggingRef = useRef(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const fetchSandbox = useCallback(async () => {
-    if (!sandboxId) return
+  const fetchSandbox = useCallback(async (): Promise<boolean> => {
+    if (!sandboxId) return true
     try {
       const res = await getSandbox(sandboxId)
       if (!res.data) {
         setNotFound(true)
-        return
+        return true
       }
       setSandbox(res.data)
+      return true
     } catch {
       setNotFound(true)
       toast.error(t("sandbox.detail.fetchError"))
+      return false
     } finally {
       setLoading(false)
     }
@@ -63,12 +66,15 @@ export default function SandboxDetailPage() {
     fetchSandbox()
   }, [fetchSandbox])
 
-  useEffect(() => {
-    if (!sandbox) return
-    if (sandbox.status === "RUNNING" || sandbox.status === "FAILED") return
-    const timer = setInterval(fetchSandbox, 5000)
-    return () => clearInterval(timer)
-  }, [sandbox, fetchSandbox])
+  const shouldPollSandbox =
+    sandbox !== null && sandbox.status !== "RUNNING" && sandbox.status !== "FAILED"
+
+  usePolling(fetchSandbox, {
+    intervalMs: 5000,
+    enabled: shouldPollSandbox,
+    immediate: false,
+    resetKey: sandboxId,
+  })
 
   const listDirectory = useCallback(
     (path: string) => listSandboxDirectory({ id: sandboxId, path }),

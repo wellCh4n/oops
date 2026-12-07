@@ -111,6 +111,8 @@ export interface PipelineStepLogHandlers extends PipelineStreamHandlers {
   onLog: (batch: LogBatch) => void
 }
 
+const SNAPSHOT_SSE_HIDDEN_PAUSE_MS = 30_000
+
 // Follows the build's steps: which containers there are, and where each one stands, until the pod
 // finishes. Cheap enough to keep open for a whole build — it carries no log lines.
 export function watchPipelineSteps(
@@ -126,7 +128,10 @@ export function watchPipelineSteps(
       status: handlers.onStatus,
       error: handlers.onError,
     },
-    handlers
+    {
+      pauseWhenHiddenAfterMs: SNAPSHOT_SSE_HIDDEN_PAUSE_MS,
+      ...handlers,
+    }
   )
 }
 
