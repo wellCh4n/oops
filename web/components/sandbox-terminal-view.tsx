@@ -6,8 +6,7 @@ import { FitAddon } from "@xterm/addon-fit"
 import { WebLinksAddon } from "@xterm/addon-web-links"
 import { useTheme } from "next-themes"
 import "@xterm/xterm/css/xterm.css"
-import { API_BASE_URL } from "@/lib/api/config"
-import { getToken } from "@/lib/auth"
+import { buildWebSocketUrl } from "@/lib/api/ws"
 
 interface SandboxTerminalViewProps {
     sandboxId: string
@@ -95,12 +94,7 @@ export default function SandboxTerminalView({ sandboxId, onConnectionStatusChang
 
         term.focus()
 
-        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-        const baseUrl = API_BASE_URL.startsWith('http')
-            ? API_BASE_URL.replace(/^http/, 'ws')
-            : `${wsProtocol}//${window.location.host}${API_BASE_URL}`
-
-        const wsUrl = `${baseUrl}/api/sandbox/instances/${sandboxId}/terminal?token=${getToken()}`
+        const wsUrl = buildWebSocketUrl(`/api/sandbox/instances/${sandboxId}/terminal`)
 
         let ws: WebSocket | null = null
 

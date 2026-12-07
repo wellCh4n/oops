@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef, useCallback, Suspense } from "react"
+import { useState, useEffect, useCallback, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import {
@@ -27,6 +27,7 @@ import { TableForm } from "@/components/ui/table-form"
 import { useLanguage } from "@/contexts/language-context"
 import { getApplicationBuildConfig, getApplications } from "@/lib/api/applications"
 import { ALL_NAMESPACES, useNamespaces } from "@/hooks/use-namespaces"
+import { usePolling } from "@/hooks/use-polling"
 import { ApplicationEnvironmentSelector } from "@/app/apps/components/application-environment-selector"
 import { listIDEs, createIDE, deleteIDE, getDefaultIDEConfig, IDEInstance } from "@/lib/api/ide"
 import { Application, ApplicationEnvironment, ApplicationSourceType } from "@/lib/api/types"
@@ -85,8 +86,6 @@ function IDEPageContent() {
     ? urlEnv
     : (environments[0]?.environment ?? "")
 
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
   // Create dialog state
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState("")
@@ -101,13 +100,6 @@ function IDEPageContent() {
   const [deleteTarget, setDeleteTarget] = useState<IDEInstance | null>(null)
   const [deleteConfirmText, setDeleteConfirmText] = useState("")
   const [deleting, setDeleting] = useState(false)
-
-  const stopPolling = () => {
-    if (pollRef.current) {
-      clearInterval(pollRef.current)
-      pollRef.current = null
-    }
-  }
 
   // The application dropdown's options. Nothing is auto-selected: with no app in
   // the URL the user picks one.
@@ -138,14 +130,16 @@ function IDEPageContent() {
       })
   }, [activeNamespace, selectedApp])
 
-  const fetchIDEs = useCallback(async () => {
-    if (!activeNamespace || !selectedApp || !activeEnv) return
+  const fetchIDEs = useCallback(async (): Promise<boolean> => {
+    if (!activeNamespace || !selectedApp || !activeEnv) return true
     setLoading(true)
     try {
       const res = await listIDEs(activeNamespace, selectedApp, activeEnv)
       setIdes(res.data ?? [])
+      return true
     } catch {
       toast.error(t("ide.fetchError"))
+      return false
     } finally {
       setLoading(false)
     }
@@ -159,16 +153,14 @@ function IDEPageContent() {
     }
   }, [activeEnv, fetchIDEs])
 
-  useEffect(() => {
-    stopPolling()
-    const hasPending = ides.some((ide) => !ide.ready)
-    if (!hasPending || !selectedApp || !activeEnv) {
-      return
-    }
-    const intervalId = setInterval(fetchIDEs, 5000)
-    pollRef.current = intervalId
-    return () => clearInterval(intervalId)
-  }, [ides]) // eslint-disable-line react-hooks/exhaustive-deps
+  const hasPendingIDEs = ides.some((ide) => !ide.ready)
+
+  usePolling(fetchIDEs, {
+    intervalMs: 5000,
+    enabled: hasPendingIDEs && Boolean(activeNamespace && selectedApp && activeEnv),
+    immediate: false,
+    resetKey: `${activeNamespace}:${selectedApp}:${activeEnv}`,
+  })
 
   const openCreateDialog = async () => {
     if (!activeNamespace || !selectedApp || !activeEnv) return

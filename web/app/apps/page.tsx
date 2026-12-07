@@ -17,6 +17,7 @@ import { ContentPage } from "@/components/content-page"
 import { TableForm } from "@/components/ui/table-form"
 import { useLanguage } from "@/contexts/language-context"
 import { ALL_NAMESPACES, useNamespaces } from "@/hooks/use-namespaces"
+import { usePolling } from "@/hooks/use-polling"
 import { usePageSize, usePreferences } from "@/contexts/preferences-context"
 
 // How often the "deploying" marks refresh. Only the deployment lookup is re-fetched — the
@@ -99,20 +100,17 @@ function AppsContent() {
         ;(grouped[key] ??= []).push(deployment)
       }
       setActiveDeployments(grouped)
+      return true
     } catch (error) {
       console.error("Failed to fetch active deployments:", error)
+      return false
     }
   }, [selectedNamespace])
 
-  useEffect(() => {
-    fetchActiveDeployments()
-    const intervalId = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        fetchActiveDeployments()
-      }
-    }, DEPLOYING_POLL_INTERVAL_MS)
-    return () => clearInterval(intervalId)
-  }, [fetchActiveDeployments])
+  usePolling(fetchActiveDeployments, {
+    intervalMs: DEPLOYING_POLL_INTERVAL_MS,
+    resetKey: selectedNamespace,
+  })
 
   const handleSearch = () => {
     const nextKeyword = searchQuery.trim()

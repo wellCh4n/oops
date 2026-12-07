@@ -8,6 +8,7 @@ import { ApplicationEvent } from "@/lib/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { useLanguage } from "@/contexts/language-context"
+import { usePolling } from "@/hooks/use-polling"
 
 interface UseApplicationEventsOptions {
   namespace: string
@@ -18,6 +19,8 @@ interface UseApplicationEventsOptions {
   refreshIntervalMs: number
   /** When false nothing is fetched and the list is left empty. */
   enabled?: boolean
+  /** When false fetches the initial snapshot once without periodic refreshes. Defaults to true. */
+  polling?: boolean
 }
 
 /**
@@ -32,6 +35,7 @@ export function useApplicationEvents({
   limit,
   refreshIntervalMs,
   enabled = true,
+  polling = true,
 }: UseApplicationEventsOptions) {
   const [events, setEvents] = useState<ApplicationEvent[]>([])
   const [loading, setLoading] = useState(false)
@@ -42,29 +46,33 @@ export function useApplicationEvents({
     setLoading(false)
   }, [namespace, applicationName, environment, since, limit, enabled])
 
-  useEffect(() => {
-    if (!environment || !enabled) return
-
-    let cancelled = false
-    const loadEvents = async (showLoading = false) => {
-      if (showLoading) setLoading(true)
+  usePolling(
+    async ({ isInitial, signal }) => {
+      if (isInitial) setLoading(true)
       try {
         const response = await getApplicationEvents(namespace, applicationName, environment, { since, limit })
-        if (!cancelled) setEvents(response.data ?? [])
+        if (!signal.aborted) {
+          setEvents(response.data ?? [])
+        }
+        return true
       } catch {
-        if (!cancelled) setEvents([])
+        if (!signal.aborted) {
+          setEvents([])
+        }
+        return false
       } finally {
-        if (!cancelled && showLoading) setLoading(false)
+        if (!signal.aborted && isInitial) {
+          setLoading(false)
+        }
       }
+    },
+    {
+      intervalMs: refreshIntervalMs,
+      enabled: Boolean(environment) && enabled,
+      repeat: polling,
+      resetKey: `${namespace}:${applicationName}:${environment}:${since ?? ""}:${limit}:${reloadToken}`,
     }
-
-    loadEvents(true)
-    const intervalId = setInterval(() => loadEvents(false), refreshIntervalMs)
-    return () => {
-      cancelled = true
-      clearInterval(intervalId)
-    }
-  }, [namespace, applicationName, environment, since, limit, refreshIntervalMs, enabled, reloadToken])
+  )
 
   const reload = () => {
     setEvents([])
@@ -218,6 +226,7 @@ interface ApplicationEventsPanelProps {
   since?: string
   limit?: number
   refreshIntervalMs?: number
+  polling?: boolean
   compact?: boolean
 }
 
@@ -232,6 +241,7 @@ export function ApplicationEventsPanel({
   since,
   limit = 200,
   refreshIntervalMs = 5000,
+  polling = true,
   compact = false,
 }: ApplicationEventsPanelProps) {
   const { t } = useLanguage()
@@ -243,6 +253,7 @@ export function ApplicationEventsPanel({
     since,
     limit: open ? limit : 1,
     refreshIntervalMs,
+    polling,
   })
 
   const warningCount = events.filter((event) => event.type === "Warning").length
