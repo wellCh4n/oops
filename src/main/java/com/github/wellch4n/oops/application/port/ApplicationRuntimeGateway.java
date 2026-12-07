@@ -38,15 +38,27 @@ public interface ApplicationRuntimeGateway {
     String findInternalServiceDomain(Environment environment, String namespace, String applicationName);
 
     /**
-     * Returns the container image currently set on the application's StatefulSet, or {@code null}
-     * if the workload does not exist. Used to highlight which pipeline's artifact is currently live.
+     * Returns the container image currently running for the application, or {@code null} if the workload does not
+     * exist. Used by read queries to highlight which pipeline's artifact is currently live.
      */
     String findCurrentImage(Environment environment, String namespace, String applicationName);
 
     /**
-     * Post-deploy health snapshot: whether the StatefulSet rollout has converged onto the new revision and
-     * whether any pod is in a fatal waiting state (ImagePullBackOff / ErrImagePull / CrashLoopBackOff).
-     * Used by the scan job to drive the ROLLING_OUT status to SUCCEEDED or ERROR.
+     * Captures the authoritative container image deployed for the workload directly from the runtime, or {@code null}
+     * if no workload exists. Used by destructive workflows such as namespace migration that must not act on an
+     * eventually consistent read view.
      */
-    DeploymentHealth getDeploymentHealth(Environment environment, String namespace, String applicationName);
+    default String snapshotDeployedImage(Environment environment, String namespace, String applicationName) {
+        return findCurrentImage(environment, namespace, applicationName);
+    }
+
+    /**
+     * Post-deploy health snapshot for a specific pipeline release: whether the workload rollout for
+     * {@code pipelineId} has converged onto the target revision and whether any pod of that revision is in a fatal
+     * waiting state. Used by the scan job to drive {@code ROLLING_OUT} to {@code SUCCEEDED} or {@code ERROR}.
+     */
+    DeploymentHealth getDeploymentHealth(Environment environment,
+                                         String namespace,
+                                         String applicationName,
+                                         String pipelineId);
 }

@@ -127,7 +127,7 @@ public class NamespaceMigrationService {
                 continue;
             }
             try {
-                String currentImage = applicationRuntimeGateway.findCurrentImage(environment, namespace, name);
+                String currentImage = applicationRuntimeGateway.snapshotDeployedImage(environment, namespace, name);
                 if (StringUtils.isBlank(currentImage)) {
                     // Bound but not currently running in this cluster; nothing to recreate.
                     continue;
