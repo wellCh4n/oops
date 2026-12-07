@@ -10,6 +10,7 @@ import com.github.wellch4n.oops.application.port.repository.EnvironmentRepositor
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PipelineBuildPod;
 import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.StatefulSetProcessor;
+import io.fabric8.kubernetes.api.model.ManagedFieldsEntryBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
 import io.fabric8.kubernetes.api.model.apps.StatefulSet;
@@ -22,6 +23,10 @@ import io.fabric8.kubernetes.client.informers.SharedIndexInformer;
 import io.fabric8.kubernetes.client.informers.cache.Cache;
 import io.fabric8.kubernetes.client.informers.cache.Indexer;
 import io.fabric8.kubernetes.client.informers.cache.Store;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +45,7 @@ class KubernetesInformerManagerTests {
     private List<Object> publishedEvents;
     private Map<String, FakeBundle> createdBundles;
     private AtomicInteger creationCount;
+    private AtomicReference<Instant> now;
     private KubernetesInformerManager manager;
 
     @BeforeEach
@@ -48,6 +54,23 @@ class KubernetesInformerManagerTests {
         publishedEvents = new ArrayList<>();
         createdBundles = new ConcurrentHashMap<>();
         creationCount = new AtomicInteger();
+        now = new AtomicReference<>(Instant.parse("2026-12-08T00:00:00Z"));
+        Clock testClock = new Clock() {
+            @Override
+            public ZoneOffset getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now.get();
+            }
+        };
 
         ApplicationEventPublisher publisher = publishedEvents::add;
         manager = new KubernetesInformerManager(
@@ -59,7 +82,8 @@ class KubernetesInformerManagerTests {
                     createdBundles.put(name, fake);
                     return fake.bundle;
                 },
-                Runnable::run
+                Runnable::run,
+                testClock
         );
     }
 
@@ -204,6 +228,114 @@ class KubernetesInformerManagerTests {
         fake.appPodHandler.get().onUpdate(crashingPod, crashingPod);
         assertThat(publishedEvents).hasSize(4);
         assertThat(publishedEvents.get(3)).isEqualTo(new ApplicationWorkloadEvent("prod", "team", "shop"));
+    }
+
+    @Test
+    void stoppedInformerBundleSelfHealsAfterCooldownWithoutDisruptingActiveSubscribers() throws Exception {
+        Environment env = environment("prod", "https://k8s-a", "tok-1", "oops-work");
+        manager.ensureBundle(env);
+        FakeBundle first = createdBundles.get("prod");
+        assertThat(creationCount.get()).isEqualTo(1);
+
+        // Simulate cluster-wide appPods informer permanently stopping on initial 403 while pipelinePods stays live.
+        when(first.appPods.isRunning()).thenReturn(false);
+        when(first.appPods.isWatching()).thenReturn(false);
+
+        // Within cooldown: does not thrash bundle creation on repeated lookups.
+        manager.listApplicationPods(env, "team", "shop");
+        assertThat(creationCount.get()).isEqualTo(1);
+        assertThat(first.bundle.isClosed()).isFalse();
+
+        // Advance past cooldown while a pipeline log viewer is still subscribed to pipelinePods -> defer recycle.
+        AutoCloseable activePipelineSub = manager.subscribePipelinePods(env, "shop-pipeline-1", _ -> {}, () -> {}, () -> {})
+                .orElseThrow();
+        now.set(now.get().plus(Duration.ofMinutes(2)));
+        manager.listApplicationPods(env, "team", "shop");
+        assertThat(creationCount.get()).isEqualTo(1);
+        assertThat(first.bundle.isClosed()).isFalse();
+
+        // Once the active stream closes, the next reconcile/lookup recycles the degraded bundle so newly granted RBAC takes effect.
+        activePipelineSub.close();
+        manager.listApplicationPods(env, "team", "shop");
+        assertThat(creationCount.get()).isEqualTo(2);
+        assertThat(first.bundle.isClosed()).isTrue();
+        verify(first.client).close();
+    }
+
+    @Test
+    void initialListOnAddBeforeSyncDoesNotFloodEventsWhileLiveWatchOnAddEmits() {
+        Environment env = environment("prod", "https://k8s-a", "tok-1", "oops-work");
+        manager.ensureBundle(env);
+        FakeBundle fake = createdBundles.get("prod");
+
+        when(fake.appStatefulSets.hasSynced()).thenReturn(false);
+        when(fake.pipelineJobs.hasSynced()).thenReturn(false);
+        when(fake.appPods.hasSynced()).thenReturn(false);
+
+        fake.appStsHandler.get().onAdd(statefulSet("team", "shop", 1L, 1L, 1, 1, 1, "p1"));
+        fake.pipelineJobHandler.get().onAdd(buildJob("p1", 1, null));
+        fake.appPodHandler.get().onAdd(appPod("team", "shop", "shop-0", "Running", "CrashLoopBackOff"));
+        assertThat(publishedEvents).isEmpty();
+
+        // After initial sync completes, live watch ADDED events do emit notifications.
+        when(fake.pipelineJobs.hasSynced()).thenReturn(true);
+        fake.pipelineJobHandler.get().onAdd(buildJob("p2", 1, null));
+        assertThat(publishedEvents).containsExactly(new PipelineBuildJobEvent("prod", "p2"));
+    }
+
+    @Test
+    void cacheTrimmersStripHeavySpecAndManagedFieldsWhilePreservingRuntimeFields() {
+        Pod heavyPod = new PodBuilder()
+                .withNewMetadata()
+                    .withNamespace("team")
+                    .withName("shop-0")
+                    .addToLabels("oops.app.name", "shop")
+                    .addToAnnotations("kubectl.kubernetes.io/last-applied-configuration", "{\"huge\":true}")
+                    .addToAnnotations("custom", "keep")
+                    .withManagedFields(new ManagedFieldsEntryBuilder().withManager("kubelet").build())
+                .endMetadata()
+                .withNewSpec()
+                    .withNodeName("node-1")
+                    .addNewContainer().withName("shop").withCommand("sh", "-c", "long-script").endContainer()
+                    .addNewVolume().withName("vol").endVolume()
+                .endSpec()
+                .withNewStatus().withPhase("Running").withPodIP("10.0.0.5").endStatus()
+                .build();
+
+        Pod trimmedPod = EnvironmentInformers.trimPodForCache(heavyPod);
+        assertThat(trimmedPod.getMetadata().getManagedFields()).isNull();
+        assertThat(trimmedPod.getMetadata().getAnnotations()).containsOnlyKeys("custom");
+        assertThat(trimmedPod.getSpec().getNodeName()).isEqualTo("node-1");
+        assertThat(trimmedPod.getSpec().getContainers()).isEmpty();
+        assertThat(trimmedPod.getSpec().getVolumes()).isEmpty();
+        assertThat(trimmedPod.getStatus().getPodIP()).isEqualTo("10.0.0.5");
+
+        Job heavyJob = new JobBuilder()
+                .withNewMetadata()
+                    .withNamespace("oops-work")
+                    .withName("shop-pipeline-p1")
+                    .addToLabels(PipelineBuildPod.PIPELINE_ID_LABEL, "p1")
+                    .withManagedFields(new ManagedFieldsEntryBuilder().withManager("controller").build())
+                .endMetadata()
+                .withNewSpec()
+                    .withNewTemplate()
+                        .withNewSpec()
+                            .addNewInitContainer().withName("clone").withArgs("git clone ...").endInitContainer()
+                            .addNewContainer().withName("done").withArgs("echo done").endContainer()
+                            .addNewVolume().withName("workspace").endVolume()
+                        .endSpec()
+                    .endTemplate()
+                .endSpec()
+                .withNewStatus().withSucceeded(1).endStatus()
+                .build();
+
+        Job trimmedJob = EnvironmentInformers.trimJobForCache(heavyJob);
+        assertThat(trimmedJob.getMetadata().getManagedFields()).isNull();
+        var jobPodSpec = trimmedJob.getSpec().getTemplate().getSpec();
+        assertThat(jobPodSpec.getInitContainers()).extracting("name").containsExactly("clone");
+        assertThat(jobPodSpec.getInitContainers().getFirst().getArgs()).isEmpty();
+        assertThat(jobPodSpec.getContainers()).extracting("name").containsExactly("done");
+        assertThat(jobPodSpec.getVolumes()).isEmpty();
     }
 
     private static Environment environment(String name, String url, String token, String workNamespace) {

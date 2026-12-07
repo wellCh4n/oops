@@ -22,6 +22,8 @@ import com.github.wellch4n.oops.infrastructure.kubernetes.stream.KubernetesPipel
 import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.StatefulSetProcessor;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
+import io.fabric8.kubernetes.api.model.PodList;
+import io.fabric8.kubernetes.api.model.PodListBuilder;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.apps.StatefulSet;
 import io.fabric8.kubernetes.api.model.apps.StatefulSetBuilder;
@@ -40,6 +42,7 @@ import io.fabric8.kubernetes.client.dsl.MetricAPIGroupDSL;
 import io.fabric8.kubernetes.client.dsl.MixedOperation;
 import io.fabric8.kubernetes.client.dsl.NonNamespaceOperation;
 import io.fabric8.kubernetes.client.dsl.PodMetricOperation;
+import io.fabric8.kubernetes.client.dsl.PodResource;
 import io.fabric8.kubernetes.client.dsl.RollableScalableResource;
 import io.fabric8.kubernetes.client.dsl.ScalableResource;
 import io.fabric8.kubernetes.client.dsl.V1BatchAPIGroupDSL;
@@ -50,6 +53,7 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
@@ -68,15 +72,21 @@ class KubernetesInformerGatewaysTests {
                 .thenReturn(CacheLookup.hit(staleCached));
 
         // API server already has the newly patched StatefulSet (p-new), still rolling out.
-        StatefulSet freshFromApi = statefulSet(6L, 6L, 1, 1, 0, "p-new");
-        KubernetesClient client = mockStatefulSetGet(clientPool, env, "team", "shop", freshFromApi);
-        when(informerManager.listApplicationPods(env, "team", "shop")).thenReturn(Optional.of(List.of()));
+        StatefulSet freshFromApi = statefulSet(6L, 6L, 1, 1, 0, "p-new", "shop-rev-6");
+        KubernetesClient client = mockStatefulSetAndPodsGet(clientPool, env, "team", "shop", freshFromApi, List.of());
+        // Even if the peer's local Pod informer still holds an old crashing pod, it must not be consulted when
+        // StatefulSet had to fall back to the API server.
+        when(informerManager.listApplicationPods(env, "team", "shop"))
+                .thenReturn(Optional.of(List.of(crashingPod("shop-0", "shop-rev-6", "CrashLoopBackOff"))));
 
         DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-new");
 
         assertThat(health.rolloutComplete()).isFalse();
         assertThat(health.workloadMissing()).isFalse();
+        assertThat(health.hasFailure()).isFalse();
         verify(client).apps();
+        verify(client).pods();
+        verify(informerManager, never()).listApplicationPods(any(), any(), any());
     }
 
     @Test
@@ -108,13 +118,104 @@ class KubernetesInformerGatewaysTests {
                 .thenReturn(CacheLookup.absent());
         // StatefulSet was just created on Machine A and not yet seen by Machine B's informer.
         StatefulSet createdOnPeer = statefulSet(1L, 0L, 1, 0, 0, "p-first");
-        mockStatefulSetGet(clientPool, env, "team", "shop", createdOnPeer);
-        when(informerManager.listApplicationPods(env, "team", "shop")).thenReturn(Optional.of(List.of()));
+        mockStatefulSetAndPodsGet(clientPool, env, "team", "shop", createdOnPeer, List.of());
 
         DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-first");
 
         assertThat(health.workloadMissing()).isFalse();
         assertThat(health.rolloutComplete()).isFalse();
+    }
+
+    @Test
+    void convergedStatefulSetIgnoresOutOfOrderLaggingPodInformerFailureSnapshot() {
+        KubernetesClientPool clientPool = mock(KubernetesClientPool.class);
+        KubernetesInformerManager informerManager = mock(KubernetesInformerManager.class);
+        KubernetesApplicationRuntimeGateway gateway = new KubernetesApplicationRuntimeGateway(clientPool, informerManager);
+
+        Environment env = environment();
+        StatefulSet converged = statefulSet(6L, 6L, 1, 1, 1, "p-new", "shop-rev-6");
+        when(informerManager.findApplicationStatefulSet(env, "team", "shop"))
+                .thenReturn(CacheLookup.hit(converged));
+        // Pod informer watch lags a few milliseconds behind StatefulSet watch and still carries transient ErrImagePull.
+        when(informerManager.listApplicationPods(env, "team", "shop"))
+                .thenReturn(Optional.of(List.of(crashingPod("shop-0", "shop-rev-6", "ErrImagePull"))));
+
+        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-new");
+
+        assertThat(health.rolloutComplete()).isTrue();
+        assertThat(health.hasFailure()).isFalse();
+        verifyNoInteractions(clientPool);
+    }
+
+    @Test
+    void cachedFatalPodDoubleChecksApiServerBeforeCondemningSameTemplateRedeploy() {
+        KubernetesClientPool clientPool = mock(KubernetesClientPool.class);
+        KubernetesInformerManager informerManager = mock(KubernetesInformerManager.class);
+        KubernetesApplicationRuntimeGateway gateway = new KubernetesApplicationRuntimeGateway(clientPool, informerManager);
+
+        Environment env = environment();
+        // StatefulSet informer already observed p-redeploy, while Pod informer has not yet processed RolloutUnsticker's delete.
+        StatefulSet rollingSameTemplate = statefulSet(5L, 5L, 1, 1, 0, "p-redeploy", "shop-rev-5");
+        when(informerManager.findApplicationStatefulSet(env, "team", "shop"))
+                .thenReturn(CacheLookup.hit(rollingSameTemplate));
+        when(informerManager.listApplicationPods(env, "team", "shop"))
+                .thenReturn(Optional.of(List.of(crashingPod("shop-0", "shop-rev-5", "CrashLoopBackOff"))));
+
+        // Direct API server check confirms RolloutUnsticker already deleted the old pod and the replacement is starting.
+        Pod replacementPod = new PodBuilder()
+                .withNewMetadata()
+                    .withName("shop-0")
+                    .addToLabels("controller-revision-hash", "shop-rev-5")
+                .endMetadata()
+                .withNewStatus().withPhase("Pending").endStatus()
+                .build();
+        mockStatefulSetAndPodsGet(clientPool, env, "team", "shop", rollingSameTemplate, List.of(replacementPod));
+
+        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-redeploy");
+
+        assertThat(health.hasFailure()).isFalse();
+        assertThat(health.rolloutComplete()).isFalse();
+    }
+
+    @Test
+    void findLiveCurrentImageBypassesStaleInformerCacheForNamespaceMigration() {
+        KubernetesClientPool clientPool = mock(KubernetesClientPool.class);
+        KubernetesInformerManager informerManager = mock(KubernetesInformerManager.class);
+        KubernetesApplicationRuntimeGateway gateway = new KubernetesApplicationRuntimeGateway(clientPool, informerManager);
+
+        Environment env = environment();
+        when(informerManager.findApplicationStatefulSet(env, "team", "shop"))
+                .thenReturn(CacheLookup.absent());
+        StatefulSet liveOnApi = new StatefulSetBuilder()
+                .withNewMetadata().withNamespace("team").withName("shop").endMetadata()
+                .withNewSpec()
+                    .withNewTemplate()
+                        .withNewSpec()
+                            .addNewContainer().withName("shop").withImage("registry.local/shop:v2").endContainer()
+                        .endSpec()
+                    .endTemplate()
+                .endSpec()
+                .build();
+        mockStatefulSetAndPodsGet(clientPool, env, "team", "shop", liveOnApi, List.of());
+
+        assertThat(gateway.findLiveCurrentImage(env, "team", "shop")).isEqualTo("registry.local/shop:v2");
+        verify(informerManager, never()).findApplicationStatefulSet(any(), any(), any());
+    }
+
+    @Test
+    void deadlineExceededJobConditionReportsFailedEvenWhenFailedCountIsNull() {
+        Job timedOutJob = new JobBuilder()
+                .withNewMetadata().addToLabels(PipelineBuildPod.PIPELINE_ID_LABEL, "p-timeout").endMetadata()
+                .withNewStatus()
+                    .addNewCondition()
+                        .withType("Failed")
+                        .withStatus("True")
+                        .withReason("DeadlineExceeded")
+                    .endCondition()
+                .endStatus()
+                .build();
+
+        assertThat(KubernetesPipelineJobGateway.toJobStatus(timedOutJob)).isEqualTo(PipelineJobStatus.FAILED);
     }
 
     @Test
@@ -287,6 +388,90 @@ class KubernetesInformerGatewaysTests {
         verifyNoInteractions(clientPool);
     }
 
+    @Test
+    void streamContainerLogFinishesCleanlyOnPodDeleteWithoutSpawningDirectWatch() throws Exception {
+        KubernetesClientPool clientPool = mock(KubernetesClientPool.class);
+        KubernetesInformerManager informerManager = mock(KubernetesInformerManager.class);
+        KubernetesPipelineLogStreamGateway gateway = new KubernetesPipelineLogStreamGateway(clientPool, informerManager);
+
+        Environment env = environment();
+        Pipeline pipeline = new Pipeline();
+        pipeline.setId("p-stop");
+        pipeline.setNamespace("team");
+        pipeline.setApplicationName("shop");
+        String jobName = pipeline.getName();
+
+        Job cachedJob = new JobBuilder()
+                .withNewMetadata().withNamespace("oops-work").withName(jobName).endMetadata()
+                .withNewSpec()
+                    .withNewTemplate()
+                        .withNewSpec()
+                            .addNewInitContainer().withName("clone").endInitContainer()
+                            .addNewInitContainer().withName("compile").endInitContainer()
+                            .addNewContainer().withName("done").endContainer()
+                        .endSpec()
+                    .endTemplate()
+                .endSpec()
+                .build();
+        when(informerManager.findPipelineJobByName(env, jobName)).thenReturn(CacheLookup.hit(cachedJob));
+
+        Pod cloneRunningPod = new PodBuilder()
+                .withNewMetadata().withName(jobName + "-pod").endMetadata()
+                .withNewStatus()
+                    .withPhase("Pending")
+                    .addNewInitContainerStatus()
+                        .withName("clone")
+                        .withNewState().withNewRunning().endRunning().endState()
+                    .endInitContainerStatus()
+                .endStatus()
+                .build();
+
+        AutoCloseable subscription = mock(AutoCloseable.class);
+        AtomicInteger subscribeCalls = new AtomicInteger();
+        when(informerManager.subscribePipelinePods(eq(env), eq(jobName), any(), any(), any()))
+                .thenAnswer(invocation -> {
+                    int call = subscribeCalls.incrementAndGet();
+                    Consumer<Pod> onUpdated = invocation.getArgument(2);
+                    Runnable onDeleted = invocation.getArgument(3);
+                    if (call == 1) {
+                        // awaitPod sees the build pod immediately.
+                        onUpdated.accept(cloneRunningPod);
+                    } else {
+                        // awaitContainerStarted("compile"): user stops pipeline, deleting the pod before compile starts.
+                        onUpdated.accept(cloneRunningPod);
+                        onDeleted.run();
+                    }
+                    return Optional.of(subscription);
+                });
+
+        List<String> eventNames = new ArrayList<>();
+        CountDownLatch closed = new CountDownLatch(1);
+        AtomicBoolean isOpen = new AtomicBoolean(true);
+        EventStreamSink sink = new EventStreamSink() {
+            @Override
+            public boolean isOpen() {
+                return isOpen.get();
+            }
+
+            @Override
+            public void send(String event, String id, String data) {
+                eventNames.add(event);
+            }
+
+            @Override
+            public void close() {
+                isOpen.set(false);
+                closed.countDown();
+            }
+        };
+
+        gateway.streamContainerLog(pipeline, env, "compile", null, sink);
+
+        assertThat(closed.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames).containsExactly("end");
+        verifyNoInteractions(clientPool);
+    }
+
     private static Environment environment() {
         Environment env = new Environment();
         env.setName("prod");
@@ -296,6 +481,16 @@ class KubernetesInformerGatewaysTests {
     }
 
     private static StatefulSet statefulSet(long gen, long obsGen, int desired, int updated, int ready, String pipelineId) {
+        return statefulSet(gen, obsGen, desired, updated, ready, pipelineId, "shop-rev-" + gen);
+    }
+
+    private static StatefulSet statefulSet(long gen,
+                                           long obsGen,
+                                           int desired,
+                                           int updated,
+                                           int ready,
+                                           String pipelineId,
+                                           String updateRevision) {
         return new StatefulSetBuilder()
                 .withNewMetadata()
                     .withNamespace("team")
@@ -308,16 +503,37 @@ class KubernetesInformerGatewaysTests {
                     .withObservedGeneration(obsGen)
                     .withUpdatedReplicas(updated)
                     .withReadyReplicas(ready)
+                    .withUpdateRevision(updateRevision)
+                .endStatus()
+                .build();
+    }
+
+    private static Pod crashingPod(String name, String revision, String waitingReason) {
+        return new PodBuilder()
+                .withNewMetadata()
+                    .withNamespace("team")
+                    .withName(name)
+                    .addToLabels("controller-revision-hash", revision)
+                .endMetadata()
+                .withNewStatus()
+                    .withPhase("Running")
+                    .addNewContainerStatus()
+                        .withName("shop")
+                        .withNewState()
+                            .withNewWaiting().withReason(waitingReason).endWaiting()
+                        .endState()
+                    .endContainerStatus()
                 .endStatus()
                 .build();
     }
 
     @SuppressWarnings("unchecked")
-    private static KubernetesClient mockStatefulSetGet(KubernetesClientPool clientPool,
-                                                       Environment env,
-                                                       String namespace,
-                                                       String name,
-                                                       StatefulSet result) {
+    private static KubernetesClient mockStatefulSetAndPodsGet(KubernetesClientPool clientPool,
+                                                              Environment env,
+                                                              String namespace,
+                                                              String name,
+                                                              StatefulSet result,
+                                                              List<Pod> directPods) {
         KubernetesClient client = mock(KubernetesClient.class);
         AppsAPIGroupDSL apps = mock(AppsAPIGroupDSL.class);
         MixedOperation<StatefulSet, StatefulSetList, RollableScalableResource<StatefulSet>> stsOp = mock(MixedOperation.class);
@@ -330,6 +546,16 @@ class KubernetesInformerGatewaysTests {
         when(stsOp.inNamespace(namespace)).thenReturn(nsOp);
         when(nsOp.withName(name)).thenReturn(namedOp);
         when(namedOp.get()).thenReturn(result);
+
+        MixedOperation<Pod, PodList, PodResource> podsOp = mock(MixedOperation.class);
+        NonNamespaceOperation<Pod, PodList, PodResource> nsPodsOp = mock(NonNamespaceOperation.class);
+        FilterWatchListDeletable<Pod, PodList, PodResource> labelFiltered1 = mock(FilterWatchListDeletable.class);
+        FilterWatchListDeletable<Pod, PodList, PodResource> labelFiltered2 = mock(FilterWatchListDeletable.class);
+        when(client.pods()).thenReturn(podsOp);
+        when(podsOp.inNamespace(namespace)).thenReturn(nsPodsOp);
+        when(nsPodsOp.withLabel(any(), any())).thenReturn(labelFiltered1);
+        when(labelFiltered1.withLabel(any(), any())).thenReturn(labelFiltered2);
+        when(labelFiltered2.list()).thenReturn(new PodListBuilder().withItems(directPods).build());
         return client;
     }
 }

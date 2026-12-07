@@ -98,14 +98,36 @@ public class KubernetesPipelineJobGateway implements PipelineJobGateway {
     }
 
     private PipelineJobStatus toStatus(Job job) {
-        if (job.getStatus() == null) {
+        return toJobStatus(job);
+    }
+
+    /**
+     * Maps a Kubernetes {@link Job} to {@link PipelineJobStatus}, checking both pod counters and controller
+     * conditions (e.g. {@code Failed=True} with {@code DeadlineExceeded} when a build pod stays Pending past
+     * {@code activeDeadlineSeconds} without incrementing {@code status.failed}).
+     */
+    public static PipelineJobStatus toJobStatus(Job job) {
+        if (job == null || job.getStatus() == null) {
             return PipelineJobStatus.UNKNOWN;
         }
-        if (job.getStatus().getSucceeded() != null && job.getStatus().getSucceeded() == 1) {
+        var status = job.getStatus();
+        if (status.getSucceeded() != null && status.getSucceeded() >= 1) {
             return PipelineJobStatus.SUCCEEDED;
         }
-        if (job.getStatus().getFailed() != null && job.getStatus().getFailed() > 0) {
+        if (status.getFailed() != null && status.getFailed() > 0) {
             return PipelineJobStatus.FAILED;
+        }
+        if (status.getConditions() != null) {
+            for (var condition : status.getConditions()) {
+                if (condition != null && "True".equalsIgnoreCase(condition.getStatus())) {
+                    if ("Complete".equals(condition.getType())) {
+                        return PipelineJobStatus.SUCCEEDED;
+                    }
+                    if ("Failed".equals(condition.getType())) {
+                        return PipelineJobStatus.FAILED;
+                    }
+                }
+            }
         }
         return PipelineJobStatus.RUNNING;
     }

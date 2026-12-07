@@ -482,4 +482,43 @@ class PipelineVerificationScanTests {
         assertTrue(scanned.await(5, TimeUnit.SECONDS));
         verify(lockRegistry).tryAcquire(lockOf(PIPELINE_ID));
     }
+
+    @Test
+    void unrelatedWorkloadEventDoesNotContendLocksOrQueryHealthForOtherRollingOutApps() throws Exception {
+        CountDownLatch queried = new CountDownLatch(1);
+        when(pipelineRepository.findByStatusIn(anyList())).thenAnswer(_ -> {
+            queried.countDown();
+            return List.of(rollingOutPipeline());
+        });
+
+        // Another broken app in the cluster bounces CrashLoopBackOff with no active pipeline of its own.
+        scanJob.onApplicationWorkloadEvent(new ApplicationWorkloadEvent(ENV, "other-ns", "broken-dev-app"));
+
+        assertTrue(queried.await(5, TimeUnit.SECONDS));
+        // Give the virtual thread a brief moment after findByStatusIn returns to finish the loop.
+        Thread.sleep(50);
+        verify(lockRegistry, never()).tryAcquire(any());
+        verify(applicationRuntimeGateway, never()).getDeploymentHealth(any(), any(), any(), any());
+    }
+
+    @Test
+    void targetedBuildJobEventOnlyClaimsMatchingRunningPipeline() throws Exception {
+        Pipeline target = runningPipeline("p-target");
+        Pipeline unrelated = runningPipeline("p-other-server");
+        CountDownLatch updated = new CountDownLatch(1);
+        when(pipelineRepository.findAllByStatus(PipelineStatus.RUNNING)).thenReturn(List.of(target, unrelated));
+        when(pipelineJobGateway.getStatuses(any(), eq(List.of("p-target"))))
+                .thenReturn(Map.of("p-target", PipelineJobStatus.FAILED));
+        when(pipelineRepository.updateStatusAndMessageIfMatch(eq("p-target"), eq(PipelineStatus.RUNNING), eq(PipelineStatus.ERROR), any()))
+                .thenAnswer(_ -> {
+                    updated.countDown();
+                    return 1;
+                });
+
+        scanJob.onBuildJobEvent(new PipelineBuildJobEvent(ENV, "p-target"));
+
+        assertTrue(updated.await(5, TimeUnit.SECONDS));
+        verify(lockRegistry).tryAcquire(lockOf("p-target"));
+        verify(lockRegistry, never()).tryAcquire(lockOf("p-other-server"));
+    }
 }

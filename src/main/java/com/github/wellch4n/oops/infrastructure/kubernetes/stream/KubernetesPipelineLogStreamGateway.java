@@ -21,6 +21,7 @@ import io.fabric8.kubernetes.client.Watcher;
 import io.fabric8.kubernetes.client.WatcherException;
 import io.fabric8.kubernetes.client.dsl.LogWatch;
 import io.fabric8.kubernetes.client.dsl.Loggable;
+import jakarta.annotation.PreDestroy;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -79,6 +80,19 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
 
     KubernetesPipelineLogStreamGateway() {
         this(null, null);
+    }
+
+    @PreDestroy
+    void shutdown() {
+        executorService.shutdown();
+        try {
+            if (!executorService.awaitTermination(5, TimeUnit.SECONDS)) {
+                executorService.shutdownNow();
+            }
+        } catch (InterruptedException _) {
+            executorService.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Override
@@ -237,10 +251,16 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
 
             Pod pod = awaitPod(environment, workNamespace, jobName, sink, handle);
             if (pod == null) {
+                if (handle.isOpen(sink)) {
+                    finish(sink, handle);
+                }
                 return;
             }
             String podName = pod.getMetadata().getName();
             if (!awaitContainerStarted(environment, workNamespace, jobName, podName, container, sink, handle)) {
+                if (handle.isOpen(sink)) {
+                    finish(sink, handle);
+                }
                 return;
             }
 
@@ -269,11 +289,41 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
         }
     }
 
+    private enum InformerAwaitState {
+        MATCHED,
+        TERMINATED,
+        UNAVAILABLE
+    }
+
+    private record InformerAwaitResult(InformerAwaitState state, Pod pod) {
+        static InformerAwaitResult matched(Pod pod) {
+            return new InformerAwaitResult(InformerAwaitState.MATCHED, pod);
+        }
+
+        static InformerAwaitResult terminated() {
+            return new InformerAwaitResult(InformerAwaitState.TERMINATED, null);
+        }
+
+        static InformerAwaitResult unavailable() {
+            return new InformerAwaitResult(InformerAwaitState.UNAVAILABLE, null);
+        }
+    }
+
     private Pod awaitPod(Environment environment, String workNamespace, String jobName, EventStreamSink sink, KubernetesStreamHandle handle)
             throws InterruptedException {
-        Pod fromInformer = awaitPodFromInformer(environment, jobName, Objects::nonNull, sink, handle);
-        if (fromInformer != null || !handle.isOpen(sink)) {
-            return fromInformer;
+        InformerAwaitResult fromInformer = awaitPodFromInformer(
+                environment,
+                jobName,
+                Objects::nonNull,
+                _ -> false,
+                sink,
+                handle
+        );
+        if (fromInformer.state() == InformerAwaitState.MATCHED) {
+            return fromInformer.pod();
+        }
+        if (fromInformer.state() == InformerAwaitState.TERMINATED || !handle.isOpen(sink)) {
+            return null;
         }
         try (KubernetesClient client = KubernetesClients.from(environment.getKubernetesApiServer())) {
             handle.add(client);
@@ -296,7 +346,8 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
 
     /**
      * Blocks until the container is running or has terminated — either way there is a log to read.
-     * Returns false if the receiver went away first.
+     * Returns false if the receiver went away first or the build pod was deleted/terminated before
+     * {@code containerName} ever started.
      */
     private boolean awaitContainerStarted(
             Environment environment,
@@ -307,20 +358,20 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
             EventStreamSink sink,
             KubernetesStreamHandle handle
     ) throws InterruptedException {
-        Pod fromInformer = awaitPodFromInformer(
+        InformerAwaitResult fromInformer = awaitPodFromInformer(
                 environment,
                 jobName,
-                candidate -> candidate != null
-                        && candidate.getMetadata() != null
-                        && podName.equals(candidate.getMetadata().getName())
-                        && hasContainerStarted(candidate, containerName),
+                candidate -> isNamedPod(candidate, podName) && hasContainerStarted(candidate, containerName),
+                candidate -> isNamedPod(candidate, podName)
+                        && isPodTerminal(candidate)
+                        && !hasContainerStarted(candidate, containerName),
                 sink,
                 handle
         );
-        if (fromInformer != null) {
+        if (fromInformer.state() == InformerAwaitState.MATCHED) {
             return true;
         }
-        if (!handle.isOpen(sink)) {
+        if (fromInformer.state() == InformerAwaitState.TERMINATED || !handle.isOpen(sink)) {
             return false;
         }
         try (KubernetesClient client = KubernetesClients.from(environment.getKubernetesApiServer())) {
@@ -329,7 +380,11 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
             while (pod == null && handle.isOpen(sink)) {
                 try {
                     pod = client.pods().inNamespace(workNamespace).withName(podName)
-                            .waitUntilCondition(candidate -> hasContainerStarted(candidate, containerName), POD_WAIT_MINUTES, TimeUnit.MINUTES);
+                            .waitUntilCondition(
+                                    candidate -> hasContainerStarted(candidate, containerName) || isPodTerminal(candidate),
+                                    POD_WAIT_MINUTES,
+                                    TimeUnit.MINUTES
+                            );
                 } catch (Exception _) {
                     if (!handle.isOpen(sink)) {
                         break;
@@ -338,54 +393,58 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
                 }
             }
             handle.remove(client);
-            return pod != null;
+            return pod != null && hasContainerStarted(pod, containerName);
         }
     }
 
     /**
-     * Waits for a build pod matching {@code predicate} using the shared pipeline-pod informer so multiple
-     * log viewers do not spawn temporary per-request Reflector watches. Returns {@code null} if the informer
-     * is unavailable or stops while waiting, signaling the caller to fall back to {@code waitUntilCondition}.
+     * Waits for a build pod matching {@code matchPredicate} using the shared pipeline-pod informer so multiple
+     * log viewers do not spawn temporary per-request Reflector watches. Distinguishes pod deletion / early pod
+     * failure ({@link InformerAwaitState#TERMINATED}) from informer unavailability
+     * ({@link InformerAwaitState#UNAVAILABLE}) so stopping a pipeline does not spawn fallback watches on a
+     * deleted pod.
      */
-    private Pod awaitPodFromInformer(
+    private InformerAwaitResult awaitPodFromInformer(
             Environment environment,
             String jobName,
-            java.util.function.Predicate<Pod> predicate,
+            java.util.function.Predicate<Pod> matchPredicate,
+            java.util.function.Predicate<Pod> terminalPredicate,
             EventStreamSink sink,
             KubernetesStreamHandle handle
     ) throws InterruptedException {
         if (informerManager == null) {
-            return null;
+            return InformerAwaitResult.unavailable();
         }
-        CompletableFuture<Pod> matched = new CompletableFuture<>();
-        CompletableFuture<Void> unavailable = new CompletableFuture<>();
+        CompletableFuture<InformerAwaitResult> outcome = new CompletableFuture<>();
         Optional<AutoCloseable> subscription = informerManager.subscribePipelinePods(
                 environment,
                 jobName,
                 pod -> {
-                    if (predicate.test(pod)) {
-                        matched.complete(pod);
+                    if (matchPredicate.test(pod)) {
+                        outcome.complete(InformerAwaitResult.matched(pod));
+                    } else if (terminalPredicate.test(pod)) {
+                        outcome.complete(InformerAwaitResult.terminated());
                     }
                 },
-                () -> unavailable.complete(null),
-                () -> unavailable.complete(null)
+                () -> outcome.complete(InformerAwaitResult.terminated()),
+                () -> outcome.complete(InformerAwaitResult.unavailable())
         );
         if (subscription.isEmpty()) {
-            return null;
+            return InformerAwaitResult.unavailable();
         }
         AutoCloseable sub = subscription.get();
         handle.add(sub);
         try {
-            while (handle.isOpen(sink) && !unavailable.isDone()) {
+            while (handle.isOpen(sink)) {
                 try {
-                    return matched.get(1, TimeUnit.SECONDS);
+                    return outcome.get(1, TimeUnit.SECONDS);
                 } catch (TimeoutException _) {
-                    // Re-check sink liveness and informer availability each second.
+                    // Re-check sink liveness each second.
                 } catch (java.util.concurrent.ExecutionException _) {
-                    return null;
+                    return InformerAwaitResult.unavailable();
                 }
             }
-            return matched.isDone() ? matched.getNow(null) : null;
+            return outcome.isDone() ? outcome.getNow(InformerAwaitResult.terminated()) : InformerAwaitResult.terminated();
         } finally {
             handle.remove(sub);
             try {
@@ -527,6 +586,12 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
     }
 
     private List<String> getContainers(Job job) {
+        if (job == null
+                || job.getSpec() == null
+                || job.getSpec().getTemplate() == null
+                || job.getSpec().getTemplate().getSpec() == null) {
+            return List.of();
+        }
         var spec = job.getSpec().getTemplate().getSpec();
         List<String> containers = new ArrayList<>();
         if (spec.getInitContainers() != null) {
@@ -536,6 +601,18 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
             spec.getContainers().forEach(container -> containers.add(container.getName()));
         }
         return containers;
+    }
+
+    private static boolean isNamedPod(Pod pod, String podName) {
+        return pod != null && pod.getMetadata() != null && podName.equals(pod.getMetadata().getName());
+    }
+
+    private static boolean isPodTerminal(Pod pod) {
+        if (pod == null || pod.getStatus() == null) {
+            return false;
+        }
+        String phase = pod.getStatus().getPhase();
+        return "Failed".equals(phase) || "Succeeded".equals(phase);
     }
 
     private static boolean hasContainerStarted(Pod pod, String containerName) {

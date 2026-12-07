@@ -9,6 +9,9 @@ import io.fabric8.kubernetes.api.model.apps.StatefulSet;
 import io.fabric8.kubernetes.api.model.batch.v1.Job;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import jakarta.annotation.PreDestroy;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -43,12 +48,23 @@ import org.springframework.stereotype.Component;
  *   <li>On every lookup/subscription, the passed {@link Environment}'s connection fingerprint is compared against
  *       the cached bundle; a mismatch atomically swaps in a new bundle and closes the old one.</li>
  *   <li>A 30-second scheduled reconciliation against {@link EnvironmentRepository} starts informers for newly added
- *       environments, swaps updated ones, and shuts down bundles for deleted environments across all nodes.</li>
+ *       environments, swaps updated ones, recycles degraded bundles whose informers stopped (e.g. after RBAC is
+ *       granted or a transient 401/403 clears), and shuts down bundles for deleted environments across all nodes.</li>
  * </ol>
+ *
+ * <p><b>Read-only cache contract:</b> {@link Pod}, {@link StatefulSet}, and {@link Job} instances returned by this
+ * manager come directly from the underlying Fabric8 informer store (with unused heavy spec/managedFields stripped on
+ * ingest) and must be treated as immutable by callers; mutating them in place would corrupt the shared index and
+ * edge-triggered transition checks.
  */
 @Slf4j
 @Component
 public class KubernetesInformerManager {
+
+    static final Duration REBUILD_COOLDOWN = Duration.ofMinutes(1);
+
+    private record CooldownEntry(EnvironmentInformers.Fingerprint fingerprint, Instant retryAfter) {
+    }
 
     @FunctionalInterface
     interface BundleFactory {
@@ -65,9 +81,12 @@ public class KubernetesInformerManager {
     private final BundleFactory bundleFactory;
     private final ExecutorService ownedExecutor;
     private final Executor dispatchExecutor;
+    private final Clock clock;
     private final ConcurrentHashMap<String, EnvironmentInformers> bundles = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CooldownEntry> rebuildCooldowns = new ConcurrentHashMap<>();
     private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
     private final AtomicBoolean reconciling = new AtomicBoolean(false);
+    private final AtomicBoolean reconcilePending = new AtomicBoolean(false);
     private final EnvironmentInformers.LifecycleHooks lifecycleHooks;
 
     @Autowired
@@ -78,6 +97,7 @@ public class KubernetesInformerManager {
                 eventPublisher,
                 KubernetesInformerManager::createDefaultBundle,
                 Executors.newVirtualThreadPerTaskExecutor(),
+                Clock.systemUTC(),
                 true
         );
     }
@@ -86,18 +106,28 @@ public class KubernetesInformerManager {
                               ApplicationEventPublisher eventPublisher,
                               BundleFactory bundleFactory,
                               Executor dispatchExecutor) {
-        this(environmentRepository, eventPublisher, bundleFactory, dispatchExecutor, false);
+        this(environmentRepository, eventPublisher, bundleFactory, dispatchExecutor, Clock.systemUTC(), false);
+    }
+
+    KubernetesInformerManager(EnvironmentRepository environmentRepository,
+                              ApplicationEventPublisher eventPublisher,
+                              BundleFactory bundleFactory,
+                              Executor dispatchExecutor,
+                              Clock clock) {
+        this(environmentRepository, eventPublisher, bundleFactory, dispatchExecutor, clock, false);
     }
 
     private KubernetesInformerManager(EnvironmentRepository environmentRepository,
                                       ApplicationEventPublisher eventPublisher,
                                       BundleFactory bundleFactory,
                                       Executor dispatchExecutor,
+                                      Clock clock,
                                       boolean ownsExecutor) {
         this.environmentRepository = environmentRepository;
         this.eventPublisher = eventPublisher;
         this.bundleFactory = bundleFactory;
         this.dispatchExecutor = dispatchExecutor;
+        this.clock = clock;
         this.ownedExecutor = ownsExecutor && dispatchExecutor instanceof ExecutorService es ? es : null;
         this.lifecycleHooks = new EnvironmentInformers.LifecycleHooks() {
             @Override
@@ -120,7 +150,7 @@ public class KubernetesInformerManager {
     ) {
         Environment.KubernetesApiServer apiServer = Environment.KubernetesApiServer.of(
                 fingerprint.apiServerUrl(), fingerprint.token());
-        KubernetesClient client = KubernetesClients.from(apiServer);
+        KubernetesClient client = KubernetesClients.forInformer(apiServer);
         try {
             return EnvironmentInformers.startDefault(environmentName, fingerprint, client, dispatchExecutor, hooks);
         } catch (Exception exception) {
@@ -134,19 +164,58 @@ public class KubernetesInformerManager {
 
     @EventListener(ApplicationReadyEvent.class)
     public void onApplicationReady() {
-        dispatchExecutor.execute(this::reconcileEnvironments);
+        triggerReconcile();
     }
 
     @EventListener
     public void onEnvironmentConfigChanged(EnvironmentConfigChangedEvent event) {
-        dispatchExecutor.execute(this::reconcileEnvironments);
+        triggerReconcile();
+    }
+
+    private void triggerReconcile() {
+        if (shuttingDown.get()) {
+            return;
+        }
+        reconcilePending.set(true);
+        if (!reconciling.get()) {
+            submitReconcile();
+        }
+    }
+
+    private void submitReconcile() {
+        if (shuttingDown.get()) {
+            return;
+        }
+        try {
+            dispatchExecutor.execute(this::reconcileEnvironments);
+        } catch (RejectedExecutionException _) {
+            // Shutting down concurrently.
+        }
     }
 
     @Scheduled(fixedDelay = 30_000)
     public void reconcileEnvironments() {
-        if (shuttingDown.get() || !reconciling.compareAndSet(false, true)) {
+        if (shuttingDown.get()) {
             return;
         }
+        reconcilePending.set(true);
+        if (!reconciling.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            do {
+                reconcilePending.set(false);
+                runReconcileOnce();
+            } while (reconcilePending.get() && !shuttingDown.get());
+        } finally {
+            reconciling.set(false);
+            if (reconcilePending.get() && !shuttingDown.get()) {
+                submitReconcile();
+            }
+        }
+    }
+
+    private void runReconcileOnce() {
         try {
             List<Environment> environments = environmentRepository.findAll();
             Set<String> activeNames = new HashSet<>();
@@ -159,14 +228,14 @@ public class KubernetesInformerManager {
             }
             for (String existingName : List.copyOf(bundles.keySet())) {
                 if (!activeNames.contains(existingName)) {
+                    rebuildCooldowns.remove(existingName);
                     EnvironmentInformers removed = bundles.remove(existingName);
                     closeQuietly(removed);
                 }
             }
+            rebuildCooldowns.keySet().removeIf(name -> !activeNames.contains(name));
         } catch (Exception exception) {
             log.warn("Failed to reconcile environment informers: {}", exception.getMessage());
-        } finally {
-            reconciling.set(false);
         }
     }
 
@@ -276,14 +345,20 @@ public class KubernetesInformerManager {
         String name = environment.getName();
         EnvironmentInformers.Fingerprint fingerprint = EnvironmentInformers.Fingerprint.of(environment);
         if (fingerprint == null) {
+            rebuildCooldowns.remove(name);
             EnvironmentInformers removed = bundles.remove(name);
             closeQuietly(removed);
             return null;
         }
 
+        Instant now = clock.instant();
         EnvironmentInformers existing = bundles.get(name);
         if (existing != null && !existing.isClosed() && existing.fingerprint().equals(fingerprint)) {
-            return existing;
+            if (!shouldRecycleDegradedBundle(name, fingerprint, existing, now)) {
+                return existing;
+            }
+        } else if (existing == null && isInCooldown(name, fingerprint, now)) {
+            return null;
         }
 
         AtomicReference<EnvironmentInformers> replaced = new AtomicReference<>();
@@ -291,21 +366,62 @@ public class KubernetesInformerManager {
             if (shuttingDown.get()) {
                 return null;
             }
+            Instant computeNow = clock.instant();
             if (current != null && !current.isClosed() && current.fingerprint().equals(fingerprint)) {
-                return current;
+                if (!shouldRecycleDegradedBundle(name, fingerprint, current, computeNow)) {
+                    return current;
+                }
+            } else if (current == null && isInCooldown(name, fingerprint, computeNow)) {
+                return null;
             }
             if (current != null) {
                 replaced.set(current);
             }
             try {
-                return bundleFactory.create(name, fingerprint, dispatchExecutor, lifecycleHooks);
+                EnvironmentInformers created = bundleFactory.create(name, fingerprint, dispatchExecutor, lifecycleHooks);
+                // If an informer stopped synchronously during startup (or if RBAC is still missing and stops
+                // immediately after), arm a fresh cooldown window so repeated callers do not thrash bundle creation.
+                rebuildCooldowns.put(name, new CooldownEntry(fingerprint, computeNow.plus(REBUILD_COOLDOWN)));
+                return created;
             } catch (Exception exception) {
+                rebuildCooldowns.put(name, new CooldownEntry(fingerprint, computeNow.plus(REBUILD_COOLDOWN)));
                 log.warn("Failed to start Kubernetes informers for environment {}: {}", name, exception.getMessage());
                 return null;
             }
         });
         closeQuietly(replaced.get());
         return active;
+    }
+
+    private boolean isInCooldown(String name, EnvironmentInformers.Fingerprint fingerprint, Instant now) {
+        CooldownEntry cooldown = rebuildCooldowns.get(name);
+        return cooldown != null
+                && cooldown.fingerprint().equals(fingerprint)
+                && now.isBefore(cooldown.retryAfter());
+    }
+
+    /**
+     * Decides whether a bundle whose informer(s) permanently stopped (e.g. HTTP 401/403 before RBAC was applied in
+     * the cluster) should be torn down and recreated now. Waits out {@link #REBUILD_COOLDOWN} to avoid hammering a
+     * genuinely permission-denied cluster, and never disrupts remaining live informers while SSE subscribers are
+     * actively attached to them.
+     */
+    private boolean shouldRecycleDegradedBundle(String name,
+                                                EnvironmentInformers.Fingerprint fingerprint,
+                                                EnvironmentInformers bundle,
+                                                Instant now) {
+        if (!bundle.hasStoppedInformer()) {
+            rebuildCooldowns.remove(name);
+            return false;
+        }
+        CooldownEntry cooldown = rebuildCooldowns.compute(name, (_, prev) ->
+                (prev != null && prev.fingerprint().equals(fingerprint))
+                        ? prev
+                        : new CooldownEntry(fingerprint, now.plus(REBUILD_COOLDOWN)));
+        if (now.isBefore(cooldown.retryAfter()) || bundle.hasActiveSubscribers()) {
+            return false;
+        }
+        return true;
     }
 
     int activeBundleCount() {
@@ -319,9 +435,18 @@ public class KubernetesInformerManager {
         }
         List<EnvironmentInformers> toClose = List.copyOf(bundles.values());
         bundles.clear();
+        rebuildCooldowns.clear();
         toClose.forEach(KubernetesInformerManager::closeQuietly);
         if (ownedExecutor != null) {
-            ownedExecutor.close();
+            ownedExecutor.shutdown();
+            try {
+                if (!ownedExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    ownedExecutor.shutdownNow();
+                }
+            } catch (InterruptedException _) {
+                ownedExecutor.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

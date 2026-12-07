@@ -44,6 +44,15 @@ public interface ApplicationRuntimeGateway {
     String findCurrentImage(Environment environment, String namespace, String applicationName);
 
     /**
+     * Authoritative (uncached) variant of {@link #findCurrentImage(Environment, String, String)} for write
+     * workflows such as namespace migration, where reading a peer server's slightly lagging informer cache could
+     * miss a newly created workload or copy a superseded image tag.
+     */
+    default String findLiveCurrentImage(Environment environment, String namespace, String applicationName) {
+        return findCurrentImage(environment, namespace, applicationName);
+    }
+
+    /**
      * Post-deploy health snapshot: whether the StatefulSet rollout has converged onto the new revision and
      * whether any pod is in a fatal waiting state (ImagePullBackOff / ErrImagePull / CrashLoopBackOff).
      * Used by the scan job to drive the ROLLING_OUT status to SUCCEEDED or ERROR.

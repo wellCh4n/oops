@@ -506,6 +506,15 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
         } else {
             statefulSet = fetchStatefulSetDirect(environment, namespace, applicationName);
         }
+        return extractContainerImage(statefulSet, applicationName);
+    }
+
+    @Override
+    public String findLiveCurrentImage(Environment environment, String namespace, String applicationName) {
+        return extractContainerImage(fetchStatefulSetDirect(environment, namespace, applicationName), applicationName);
+    }
+
+    private String extractContainerImage(StatefulSet statefulSet, String applicationName) {
         if (statefulSet == null
                 || statefulSet.getSpec() == null
                 || statefulSet.getSpec().getTemplate() == null
@@ -513,6 +522,9 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
             return null;
         }
         var containers = statefulSet.getSpec().getTemplate().getSpec().getContainers();
+        if (containers == null) {
+            return null;
+        }
         return containers.stream()
                 .filter(container -> applicationName.equals(container.getName()))
                 .map(container -> container.getImage())
@@ -522,6 +534,9 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
 
     private static final Set<String> FATAL_WAITING_REASONS =
             Set.of("ImagePullBackOff", "ErrImagePull", "CrashLoopBackOff");
+
+    private record ResolvedStatefulSet(StatefulSet statefulSet, boolean fromCache) {
+    }
 
     @Override
     public DeploymentHealth getDeploymentHealth(Environment environment, String namespace, String applicationName) {
@@ -533,7 +548,9 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
                                                 String namespace,
                                                 String applicationName,
                                                 String expectedPipelineId) {
-        StatefulSet statefulSet = resolveStatefulSetForHealth(environment, namespace, applicationName, expectedPipelineId);
+        ResolvedStatefulSet resolved = resolveStatefulSetForHealth(
+                environment, namespace, applicationName, expectedPipelineId);
+        StatefulSet statefulSet = resolved.statefulSet();
         if (statefulSet == null) {
             return new DeploymentHealth(true, false, null, null, null, null);
         }
@@ -551,10 +568,32 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
         boolean generationObserved = generation == null
                 || (observedGeneration != null && observedGeneration >= generation);
         boolean rolloutComplete = generationObserved && updated == desired && ready == desired;
+        if (rolloutComplete) {
+            // Once the controller reports all updated replicas ready at the target generation, do not consult the
+            // separate Pod watch stream — an out-of-order Pod cache snapshot still carrying an earlier recovered
+            // waiting reason (e.g. transient ErrImagePull) would otherwise falsely condemn a converged rollout.
+            return new DeploymentHealth(false, true, desiredReplicas, readyReplicas, null, null);
+        }
 
-        Instant annotatedRolloutStartedAt = rolloutComplete ? null : annotatedRolloutStartedAt(statefulSet);
-        boolean needPods = generationObserved || (!rolloutComplete && annotatedRolloutStartedAt == null);
-        List<Pod> pods = needPods ? listApplicationPods(environment, namespace, applicationName) : List.of();
+        Instant annotatedRolloutStartedAt = annotatedRolloutStartedAt(statefulSet);
+        boolean needPods = generationObserved || annotatedRolloutStartedAt == null;
+        List<Pod> pods = List.of();
+        boolean podsFromCache = false;
+        if (needPods) {
+            if (resolved.fromCache() && informerManager != null) {
+                Optional<List<Pod>> cachedPods = informerManager.listApplicationPods(environment, namespace, applicationName);
+                if (cachedPods.isPresent()) {
+                    pods = cachedPods.get();
+                    podsFromCache = true;
+                } else {
+                    pods = fetchApplicationPodsDirect(environment, namespace, applicationName);
+                }
+            } else {
+                // StatefulSet bypassed the local informer (unavailable, absent, or lagging behind a peer node's
+                // deploy), so never pair it with a stale local Pod cache snapshot.
+                pods = fetchApplicationPodsDirect(environment, namespace, applicationName);
+            }
+        }
 
         String updateRevision = status != null ? status.getUpdateRevision() : null;
         // Before the controller observes the patched generation, status.updateRevision still names the
@@ -563,34 +602,41 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
         String failureReason = generationObserved
                 ? findFatalPodWaitingReason(pods, updateRevision)
                 : null;
-        Instant notReadySince = rolloutComplete
-                ? null
-                : (annotatedRolloutStartedAt != null ? annotatedRolloutStartedAt : findOldestNotReadyPodTime(pods).orElse(null));
+        if (failureReason != null && podsFromCache) {
+            // Double-check fatal pod state against the API server before failing the rollout: on a same-template
+            // redeploy, the StatefulSet watch stream can observe the new pipeline annotation milliseconds before
+            // the Pod watch stream observes RolloutUnsticker's deletion of the previous release's crashing pod.
+            pods = fetchApplicationPodsDirect(environment, namespace, applicationName);
+            failureReason = findFatalPodWaitingReason(pods, updateRevision);
+        }
+        Instant notReadySince = annotatedRolloutStartedAt != null
+                ? annotatedRolloutStartedAt
+                : findOldestNotReadyPodTime(pods).orElse(null);
 
-        return new DeploymentHealth(false, rolloutComplete, desiredReplicas, readyReplicas, failureReason, notReadySince);
+        return new DeploymentHealth(false, false, desiredReplicas, readyReplicas, failureReason, notReadySince);
     }
 
     /**
      * Reads the StatefulSet from the local informer when live and already reflecting {@code expectedPipelineId};
      * falls back to a direct APIServer read on a cache miss (avoiding false workloadMissing right after creation on
-     * another server) or a stale pipeline annotation (avoiding misreading the previous release as converged).
+     * another server), a missing {@code expectedPipelineId} (unverifiable cache freshness), or a stale pipeline
+     * annotation (avoiding misreading the previous release as converged).
      */
-    private StatefulSet resolveStatefulSetForHealth(Environment environment,
-                                                    String namespace,
-                                                    String applicationName,
-                                                    String expectedPipelineId) {
-        if (informerManager != null) {
+    private ResolvedStatefulSet resolveStatefulSetForHealth(Environment environment,
+                                                            String namespace,
+                                                            String applicationName,
+                                                            String expectedPipelineId) {
+        if (informerManager != null && StringUtils.isNotBlank(expectedPipelineId)) {
             CacheLookup<StatefulSet> lookup = informerManager.findApplicationStatefulSet(
                     environment, namespace, applicationName);
             if (lookup instanceof CacheLookup.Hit<StatefulSet> hit) {
                 StatefulSet cached = hit.value();
-                if (StringUtils.isBlank(expectedPipelineId)
-                        || expectedPipelineId.equals(statefulSetPipelineId(cached))) {
-                    return cached;
+                if (expectedPipelineId.equals(statefulSetPipelineId(cached))) {
+                    return new ResolvedStatefulSet(cached, true);
                 }
             }
         }
-        return fetchStatefulSetDirect(environment, namespace, applicationName);
+        return new ResolvedStatefulSet(fetchStatefulSetDirect(environment, namespace, applicationName), false);
     }
 
     private StatefulSet fetchStatefulSetDirect(Environment environment, String namespace, String applicationName) {
@@ -608,6 +654,10 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
                 return cached.get();
             }
         }
+        return fetchApplicationPodsDirect(environment, namespace, applicationName);
+    }
+
+    private List<Pod> fetchApplicationPodsDirect(Environment environment, String namespace, String applicationName) {
         var client = clientPool.get(environment.getKubernetesApiServer());
         return client.pods()
                 .inNamespace(namespace)

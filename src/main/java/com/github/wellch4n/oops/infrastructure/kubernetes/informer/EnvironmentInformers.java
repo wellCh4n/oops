@@ -1,20 +1,32 @@
 package com.github.wellch4n.oops.infrastructure.kubernetes.informer;
 
+import com.github.wellch4n.oops.application.port.PipelineJobStatus;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.OopsTypes;
+import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesPipelineJobGateway;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PipelineBuildPod;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PodStates;
 import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.StatefulSetProcessor;
+import io.fabric8.kubernetes.api.model.Container;
+import io.fabric8.kubernetes.api.model.HasMetadata;
+import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.PodSpec;
+import io.fabric8.kubernetes.api.model.PodTemplateSpec;
 import io.fabric8.kubernetes.api.model.apps.StatefulSet;
+import io.fabric8.kubernetes.api.model.apps.StatefulSetSpec;
 import io.fabric8.kubernetes.api.model.batch.v1.Job;
+import io.fabric8.kubernetes.api.model.batch.v1.JobSpec;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.informers.ExceptionHandler;
 import io.fabric8.kubernetes.client.informers.ResourceEventHandler;
 import io.fabric8.kubernetes.client.informers.SharedIndexInformer;
+import io.fabric8.kubernetes.client.informers.cache.BasicItemStore;
 import io.fabric8.kubernetes.client.informers.cache.Cache;
+import io.fabric8.kubernetes.client.informers.cache.ItemStore;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,8 +35,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 
@@ -51,6 +66,7 @@ final class EnvironmentInformers implements AutoCloseable {
     static final String APP_KEY_INDEX = "oopsAppKey";
     static final String PIPELINE_ID_INDEX = "oopsPipelineId";
     static final String JOB_NAME_INDEX = "oopsJobName";
+    private static final String LAST_APPLIED_CONFIG_ANNOTATION = "kubectl.kubernetes.io/last-applied-configuration";
 
     private static final Set<String> FATAL_WAITING_REASONS =
             Set.of("ImagePullBackOff", "ErrImagePull", "CrashLoopBackOff");
@@ -126,12 +142,14 @@ final class EnvironmentInformers implements AutoCloseable {
                 .inAnyNamespace()
                 .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
                 .withIndexers(Map.of(APP_KEY_INDEX, EnvironmentInformers::indexApplicationPod))
-                .runnableInformer(0L);
+                .runnableInformer(0L)
+                .itemStore(trimmingItemStore(EnvironmentInformers::trimPodForCache));
 
         SharedIndexInformer<StatefulSet> appStatefulSets = client.apps().statefulSets()
                 .inAnyNamespace()
                 .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
-                .runnableInformer(0L);
+                .runnableInformer(0L)
+                .itemStore(trimmingItemStore(EnvironmentInformers::trimStatefulSetForCache));
 
         SharedIndexInformer<Job> jobs = null;
         SharedIndexInformer<Pod> buildPods = null;
@@ -141,13 +159,15 @@ final class EnvironmentInformers implements AutoCloseable {
                     .inNamespace(workNamespace)
                     .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.PIPELINE.name())
                     .withIndexers(Map.of(PIPELINE_ID_INDEX, EnvironmentInformers::indexPipelineJob))
-                    .runnableInformer(0L);
+                    .runnableInformer(0L)
+                    .itemStore(trimmingItemStore(EnvironmentInformers::trimJobForCache));
 
             buildPods = client.pods()
                     .inNamespace(workNamespace)
                     .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.PIPELINE.name())
                     .withIndexers(Map.of(JOB_NAME_INDEX, EnvironmentInformers::indexPipelinePod))
-                    .runnableInformer(0L);
+                    .runnableInformer(0L)
+                    .itemStore(trimmingItemStore(EnvironmentInformers::trimPodForCache));
         }
 
         EnvironmentInformers bundle = new EnvironmentInformers(
@@ -173,6 +193,18 @@ final class EnvironmentInformers implements AutoCloseable {
 
     boolean isClosed() {
         return closed.get();
+    }
+
+    boolean hasStoppedInformer() {
+        return !closed.get()
+                && (isStopped(applicationPods)
+                || isStopped(applicationStatefulSets)
+                || isStopped(pipelineJobs)
+                || isStopped(pipelinePods));
+    }
+
+    boolean hasActiveSubscribers() {
+        return !appPodSubscribers.isEmpty() || !pipelinePodSubscribers.isEmpty();
     }
 
     Optional<List<Pod>> listApplicationPods(String namespace, String applicationName) {
@@ -245,7 +277,7 @@ final class EnvironmentInformers implements AutoCloseable {
             return Optional.empty();
         }
 
-        subscriber.deliver(readApplicationPods(namespace, applicationName));
+        subscriber.deliverCurrent(() -> readApplicationPods(namespace, applicationName));
         return Optional.of(() -> {
             subscriber.close();
             removeAppPodSubscriber(key, subscriber);
@@ -270,7 +302,7 @@ final class EnvironmentInformers implements AutoCloseable {
             return Optional.empty();
         }
 
-        subscriber.deliverUpdate(newestPod(readPipelinePods(jobName)));
+        subscriber.deliverCurrentUpdate(() -> newestPod(readPipelinePods(jobName)), null);
         return Optional.of(() -> {
             subscriber.close();
             removePipelinePodSubscriber(jobName, subscriber);
@@ -300,7 +332,7 @@ final class EnvironmentInformers implements AutoCloseable {
             @Override
             public void onAdd(Pod pod) {
                 notifyAppPodChange(pod);
-                if (hasFatalWaitingReason(pod)) {
+                if (applicationPods.hasSynced() && hasFatalWaitingReason(pod)) {
                     emitWorkloadEvent(pod);
                 }
             }
@@ -333,7 +365,7 @@ final class EnvironmentInformers implements AutoCloseable {
         applicationStatefulSets.addEventHandler(new ResourceEventHandler<>() {
             @Override
             public void onAdd(StatefulSet statefulSet) {
-                if (isRolloutConverged(statefulSet)) {
+                if (applicationStatefulSets.hasSynced() && isRolloutConverged(statefulSet)) {
                     emitWorkloadEvent(statefulSet);
                 }
             }
@@ -365,7 +397,7 @@ final class EnvironmentInformers implements AutoCloseable {
         pipelineJobs.addEventHandler(new ResourceEventHandler<>() {
             @Override
             public void onAdd(Job job) {
-                if (isJobTerminal(job)) {
+                if (pipelineJobs.hasSynced() && isJobTerminal(job)) {
                     emitBuildJobEvent(job);
                 }
             }
@@ -429,13 +461,12 @@ final class EnvironmentInformers implements AutoCloseable {
         if (subscribers == null || subscribers.isEmpty()) {
             return;
         }
-        dispatchExecutor.execute(() -> {
+        dispatch(() -> {
             if (closed.get()) {
                 return;
             }
-            List<Pod> latest = readApplicationPods(namespace, appName);
             for (AppPodSubscriber subscriber : subscribers) {
-                subscriber.deliver(latest);
+                subscriber.deliverCurrent(() -> readApplicationPods(namespace, appName));
             }
         });
     }
@@ -449,14 +480,12 @@ final class EnvironmentInformers implements AutoCloseable {
         if (subscribers == null || subscribers.isEmpty()) {
             return;
         }
-        dispatchExecutor.execute(() -> {
+        dispatch(() -> {
             if (closed.get()) {
                 return;
             }
-            Pod latest = newestPod(readPipelinePods(jobName));
-            Pod target = latest != null ? latest : pod;
             for (PipelinePodSubscriber subscriber : subscribers) {
-                subscriber.deliverUpdate(target);
+                subscriber.deliverCurrentUpdate(() -> newestPod(readPipelinePods(jobName)), pod);
             }
         });
     }
@@ -470,17 +499,12 @@ final class EnvironmentInformers implements AutoCloseable {
         if (subscribers == null || subscribers.isEmpty()) {
             return;
         }
-        dispatchExecutor.execute(() -> {
+        dispatch(() -> {
             if (closed.get()) {
                 return;
             }
-            Pod remaining = newestPod(readPipelinePods(jobName));
             for (PipelinePodSubscriber subscriber : subscribers) {
-                if (remaining != null) {
-                    subscriber.deliverUpdate(remaining);
-                } else {
-                    subscriber.deliverDeleted();
-                }
+                subscriber.deliverCurrentAfterDelete(() -> newestPod(readPipelinePods(jobName)));
             }
         });
     }
@@ -494,7 +518,7 @@ final class EnvironmentInformers implements AutoCloseable {
             return;
         }
         PipelineBuildJobEvent event = new PipelineBuildJobEvent(environmentName, pipelineId);
-        dispatchExecutor.execute(() -> {
+        dispatch(() -> {
             if (!closed.get()) {
                 hooks.onBuildJobEvent(event);
             }
@@ -511,7 +535,7 @@ final class EnvironmentInformers implements AutoCloseable {
             return;
         }
         ApplicationWorkloadEvent event = new ApplicationWorkloadEvent(environmentName, namespace, name);
-        dispatchExecutor.execute(() -> {
+        dispatch(() -> {
             if (!closed.get()) {
                 hooks.onApplicationWorkloadEvent(event);
             }
@@ -528,11 +552,19 @@ final class EnvironmentInformers implements AutoCloseable {
             return;
         }
         ApplicationWorkloadEvent event = new ApplicationWorkloadEvent(environmentName, namespace, appName);
-        dispatchExecutor.execute(() -> {
+        dispatch(() -> {
             if (!closed.get()) {
                 hooks.onApplicationWorkloadEvent(event);
             }
         });
+    }
+
+    private void dispatch(Runnable task) {
+        try {
+            dispatchExecutor.execute(task);
+        } catch (RejectedExecutionException _) {
+            // Informer manager is shutting down.
+        }
     }
 
     private List<Pod> readApplicationPods(String namespace, String applicationName) {
@@ -567,7 +599,7 @@ final class EnvironmentInformers implements AutoCloseable {
         if (snapshot.isEmpty()) {
             return;
         }
-        dispatchExecutor.execute(() -> snapshot.forEach(AppPodSubscriber::unavailable));
+        dispatch(() -> snapshot.forEach(AppPodSubscriber::unavailable));
     }
 
     private void notifyAllPipelinePodSubscribersUnavailable() {
@@ -578,7 +610,7 @@ final class EnvironmentInformers implements AutoCloseable {
         if (snapshot.isEmpty()) {
             return;
         }
-        dispatchExecutor.execute(() -> snapshot.forEach(PipelinePodSubscriber::unavailable));
+        dispatch(() -> snapshot.forEach(PipelinePodSubscriber::unavailable));
     }
 
     private ExceptionHandler exceptionHandler(String resourceLabel) {
@@ -616,6 +648,113 @@ final class EnvironmentInformers implements AutoCloseable {
                 && informer.isWatching();
     }
 
+    private static boolean isStopped(SharedIndexInformer<?> informer) {
+        return informer != null && !informer.isRunning();
+    }
+
+    private static <T extends HasMetadata> ItemStore<T> trimmingItemStore(UnaryOperator<T> trimmer) {
+        return new BasicItemStore<>(Cache::metaNamespaceKeyFunc) {
+            @Override
+            public T put(String key, T item) {
+                return super.put(key, item == null ? null : trimmer.apply(item));
+            }
+        };
+    }
+
+    static Pod trimPodForCache(Pod pod) {
+        if (pod == null) {
+            return null;
+        }
+        trimMetadata(pod.getMetadata());
+        if (pod.getSpec() != null) {
+            PodSpec minimalSpec = new PodSpec();
+            minimalSpec.setNodeName(pod.getSpec().getNodeName());
+            pod.setSpec(minimalSpec);
+        }
+        return pod;
+    }
+
+    static StatefulSet trimStatefulSetForCache(StatefulSet statefulSet) {
+        if (statefulSet == null) {
+            return null;
+        }
+        trimMetadata(statefulSet.getMetadata());
+        StatefulSetSpec spec = statefulSet.getSpec();
+        if (spec != null) {
+            StatefulSetSpec minimalSpec = new StatefulSetSpec();
+            minimalSpec.setReplicas(spec.getReplicas());
+            if (spec.getTemplate() != null && spec.getTemplate().getSpec() != null) {
+                PodSpec minimalPodSpec = new PodSpec();
+                List<Container> containers = spec.getTemplate().getSpec().getContainers();
+                if (containers != null) {
+                    minimalPodSpec.setContainers(containers.stream()
+                            .filter(Objects::nonNull)
+                            .map(c -> {
+                                Container minimal = new Container();
+                                minimal.setName(c.getName());
+                                minimal.setImage(c.getImage());
+                                return minimal;
+                            })
+                            .toList());
+                }
+                PodTemplateSpec minimalTemplate = new PodTemplateSpec();
+                minimalTemplate.setSpec(minimalPodSpec);
+                minimalSpec.setTemplate(minimalTemplate);
+            }
+            statefulSet.setSpec(minimalSpec);
+        }
+        return statefulSet;
+    }
+
+    static Job trimJobForCache(Job job) {
+        if (job == null) {
+            return null;
+        }
+        trimMetadata(job.getMetadata());
+        JobSpec spec = job.getSpec();
+        if (spec != null && spec.getTemplate() != null && spec.getTemplate().getSpec() != null) {
+            PodSpec originalPodSpec = spec.getTemplate().getSpec();
+            PodSpec minimalPodSpec = new PodSpec();
+            if (originalPodSpec.getInitContainers() != null) {
+                minimalPodSpec.setInitContainers(originalPodSpec.getInitContainers().stream()
+                        .filter(Objects::nonNull)
+                        .map(EnvironmentInformers::nameOnlyContainer)
+                        .toList());
+            }
+            if (originalPodSpec.getContainers() != null) {
+                minimalPodSpec.setContainers(originalPodSpec.getContainers().stream()
+                        .filter(Objects::nonNull)
+                        .map(EnvironmentInformers::nameOnlyContainer)
+                        .toList());
+            }
+            PodTemplateSpec minimalTemplate = new PodTemplateSpec();
+            minimalTemplate.setSpec(minimalPodSpec);
+            JobSpec minimalJobSpec = new JobSpec();
+            minimalJobSpec.setTemplate(minimalTemplate);
+            job.setSpec(minimalJobSpec);
+        }
+        return job;
+    }
+
+    private static Container nameOnlyContainer(Container container) {
+        Container minimal = new Container();
+        minimal.setName(container.getName());
+        return minimal;
+    }
+
+    private static void trimMetadata(ObjectMeta metadata) {
+        if (metadata == null) {
+            return;
+        }
+        metadata.setManagedFields(null);
+        Map<String, String> annotations = metadata.getAnnotations();
+        if (annotations != null && annotations.containsKey(LAST_APPLIED_CONFIG_ANNOTATION)) {
+            Map<String, String> filtered = new LinkedHashMap<>(annotations);
+            filtered.remove(LAST_APPLIED_CONFIG_ANNOTATION);
+            metadata.setAnnotations(filtered);
+        }
+    }
+
     static List<String> indexApplicationPod(Pod pod) {
         if (pod == null || pod.getMetadata() == null) {
             return List.of();
@@ -643,12 +782,8 @@ final class EnvironmentInformers implements AutoCloseable {
     }
 
     static boolean isJobTerminal(Job job) {
-        if (job == null || job.getStatus() == null) {
-            return false;
-        }
-        Integer succeeded = job.getStatus().getSucceeded();
-        Integer failed = job.getStatus().getFailed();
-        return (succeeded != null && succeeded >= 1) || (failed != null && failed > 0);
+        PipelineJobStatus status = KubernetesPipelineJobGateway.toJobStatus(job);
+        return status == PipelineJobStatus.SUCCEEDED || status == PipelineJobStatus.FAILED;
     }
 
     static boolean isRolloutConverged(StatefulSet statefulSet) {
@@ -747,12 +882,12 @@ final class EnvironmentInformers implements AutoCloseable {
             this.onUnavailable = onUnavailable;
         }
 
-        synchronized void deliver(List<Pod> pods) {
+        synchronized void deliverCurrent(Supplier<List<Pod>> snapshotSupplier) {
             if (closed.get()) {
                 return;
             }
             try {
-                onSnapshot.accept(pods);
+                onSnapshot.accept(snapshotSupplier.get());
             } catch (Exception exception) {
                 log.debug("Application pod subscriber {} failed: {}", key, exception.getMessage());
             }
@@ -787,23 +922,29 @@ final class EnvironmentInformers implements AutoCloseable {
             this.onUnavailable = onUnavailable;
         }
 
-        synchronized void deliverUpdate(Pod pod) {
+        synchronized void deliverCurrentUpdate(Supplier<Pod> latestPodSupplier, Pod fallbackIfNull) {
             if (closed.get()) {
                 return;
             }
             try {
-                onPodUpdated.accept(pod);
+                Pod latest = latestPodSupplier.get();
+                onPodUpdated.accept(latest != null ? latest : fallbackIfNull);
             } catch (Exception exception) {
                 log.debug("Pipeline pod subscriber {} failed: {}", jobName, exception.getMessage());
             }
         }
 
-        synchronized void deliverDeleted() {
+        synchronized void deliverCurrentAfterDelete(Supplier<Pod> remainingPodSupplier) {
             if (closed.get()) {
                 return;
             }
             try {
-                onPodDeleted.run();
+                Pod remaining = remainingPodSupplier.get();
+                if (remaining != null) {
+                    onPodUpdated.accept(remaining);
+                } else {
+                    onPodDeleted.run();
+                }
             } catch (Exception exception) {
                 log.debug("Pipeline pod subscriber {} delete callback failed: {}", jobName, exception.getMessage());
             }
