@@ -7,7 +7,9 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { Toaster } from "@/components/ui/sonner"
 import { getToken, isAdmin } from "@/lib/auth"
 import { LanguageProvider } from "@/contexts/language-context"
+import { PreferencesProvider } from "@/contexts/preferences-context"
 import { Locale } from "@/lib/i18n"
+import { UserPreferences } from "@/lib/preferences"
 import { useFeaturesStore } from "@/store/features"
 import { CommandPalette } from "@/components/command-palette"
 import { EmptyEnvironmentReminder } from "@/components/empty-environment-reminder"
@@ -17,10 +19,12 @@ export function AppLayout({
   children,
   defaultSidebarOpen,
   initialLocale,
+  initialPreferences,
 }: {
   children: React.ReactNode
   defaultSidebarOpen?: boolean
   initialLocale: Locale
+  initialPreferences: UserPreferences
 }) {
   const pathname = usePathname()
   const router = useRouter()
@@ -59,8 +63,10 @@ export function AppLayout({
 
   const layout = (
     <LanguageProvider initialLocale={initialLocale}>
-      {children}
-      <Toaster position="top-right" />
+      <PreferencesProvider initialPreferences={initialPreferences}>
+        {children}
+        <Toaster position="top-right" />
+      </PreferencesProvider>
     </LanguageProvider>
   )
 
@@ -70,19 +76,21 @@ export function AppLayout({
 
   return (
     <LanguageProvider initialLocale={initialLocale}>
-      <SidebarProvider defaultOpen={defaultSidebarOpen}>
-        <Suspense fallback={null}>
-          <AppSidebar onOpenCommandPalette={() => setCmdOpen(true)} />
-        </Suspense>
-        <SidebarInset className="overflow-x-auto overflow-y-auto overscroll-y-none">
-          <div className="flex min-h-full flex-col gap-4 p-4 min-w-[720px]">
-            {adminBlocked ? null : children}
-          </div>
-        </SidebarInset>
-        <Toaster position="top-right" />
-        <CommandPalette open={cmdOpen} onOpenChange={setCmdOpen} />
-        <EmptyEnvironmentReminder />
-      </SidebarProvider>
+      <PreferencesProvider initialPreferences={initialPreferences}>
+        <SidebarProvider defaultOpen={defaultSidebarOpen}>
+          <Suspense fallback={null}>
+            <AppSidebar onOpenCommandPalette={() => setCmdOpen(true)} />
+          </Suspense>
+          <SidebarInset className="overflow-x-auto overflow-y-auto overscroll-y-none">
+            <div className="flex min-h-full flex-col gap-4 p-4 min-w-[720px]">
+              {adminBlocked ? null : children}
+            </div>
+          </SidebarInset>
+          <Toaster position="top-right" />
+          <CommandPalette open={cmdOpen} onOpenChange={setCmdOpen} />
+          <EmptyEnvironmentReminder />
+        </SidebarProvider>
+      </PreferencesProvider>
     </LanguageProvider>
   )
 }

@@ -6,7 +6,7 @@ import { DataTable } from "@/components/ui/data-table"
 import { getPipelinesInScope, stopPipeline, deployPipeline, rollbackPipeline, getCurrentImage } from "@/lib/api/pipelines"
 import { getApplications, getApplicationEnvironments } from "@/lib/api/applications"
 import { fetchEnvironments } from "@/lib/api/environments"
-import { useOperatorFilterStore } from "@/store/operator-filter"
+import { usePageSize, usePreferences } from "@/contexts/preferences-context"
 import { Pipeline, Application } from "@/lib/api/types"
 import { getPipelineColumns } from "./columns"
 import { toast } from "sonner"
@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useLanguage } from "@/contexts/language-context"
 import { ALL_NAMESPACES, useNamespaces } from "@/hooks/use-namespaces"
-import { usePageSize } from "@/store/page-size"
 import { appIdentityBackground } from "@/lib/app-color"
 
 // The application dropdown's "no filter" entry. Real options use application ids, so this
@@ -62,8 +61,8 @@ function PipelinesContent() {
   // "Mine / all", mirroring the application list's owner filter: the URL wins, the
   // remembered preference fills in on a first visit and is then written to the URL.
   const mineUrl = searchParams.get("mine")
-  const { mine: mineStore, setMine } = useOperatorFilterStore()
-  const mine = mineUrl !== null ? mineUrl !== "false" : mineStore
+  const { operatorMine: minePref, setOperatorMine: setMine } = usePreferences()
+  const mine = mineUrl !== null ? mineUrl !== "false" : minePref
 
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [loading, setLoading] = useState(false)
@@ -106,11 +105,10 @@ function PipelinesContent() {
   useEffect(() => {
     if (mineUrl === null) {
       const params = new URLSearchParams(searchParams.toString())
-      params.set("mine", mineStore ? "true" : "false")
+      params.set("mine", minePref ? "true" : "false")
       router.replace(`/pipelines?${params.toString()}`)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mineUrl])
+  }, [mineUrl, minePref, router, searchParams])
 
   // The application dropdown's options. Nothing is auto-selected: with no app in
   // the URL the list simply spans the whole scope.
