@@ -18,7 +18,7 @@ import { ContentPage } from "@/components/content-page"
 import { TableForm } from "@/components/ui/table-form"
 import { useLanguage } from "@/contexts/language-context"
 import { fetchUsersPage, createUser, updateUser, deleteUser, User } from "@/lib/api/users"
-import { usePageSize } from "@/store/page-size"
+import { usePageSize } from "@/contexts/preferences-context"
 
 export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([])

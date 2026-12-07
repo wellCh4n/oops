@@ -49,7 +49,7 @@ import { getCurrentUser, CurrentUser } from "@/lib/api/auth"
 import { useTheme } from "next-themes"
 import { useLanguage } from "@/contexts/language-context"
 import { localeLabels, Locale } from "@/lib/i18n"
-import { useSidebarNavStore } from "@/store/sidebar"
+import { usePreferences } from "@/contexts/preferences-context"
 
 export function AppSidebar({ onOpenCommandPalette }: { onOpenCommandPalette: () => void }) {
   return (
@@ -70,8 +70,10 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
   const { locale, setLocale, t } = useLanguage()
   const ideEnabled = useFeaturesStore((s) => s.features.ide)
   const objectStorageEnabled = useFeaturesStore((s) => s.features.objectStorage)
-  const expandedGroups = useSidebarNavStore((s) => s.expandedGroups)
-  const setGroupExpanded = useSidebarNavStore((s) => s.setGroupExpanded)
+  const {
+    sidebarExpandedGroups: expandedGroups,
+    setSidebarGroupExpanded: setGroupExpanded,
+  } = usePreferences()
 
   useEffect(() => {
     getCurrentUser().then(setCurrentUser)

@@ -5,6 +5,7 @@ import { ThemeProvider } from "next-themes";
 import { AppLayout } from "@/components/app-layout";
 import { cookies } from "next/headers";
 import { Locale, defaultLocale } from "@/lib/i18n";
+import { readPreferencesFromCookies } from "@/lib/preferences";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -39,6 +40,7 @@ export default async function RootLayout({
     localeCookie === "ja-JP"
       ? localeCookie
       : defaultLocale
+  const initialPreferences = readPreferencesFromCookies((name) => cookieStore.get(name)?.value)
 
   return (
     <html lang={initialLocale} suppressHydrationWarning>
@@ -64,7 +66,13 @@ export default async function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <AppLayout defaultSidebarOpen={defaultSidebarOpen} initialLocale={initialLocale}>{children}</AppLayout>
+          <AppLayout
+            defaultSidebarOpen={defaultSidebarOpen}
+            initialLocale={initialLocale}
+            initialPreferences={initialPreferences}
+          >
+            {children}
+          </AppLayout>
         </ThemeProvider>
       </body>
     </html>

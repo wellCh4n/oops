@@ -17,8 +17,7 @@ import { ContentPage } from "@/components/content-page"
 import { TableForm } from "@/components/ui/table-form"
 import { useLanguage } from "@/contexts/language-context"
 import { ALL_NAMESPACES, useNamespaces } from "@/hooks/use-namespaces"
-import { useOwnerFilterStore } from "@/store/owner-filter"
-import { usePageSize } from "@/store/page-size"
+import { usePageSize, usePreferences } from "@/contexts/preferences-context"
 
 // How often the "deploying" marks refresh. Only the deployment lookup is re-fetched — the
 // applications themselves do not change on this cadence.
@@ -56,20 +55,19 @@ function AppsContent() {
   const page = Number(searchParams.get("page") ?? "1")
   const { size, rememberSize } = usePageSize(searchParams.get("size"))
   const ownerOnlyUrl = searchParams.get("ownerOnly")
-  const { ownerOnly: ownerOnlyStore, setOwnerOnly } = useOwnerFilterStore()
+  const { ownerOnly: ownerOnlyPref, setOwnerOnly } = usePreferences()
 
-  // URL has priority; fallback to store on first load
-  const ownerOnly = ownerOnlyUrl !== null ? ownerOnlyUrl !== "false" : ownerOnlyStore
+  // URL has priority; fallback to cookie-backed preference on first load
+  const ownerOnly = ownerOnlyUrl !== null ? ownerOnlyUrl !== "false" : ownerOnlyPref
 
-  // Sync store value to URL on first load when URL param is absent
+  // Sync preference to URL when the URL param is absent so shared links stay explicit
   useEffect(() => {
     if (ownerOnlyUrl === null) {
       const params = new URLSearchParams(searchParams.toString())
-      params.set("ownerOnly", ownerOnlyStore ? "true" : "false")
+      params.set("ownerOnly", ownerOnlyPref ? "true" : "false")
       router.replace(`/apps?${params.toString()}`)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ownerOnlyUrl])
+  }, [ownerOnlyUrl, ownerOnlyPref, router, searchParams])
 
   const updateParams = useCallback((updates: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString())
