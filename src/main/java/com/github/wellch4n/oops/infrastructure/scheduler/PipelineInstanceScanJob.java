@@ -16,20 +16,26 @@ import com.github.wellch4n.oops.application.event.PipelineNotificationEvent;
 import com.github.wellch4n.oops.application.event.PipelineNotificationType;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
+import com.github.wellch4n.oops.infrastructure.kubernetes.informer.ApplicationWorkloadEvent;
+import com.github.wellch4n.oops.infrastructure.kubernetes.informer.PipelineBuildJobEvent;
 import com.github.wellch4n.oops.infrastructure.lock.NamedLockRegistry;
 import com.github.wellch4n.oops.application.service.EnvironmentService;
 import com.github.wellch4n.oops.shared.exception.EnvironmentUnreachableException;
+import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -59,7 +65,11 @@ public class PipelineInstanceScanJob {
             PipelineStatus.RUNNING, PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT);
 
     private final AtomicBoolean pipelineJobScanInProgress = new AtomicBoolean(false);
+    private final AtomicBoolean buildScanPending = new AtomicBoolean(false);
     private final AtomicBoolean rolloutScanInProgress = new AtomicBoolean(false);
+    private final AtomicBoolean rolloutScanPending = new AtomicBoolean(false);
+    private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
+    private final ExecutorService triggerExecutor = Executors.newVirtualThreadPerTaskExecutor();
     /** When this server first saw each pipeline in DEPLOYING; the clock behind {@link #failStuckDeploy}. */
     final Map<String, Instant> deployingSince = new ConcurrentHashMap<>();
     private final ApplicationRepository applicationRepository;
@@ -91,12 +101,62 @@ public class PipelineInstanceScanJob {
         this.lockRegistry = lockRegistry;
     }
 
-    @Scheduled(fixedDelay = 5000)
+    @EventListener
+    public void onBuildJobEvent(PipelineBuildJobEvent event) {
+        triggerBuildScan();
+    }
+
+    @EventListener
+    public void onApplicationWorkloadEvent(ApplicationWorkloadEvent event) {
+        triggerRolloutScan();
+    }
+
+    void triggerBuildScan() {
+        if (shuttingDown.get()) {
+            return;
+        }
+        buildScanPending.set(true);
+        if (!pipelineJobScanInProgress.get()) {
+            triggerExecutor.execute(this::scanPipelineJobs);
+        }
+    }
+
+    void triggerRolloutScan() {
+        if (shuttingDown.get()) {
+            return;
+        }
+        rolloutScanPending.set(true);
+        if (!rolloutScanInProgress.get()) {
+            triggerExecutor.execute(this::scanRollingOutPipelines);
+        }
+    }
+
+    @PreDestroy
+    void shutdown() {
+        shuttingDown.set(true);
+        triggerExecutor.close();
+    }
+
+    @Scheduled(fixedDelay = 10_000)
     public void scanPipelineJobs() {
         if (!pipelineJobScanInProgress.compareAndSet(false, true)) {
+            buildScanPending.set(true);
             return;
         }
         try {
+            do {
+                buildScanPending.set(false);
+                runPipelineJobScan();
+            } while (buildScanPending.get() && !shuttingDown.get());
+        } finally {
+            pipelineJobScanInProgress.set(false);
+            if (buildScanPending.get() && !shuttingDown.get()) {
+                triggerExecutor.execute(this::scanPipelineJobs);
+            }
+        }
+    }
+
+    private void runPipelineJobScan() {
             Map<String, List<Pipeline>> pipelinesByEnvironment = pipelineRepository
                     .findAllByStatus(PipelineStatus.RUNNING).stream()
                     .filter(pipeline -> !pipelineStateMachine.isTerminal(pipeline.getStatus()))
@@ -193,9 +253,6 @@ public class PipelineInstanceScanJob {
                     }
                 }
             }
-        } finally {
-            pipelineJobScanInProgress.set(false);
-        }
     }
 
     /**
@@ -249,12 +306,26 @@ public class PipelineInstanceScanJob {
      * live StatefulSet rollout: a converged rollout marks it SUCCEEDED, a missing workload, fatal pod state, or
      * prolonged not-ready state marks it ERROR, and anything in between leaves it ROLLING_OUT for the next tick.
      */
-    @Scheduled(fixedDelay = 5000)
+    @Scheduled(fixedDelay = 10_000)
     public void scanRollingOutPipelines() {
         if (!rolloutScanInProgress.compareAndSet(false, true)) {
+            rolloutScanPending.set(true);
             return;
         }
         try {
+            do {
+                rolloutScanPending.set(false);
+                runRollingOutScan();
+            } while (rolloutScanPending.get() && !shuttingDown.get());
+        } finally {
+            rolloutScanInProgress.set(false);
+            if (rolloutScanPending.get() && !shuttingDown.get()) {
+                triggerExecutor.execute(this::scanRollingOutPipelines);
+            }
+        }
+    }
+
+    private void runRollingOutScan() {
             // Snapshot before the query: a lock the build scan takes after this point belongs to a pipeline that
             // may be newer than the list below, and must not be swept as no longer active.
             Set<String> locksHeldBeforeScan = lockRegistry.heldLocks();
@@ -274,7 +345,7 @@ public class PipelineInstanceScanJob {
                     }
 
                     DeploymentHealth health = applicationRuntimeGateway.getDeploymentHealth(
-                            environment, pipeline.getNamespace(), pipeline.getApplicationName());
+                            environment, pipeline.getNamespace(), pipeline.getApplicationName(), pipeline.getId());
 
                     if (health.workloadMissing()) {
                         failRollout(pipeline, "新版本部署失败：StatefulSet 不存在。");
@@ -294,9 +365,6 @@ public class PipelineInstanceScanJob {
             }
             releaseLocksOfInactivePipelines(locksHeldBeforeScan, activePipelines);
             forgetDeploysNoLongerActive(activePipelines);
-        } finally {
-            rolloutScanInProgress.set(false);
-        }
     }
 
     /**

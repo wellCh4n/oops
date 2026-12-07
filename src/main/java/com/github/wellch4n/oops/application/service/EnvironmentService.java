@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.application.service;
 
+import com.github.wellch4n.oops.application.event.EnvironmentConfigChangedEvent;
 import com.github.wellch4n.oops.application.port.EnvironmentGateway;
 import com.github.wellch4n.oops.application.port.repository.EnvironmentRepository;
 import com.github.wellch4n.oops.domain.environment.Environment;
@@ -10,6 +11,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
@@ -23,11 +25,14 @@ public class EnvironmentService {
 
     private final EnvironmentRepository environmentRepository;
     private final EnvironmentGateway environmentGateway;
+    private final ApplicationEventPublisher eventPublisher;
 
     public EnvironmentService(EnvironmentRepository environmentRepository,
-                              EnvironmentGateway environmentGateway) {
+                              EnvironmentGateway environmentGateway,
+                              ApplicationEventPublisher eventPublisher) {
         this.environmentRepository = environmentRepository;
         this.environmentGateway = environmentGateway;
+        this.eventPublisher = eventPublisher;
     }
 
     public List<Environment> getEnvironments() {
@@ -54,6 +59,7 @@ public class EnvironmentService {
         syncDockerHubSecret(existingEnvironment);
         syncGitCredentialSecret(existingEnvironment);
         environmentRepository.saveAndFlush(existingEnvironment);
+        eventPublisher.publishEvent(new EnvironmentConfigChangedEvent(existingEnvironment.getName()));
         return true;
     }
 
@@ -67,6 +73,7 @@ public class EnvironmentService {
         syncDockerHubSecret(existingEnvironment);
         syncGitCredentialSecret(existingEnvironment);
         environmentRepository.saveAndFlush(existingEnvironment);
+        eventPublisher.publishEvent(new EnvironmentConfigChangedEvent(existingEnvironment.getName()));
         return true;
     }
 
@@ -82,7 +89,9 @@ public class EnvironmentService {
         }
         syncDockerHubSecret(environment);
         syncGitCredentialSecret(environment);
-        return environmentRepository.save(environment);
+        Environment saved = environmentRepository.save(environment);
+        eventPublisher.publishEvent(new EnvironmentConfigChangedEvent(saved.getName()));
+        return saved;
     }
 
     public KubernetesValidationResult validateKubernetes(KubernetesValidationRequest request) {
@@ -161,8 +170,11 @@ public class EnvironmentService {
     }
 
     public Boolean deleteEnvironment(String id) {
+        String environmentName = environmentRepository.findById(id)
+                .map(Environment::getName)
+                .orElse(null);
         environmentRepository.deleteById(id);
-
+        eventPublisher.publishEvent(new EnvironmentConfigChangedEvent(environmentName));
         return true;
     }
 }

@@ -9,6 +9,8 @@ import com.github.wellch4n.oops.application.port.EventStreamSink;
 import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.OopsTypes;
+import com.github.wellch4n.oops.infrastructure.kubernetes.informer.CacheLookup;
+import com.github.wellch4n.oops.infrastructure.kubernetes.informer.KubernetesInformerManager;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PodStates;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.RolloutUnsticker;
 import com.github.wellch4n.oops.infrastructure.kubernetes.stream.KubernetesStreamHandle;
@@ -48,6 +50,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -61,10 +64,18 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
     private static final String RESTARTED_AT_ANNOTATION = "kubectl.kubernetes.io/restartedAt";
 
     private final KubernetesClientPool clientPool;
+    private final KubernetesInformerManager informerManager;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public KubernetesApplicationRuntimeGateway(KubernetesClientPool clientPool) {
+    @Autowired
+    public KubernetesApplicationRuntimeGateway(KubernetesClientPool clientPool,
+                                               KubernetesInformerManager informerManager) {
         this.clientPool = clientPool;
+        this.informerManager = informerManager;
+    }
+
+    KubernetesApplicationRuntimeGateway(KubernetesClientPool clientPool) {
+        this(clientPool, null);
     }
 
     @Override
@@ -146,13 +157,9 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
 
     @Override
     public List<ApplicationPodStatusView> getPodStatuses(Environment environment, String namespace, String applicationName) {
-        var client = clientPool.get(environment.getKubernetesApiServer());
-        var pods = client.pods()
-                .inNamespace(namespace)
-                .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
-                .withLabel(APPLICATION_NAME_LABEL, applicationName)
-                .list();
-        return pods.getItems().stream().map(this::toView).toList();
+        return listApplicationPods(environment, namespace, applicationName).stream()
+                .map(this::toView)
+                .toList();
     }
 
     @Override
@@ -161,18 +168,13 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
                                                 String applicationName,
                                                 Instant since,
                                                 int limit) {
-        var client = clientPool.get(environment.getKubernetesApiServer());
-        Set<String> podNames = client.pods()
-                .inNamespace(namespace)
-                .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
-                .withLabel(APPLICATION_NAME_LABEL, applicationName)
-                .list()
-                .getItems()
+        Set<String> podNames = listApplicationPods(environment, namespace, applicationName)
                 .stream()
                 .map(pod -> pod.getMetadata() != null ? pod.getMetadata().getName() : null)
                 .filter(StringUtils::isNotBlank)
                 .collect(Collectors.toCollection(HashSet::new));
 
+        var client = clientPool.get(environment.getKubernetesApiServer());
         return client.events().v1().events()
                 .inNamespace(namespace)
                 .list()
@@ -192,6 +194,34 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
     @Override
     public AutoCloseable watchPodStatuses(Environment environment, String namespace, String applicationName, EventStreamSink sink) {
         KubernetesStreamHandle handle = new KubernetesStreamHandle();
+        if (informerManager != null) {
+            Optional<AutoCloseable> subscription = informerManager.subscribeApplicationPods(
+                    environment,
+                    namespace,
+                    applicationName,
+                    pods -> {
+                        if (!handle.isOpen(sink)) {
+                            handle.close();
+                            return;
+                        }
+                        try {
+                            List<ApplicationPodStatusView> views = pods.stream().map(this::toView).toList();
+                            sendPodStatusSnapshot(sink, views);
+                        } catch (IOException _) {
+                            handle.close();
+                        }
+                    },
+                    () -> {
+                        if (handle.isOpen(sink)) {
+                            closeQuietly(sink, handle);
+                        }
+                    }
+            );
+            if (subscription.isPresent()) {
+                handle.add(subscription.get());
+                return handle;
+            }
+        }
         Thread.startVirtualThread(() -> {
             KubernetesClient client = null;
             try {
@@ -466,11 +496,16 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
 
     @Override
     public String findCurrentImage(Environment environment, String namespace, String applicationName) {
-        var client = clientPool.get(environment.getKubernetesApiServer());
-        var statefulSet = client.apps().statefulSets()
-                .inNamespace(namespace)
-                .withName(applicationName)
-                .get();
+        StatefulSet statefulSet;
+        if (informerManager != null) {
+            statefulSet = switch (informerManager.findApplicationStatefulSet(environment, namespace, applicationName)) {
+                case CacheLookup.Hit<StatefulSet> hit -> hit.value();
+                case CacheLookup.Absent<StatefulSet> _ -> null;
+                case CacheLookup.Unavailable<StatefulSet> _ -> fetchStatefulSetDirect(environment, namespace, applicationName);
+            };
+        } else {
+            statefulSet = fetchStatefulSetDirect(environment, namespace, applicationName);
+        }
         if (statefulSet == null
                 || statefulSet.getSpec() == null
                 || statefulSet.getSpec().getTemplate() == null
@@ -490,11 +525,15 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
 
     @Override
     public DeploymentHealth getDeploymentHealth(Environment environment, String namespace, String applicationName) {
-        var client = clientPool.get(environment.getKubernetesApiServer());
-        var statefulSet = client.apps().statefulSets()
-                .inNamespace(namespace)
-                .withName(applicationName)
-                .get();
+        return getDeploymentHealth(environment, namespace, applicationName, null);
+    }
+
+    @Override
+    public DeploymentHealth getDeploymentHealth(Environment environment,
+                                                String namespace,
+                                                String applicationName,
+                                                String expectedPipelineId) {
+        StatefulSet statefulSet = resolveStatefulSetForHealth(environment, namespace, applicationName, expectedPipelineId);
         if (statefulSet == null) {
             return new DeploymentHealth(true, false, null, null, null, null);
         }
@@ -513,44 +552,88 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
                 || (observedGeneration != null && observedGeneration >= generation);
         boolean rolloutComplete = generationObserved && updated == desired && ready == desired;
 
+        Instant annotatedRolloutStartedAt = rolloutComplete ? null : annotatedRolloutStartedAt(statefulSet);
+        boolean needPods = generationObserved || (!rolloutComplete && annotatedRolloutStartedAt == null);
+        List<Pod> pods = needPods ? listApplicationPods(environment, namespace, applicationName) : List.of();
+
         String updateRevision = status != null ? status.getUpdateRevision() : null;
         // Before the controller observes the patched generation, status.updateRevision still names the
         // previous revision, so a crashing leftover pod would be misattributed to the new rollout —
         // only report a failure once the revision attribution is trustworthy.
         String failureReason = generationObserved
-                ? findFatalPodWaitingReason(client, namespace, applicationName, updateRevision)
+                ? findFatalPodWaitingReason(pods, updateRevision)
                 : null;
         Instant notReadySince = rolloutComplete
                 ? null
-                : findRolloutNotReadySince(client, namespace, applicationName, statefulSet);
+                : (annotatedRolloutStartedAt != null ? annotatedRolloutStartedAt : findOldestNotReadyPodTime(pods).orElse(null));
 
         return new DeploymentHealth(false, rolloutComplete, desiredReplicas, readyReplicas, failureReason, notReadySince);
     }
 
-    private Instant findRolloutNotReadySince(
-            KubernetesClient client,
-            String namespace,
-            String applicationName,
-            StatefulSet statefulSet
-    ) {
+    /**
+     * Reads the StatefulSet from the local informer when live and already reflecting {@code expectedPipelineId};
+     * falls back to a direct APIServer read on a cache miss (avoiding false workloadMissing right after creation on
+     * another server) or a stale pipeline annotation (avoiding misreading the previous release as converged).
+     */
+    private StatefulSet resolveStatefulSetForHealth(Environment environment,
+                                                    String namespace,
+                                                    String applicationName,
+                                                    String expectedPipelineId) {
+        if (informerManager != null) {
+            CacheLookup<StatefulSet> lookup = informerManager.findApplicationStatefulSet(
+                    environment, namespace, applicationName);
+            if (lookup instanceof CacheLookup.Hit<StatefulSet> hit) {
+                StatefulSet cached = hit.value();
+                if (StringUtils.isBlank(expectedPipelineId)
+                        || expectedPipelineId.equals(statefulSetPipelineId(cached))) {
+                    return cached;
+                }
+            }
+        }
+        return fetchStatefulSetDirect(environment, namespace, applicationName);
+    }
+
+    private StatefulSet fetchStatefulSetDirect(Environment environment, String namespace, String applicationName) {
+        var client = clientPool.get(environment.getKubernetesApiServer());
+        return client.apps().statefulSets()
+                .inNamespace(namespace)
+                .withName(applicationName)
+                .get();
+    }
+
+    private List<Pod> listApplicationPods(Environment environment, String namespace, String applicationName) {
+        if (informerManager != null) {
+            Optional<List<Pod>> cached = informerManager.listApplicationPods(environment, namespace, applicationName);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+        }
+        var client = clientPool.get(environment.getKubernetesApiServer());
+        return client.pods()
+                .inNamespace(namespace)
+                .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
+                .withLabel(APPLICATION_NAME_LABEL, applicationName)
+                .list()
+                .getItems();
+    }
+
+    private String statefulSetPipelineId(StatefulSet statefulSet) {
+        if (statefulSet == null || statefulSet.getMetadata() == null || statefulSet.getMetadata().getAnnotations() == null) {
+            return null;
+        }
+        return statefulSet.getMetadata().getAnnotations().get(StatefulSetProcessor.PIPELINE_ID_ANNOTATION);
+    }
+
+    private Instant annotatedRolloutStartedAt(StatefulSet statefulSet) {
         String rolloutStartedAt = statefulSet.getMetadata() != null
                 && statefulSet.getMetadata().getAnnotations() != null
                 ? statefulSet.getMetadata().getAnnotations().get(StatefulSetProcessor.ROLLOUT_STARTED_AT_ANNOTATION)
                 : null;
-        Instant annotatedRolloutStartedAt = parseKubernetesInstant(rolloutStartedAt);
-        if (annotatedRolloutStartedAt != null) {
-            return annotatedRolloutStartedAt;
-        }
-        return findOldestNotReadyPodTime(client, namespace, applicationName).orElse(null);
+        return parseKubernetesInstant(rolloutStartedAt);
     }
 
-    private Optional<Instant> findOldestNotReadyPodTime(KubernetesClient client, String namespace, String applicationName) {
-        var pods = client.pods()
-                .inNamespace(namespace)
-                .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
-                .withLabel(APPLICATION_NAME_LABEL, applicationName)
-                .list();
-        return pods.getItems().stream()
+    private Optional<Instant> findOldestNotReadyPodTime(List<Pod> pods) {
+        return pods.stream()
                 .map(this::notReadySince)
                 .filter(Objects::nonNull)
                 .min(Comparator.naturalOrder());
@@ -587,16 +670,8 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
         }
     }
 
-    private String findFatalPodWaitingReason(KubernetesClient client,
-                                             String namespace,
-                                             String applicationName,
-                                             String updateRevision) {
-        var pods = client.pods()
-                .inNamespace(namespace)
-                .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
-                .withLabel(APPLICATION_NAME_LABEL, applicationName)
-                .list();
-        for (Pod pod : pods.getItems()) {
+    private String findFatalPodWaitingReason(List<Pod> pods, String updateRevision) {
+        for (Pod pod : pods) {
             if (PodStates.isTerminating(pod)) {
                 continue;
             }

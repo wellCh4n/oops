@@ -4,6 +4,8 @@ import com.github.wellch4n.oops.application.dto.PodMetricSnapshot;
 import com.github.wellch4n.oops.application.port.ApplicationMetricsGateway;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.OopsTypes;
+import com.github.wellch4n.oops.infrastructure.kubernetes.informer.KubernetesInformerManager;
+import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.metrics.v1beta1.ContainerMetrics;
 import io.fabric8.kubernetes.api.model.metrics.v1beta1.PodMetrics;
@@ -11,9 +13,11 @@ import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -25,28 +29,29 @@ public class KubernetesApplicationMetricsGateway implements ApplicationMetricsGa
     private static final BigDecimal MILLIS_PER_CORE = BigDecimal.valueOf(1000);
 
     private final KubernetesClientPool clientPool;
+    private final KubernetesInformerManager informerManager;
 
-    public KubernetesApplicationMetricsGateway(KubernetesClientPool clientPool) {
+    @Autowired
+    public KubernetesApplicationMetricsGateway(KubernetesClientPool clientPool,
+                                               KubernetesInformerManager informerManager) {
         this.clientPool = clientPool;
+        this.informerManager = informerManager;
+    }
+
+    KubernetesApplicationMetricsGateway(KubernetesClientPool clientPool) {
+        this(clientPool, null);
     }
 
     @Override
     public List<PodMetricSnapshot> getCurrentMetrics(Environment environment,
                                                      String namespace,
                                                      String applicationName) {
-        var client = clientPool.get(environment.getKubernetesApiServer());
-
-        Set<String> applicationPodNames = client.pods()
-                .inNamespace(namespace)
-                .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
-                .withLabel(APPLICATION_NAME_LABEL, applicationName)
-                .list().getItems().stream()
-                .map(pod -> pod.getMetadata().getName())
-                .collect(Collectors.toSet());
+        Set<String> applicationPodNames = resolveApplicationPodNames(environment, namespace, applicationName);
         if (applicationPodNames.isEmpty()) {
             return List.of();
         }
 
+        var client = clientPool.get(environment.getKubernetesApiServer());
         try {
             return client.top().pods().metrics(namespace).getItems().stream()
                     .filter(podMetrics -> applicationPodNames.contains(podMetrics.getMetadata().getName()))
@@ -58,6 +63,27 @@ public class KubernetesApplicationMetricsGateway implements ApplicationMetricsGa
             log.warn("Failed to read pod metrics for {}/{}: {}", namespace, applicationName, exception.getMessage());
             return List.of();
         }
+    }
+
+    private Set<String> resolveApplicationPodNames(Environment environment,
+                                                   String namespace,
+                                                   String applicationName) {
+        if (informerManager != null) {
+            Optional<List<Pod>> cached = informerManager.listApplicationPods(environment, namespace, applicationName);
+            if (cached.isPresent()) {
+                return cached.get().stream()
+                        .map(pod -> pod.getMetadata().getName())
+                        .collect(Collectors.toSet());
+            }
+        }
+        var client = clientPool.get(environment.getKubernetesApiServer());
+        return client.pods()
+                .inNamespace(namespace)
+                .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
+                .withLabel(APPLICATION_NAME_LABEL, applicationName)
+                .list().getItems().stream()
+                .map(pod -> pod.getMetadata().getName())
+                .collect(Collectors.toSet());
     }
 
     private PodMetricSnapshot toSnapshot(PodMetrics podMetrics) {

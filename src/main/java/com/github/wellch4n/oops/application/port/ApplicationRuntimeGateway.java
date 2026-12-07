@@ -49,4 +49,17 @@ public interface ApplicationRuntimeGateway {
      * Used by the scan job to drive the ROLLING_OUT status to SUCCEEDED or ERROR.
      */
     DeploymentHealth getDeploymentHealth(Environment environment, String namespace, String applicationName);
+
+    /**
+     * Pipeline-aware variant of {@link #getDeploymentHealth(Environment, String, String)}: passing the pipeline id
+     * lets cache-backed implementations verify that their local StatefulSet snapshot already reflects this
+     * pipeline's patch (preventing a peer server's lagging informer cache from misreading the previous release's
+     * converged status as success).
+     */
+    default DeploymentHealth getDeploymentHealth(Environment environment,
+                                                 String namespace,
+                                                 String applicationName,
+                                                 String expectedPipelineId) {
+        return getDeploymentHealth(environment, namespace, applicationName);
+    }
 }

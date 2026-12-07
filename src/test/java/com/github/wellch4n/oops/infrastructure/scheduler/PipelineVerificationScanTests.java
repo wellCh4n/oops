@@ -25,6 +25,8 @@ import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.delivery.PipelineStateMachine;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
+import com.github.wellch4n.oops.infrastructure.kubernetes.informer.ApplicationWorkloadEvent;
+import com.github.wellch4n.oops.infrastructure.kubernetes.informer.PipelineBuildJobEvent;
 import com.github.wellch4n.oops.infrastructure.lock.NamedLockRegistry;
 import com.github.wellch4n.oops.shared.exception.EnvironmentUnreachableException;
 import java.net.SocketTimeoutException;
@@ -33,6 +35,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -113,7 +117,7 @@ class PipelineVerificationScanTests {
     void convergedRolloutMarksSucceeded() {
         when(pipelineRepository.findByStatusIn(anyList()))
                 .thenReturn(List.of(rollingOutPipeline()));
-        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME)))
+        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME), eq(PIPELINE_ID)))
                 .thenReturn(new DeploymentHealth(false, true, 1, 1, null, null));
         when(pipelineRepository.updateStatusIfMatch(eq(PIPELINE_ID), eq(PipelineStatus.ROLLING_OUT), eq(PipelineStatus.SUCCEEDED)))
                 .thenReturn(1);
@@ -127,7 +131,7 @@ class PipelineVerificationScanTests {
     void fatalPodStateMarksErrorBeforeDeadline() {
         when(pipelineRepository.findByStatusIn(anyList()))
                 .thenReturn(List.of(rollingOutPipeline()));
-        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME)))
+        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME), eq(PIPELINE_ID)))
                 .thenReturn(new DeploymentHealth(false, false, 1, 0, "ImagePullBackOff (demo-0)", Instant.now()));
         when(pipelineRepository.updateStatusAndMessageIfMatch(eq(PIPELINE_ID), eq(PipelineStatus.ROLLING_OUT), eq(PipelineStatus.ERROR), any()))
                 .thenReturn(1);
@@ -144,7 +148,7 @@ class PipelineVerificationScanTests {
     void notReadyLongerThanRolloutTimeoutMarksError() {
         when(pipelineRepository.findByStatusIn(anyList()))
                 .thenReturn(List.of(rollingOutPipeline()));
-        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME)))
+        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME), eq(PIPELINE_ID)))
                 .thenReturn(new DeploymentHealth(false, false, 2, 1, null, Instant.now().minusSeconds(301)));
         when(pipelineRepository.updateStatusAndMessageIfMatch(eq(PIPELINE_ID), eq(PipelineStatus.ROLLING_OUT), eq(PipelineStatus.ERROR), any()))
                 .thenReturn(1);
@@ -159,7 +163,7 @@ class PipelineVerificationScanTests {
     void healthQueryErrorLeavesRollingOutUntouched() {
         when(pipelineRepository.findByStatusIn(anyList()))
                 .thenReturn(List.of(rollingOutPipeline()));
-        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME)))
+        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME), eq(PIPELINE_ID)))
                 .thenThrow(new IllegalStateException("Kubernetes API unavailable"));
 
         scanJob.scanRollingOutPipelines();
@@ -172,7 +176,7 @@ class PipelineVerificationScanTests {
     void inProgressRolloutLeavesRollingOutUntouched() {
         when(pipelineRepository.findByStatusIn(anyList()))
                 .thenReturn(List.of(rollingOutPipeline()));
-        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME)))
+        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME), eq(PIPELINE_ID)))
                 .thenReturn(new DeploymentHealth(false, false, 2, 1, null, Instant.now()));
 
         scanJob.scanRollingOutPipelines();
@@ -258,14 +262,14 @@ class PipelineVerificationScanTests {
         scanJob.scanRollingOutPipelines();
 
         verify(pipelineJobGateway, never()).getStatuses(any(), any());
-        verify(applicationRuntimeGateway, never()).getDeploymentHealth(any(), any(), any());
+        verify(applicationRuntimeGateway, never()).getDeploymentHealth(any(), any(), any(), any());
         verify(lockRegistry, never()).release(any());
     }
 
     @Test
     void lockIsReleasedOnceThePipelineFinishes() {
         when(pipelineRepository.findByStatusIn(anyList())).thenReturn(List.of(rollingOutPipeline()));
-        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME)))
+        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME), eq(PIPELINE_ID)))
                 .thenReturn(new DeploymentHealth(false, true, 1, 1, null, null));
         when(pipelineRepository.updateStatusIfMatch(eq(PIPELINE_ID), eq(PipelineStatus.ROLLING_OUT), eq(PipelineStatus.SUCCEEDED)))
                 .thenReturn(1);
@@ -279,7 +283,7 @@ class PipelineVerificationScanTests {
     @Test
     void lockIsKeptWhileThePipelineIsStillRollingOut() {
         when(pipelineRepository.findByStatusIn(anyList())).thenReturn(List.of(rollingOutPipeline()));
-        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME)))
+        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME), eq(PIPELINE_ID)))
                 .thenReturn(new DeploymentHealth(false, false, 2, 1, null, Instant.now()));
 
         scanJob.scanRollingOutPipelines();
@@ -310,7 +314,7 @@ class PipelineVerificationScanTests {
     void lockOfPipelineFinishedElsewhereIsSwept() {
         when(lockRegistry.heldLocks()).thenReturn(Set.of(lockOf("stopped-elsewhere"), lockOf(PIPELINE_ID)));
         when(pipelineRepository.findByStatusIn(anyList())).thenReturn(List.of(rollingOutPipeline()));
-        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME)))
+        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME), eq(PIPELINE_ID)))
                 .thenReturn(new DeploymentHealth(false, false, 2, 1, null, Instant.now()));
 
         scanJob.scanRollingOutPipelines();
@@ -441,5 +445,41 @@ class PipelineVerificationScanTests {
         scanJob.scanRollingOutPipelines();
 
         assertFalse(scanJob.deployingSince.containsKey("deploying-id"));
+    }
+
+    @Test
+    void buildJobEventTriggersImmediateBuildScanWithoutWaitingForTimer() throws Exception {
+        Pipeline pipeline = runningPipeline();
+        CountDownLatch scanned = new CountDownLatch(1);
+        when(pipelineRepository.findAllByStatus(PipelineStatus.RUNNING)).thenReturn(List.of(pipeline));
+        when(pipelineJobGateway.getStatuses(any(), any())).thenReturn(Map.of(pipeline.getId(), PipelineJobStatus.FAILED));
+        when(pipelineRepository.updateStatusAndMessageIfMatch(eq(RUNNING_PIPELINE_ID), eq(PipelineStatus.RUNNING), eq(PipelineStatus.ERROR), any()))
+                .thenAnswer(_ -> {
+                    scanned.countDown();
+                    return 1;
+                });
+
+        scanJob.onBuildJobEvent(new PipelineBuildJobEvent(ENV, RUNNING_PIPELINE_ID));
+
+        assertTrue(scanned.await(5, TimeUnit.SECONDS));
+        verify(lockRegistry).tryAcquire(lockOf(RUNNING_PIPELINE_ID));
+    }
+
+    @Test
+    void workloadEventTriggersImmediateRolloutScanWithoutWaitingForTimer() throws Exception {
+        CountDownLatch scanned = new CountDownLatch(1);
+        when(pipelineRepository.findByStatusIn(anyList())).thenReturn(List.of(rollingOutPipeline()));
+        when(applicationRuntimeGateway.getDeploymentHealth(any(), eq(NAMESPACE), eq(APP_NAME), eq(PIPELINE_ID)))
+                .thenReturn(new DeploymentHealth(false, true, 1, 1, null, null));
+        when(pipelineRepository.updateStatusIfMatch(eq(PIPELINE_ID), eq(PipelineStatus.ROLLING_OUT), eq(PipelineStatus.SUCCEEDED)))
+                .thenAnswer(_ -> {
+                    scanned.countDown();
+                    return 1;
+                });
+
+        scanJob.onApplicationWorkloadEvent(new ApplicationWorkloadEvent(ENV, NAMESPACE, APP_NAME));
+
+        assertTrue(scanned.await(5, TimeUnit.SECONDS));
+        verify(lockRegistry).tryAcquire(lockOf(PIPELINE_ID));
     }
 }
