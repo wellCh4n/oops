@@ -143,9 +143,9 @@ final class EnvironmentInformers implements AutoCloseable {
         SharedIndexInformer<Pod> appPods = client.pods()
                 .inAnyNamespace()
                 .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name())
-                .withIndexers(Map.of(APP_KEY_INDEX, EnvironmentInformers::indexApplicationPod))
                 .runnableInformer(0L)
-                .itemStore(trimmingItemStore(EnvironmentInformers::trimPodForCache));
+                .itemStore(trimmingItemStore(EnvironmentInformers::trimPodForCache))
+                .addIndexers(Map.of(APP_KEY_INDEX, EnvironmentInformers::indexApplicationPod));
 
         SharedIndexInformer<StatefulSet> appStatefulSets = client.apps().statefulSets()
                 .inAnyNamespace()
@@ -160,16 +160,16 @@ final class EnvironmentInformers implements AutoCloseable {
             jobs = client.batch().v1().jobs()
                     .inNamespace(workNamespace)
                     .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.PIPELINE.name())
-                    .withIndexers(Map.of(PIPELINE_ID_INDEX, EnvironmentInformers::indexPipelineJob))
                     .runnableInformer(0L)
-                    .itemStore(trimmingItemStore(EnvironmentInformers::trimJobForCache));
+                    .itemStore(trimmingItemStore(EnvironmentInformers::trimJobForCache))
+                    .addIndexers(Map.of(PIPELINE_ID_INDEX, EnvironmentInformers::indexPipelineJob));
 
             buildPods = client.pods()
                     .inNamespace(workNamespace)
                     .withLabel(APPLICATION_TYPE_LABEL, OopsTypes.PIPELINE.name())
-                    .withIndexers(Map.of(JOB_NAME_INDEX, EnvironmentInformers::indexPipelinePod))
                     .runnableInformer(0L)
-                    .itemStore(trimmingItemStore(EnvironmentInformers::trimPodForCache));
+                    .itemStore(trimmingItemStore(EnvironmentInformers::trimPodForCache))
+                    .addIndexers(Map.of(JOB_NAME_INDEX, EnvironmentInformers::indexPipelinePod));
         }
 
         EnvironmentInformers bundle = new EnvironmentInformers(
