@@ -11,6 +11,7 @@ import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.shared.DockerFileType;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -42,10 +43,8 @@ class PublishContainerTests {
 
         assertFalse(shellCommand.contains("cat >"));
         assertTrue(shellCommand.contains("base64 -d > /tmp/registries.conf"));
-        assertTrue(shellCommand.contains("-t \"$1\" -f \"$2\" /workspace"));
+        assertTrue(shellCommand.contains("-t \"$artifact\" -f \"$dockerfile\" /workspace"));
         assertTrue(shellCommand.contains("buildah push"));
-        // The printf's own %s must survive into the shell rather than being consumed as a
-        // format specifier, which is why the command is built with replace() and not formatted().
         assertTrue(shellCommand.contains("printf '%s' \"$3\""));
         assertEquals("publish", container.getCommand().get(4));
         assertEquals("registry.example.com/team;touch /tmp/pwn/demo'app:pipe$(bad)", container.getCommand().get(5));
@@ -101,12 +100,6 @@ class PublishContainerTests {
                 null,
                 new PublishContainer.CacheConfig(false, "oops-build-cache", "168h"));
 
-        String shellCommand = container.getCommand().get(3);
-
-        assertFalse(shellCommand.contains("--layers"));
-        assertFalse(shellCommand.contains("--cache-from"));
-        assertFalse(shellCommand.contains("--cache-to"));
-        assertFalse(shellCommand.contains("--cache-ttl"));
         assertEquals(8, container.getCommand().size());
     }
 
@@ -123,12 +116,16 @@ class PublishContainerTests {
 
         String shellCommand = container.getCommand().get(3);
 
-        assertTrue(shellCommand.contains("--layers --cache-from \"$4\" --cache-to \"$4\" --cache-ttl \"$5\""));
+        assertTrue(shellCommand.contains("\"$@\" -t \"$artifact\" -f \"$dockerfile\" /workspace"));
         assertFalse(shellCommand.contains("oops-build-cache"));
         assertFalse(shellCommand.contains("168h"));
-        assertEquals("registry.cn-hangzhou.aliyuncs.com/my-ns/oops-build-cache", container.getCommand().get(8));
-        assertEquals("168h", container.getCommand().get(9));
-        assertEquals(10, container.getCommand().size());
+        assertEquals(
+                List.of(
+                        "--layers",
+                        "--cache-from", "registry.cn-hangzhou.aliyuncs.com/my-ns/oops-build-cache",
+                        "--cache-to", "registry.cn-hangzhou.aliyuncs.com/my-ns/oops-build-cache",
+                        "--cache-ttl", "168h"),
+                container.getCommand().subList(8, container.getCommand().size()));
     }
 
     @Test
@@ -142,12 +139,12 @@ class PublishContainerTests {
                 null,
                 new PublishContainer.CacheConfig(true, "  ", " "));
 
-        String shellCommand = container.getCommand().get(3);
-
-        assertTrue(shellCommand.contains("--layers --cache-from \"$4\" --cache-to \"$4\" -t \"$1\""));
-        assertFalse(shellCommand.contains("--cache-ttl"));
-        assertEquals("registry.example.com/team/oops-build-cache", container.getCommand().get(8));
-        assertEquals(9, container.getCommand().size());
+        assertEquals(
+                List.of(
+                        "--layers",
+                        "--cache-from", "registry.example.com/team/oops-build-cache",
+                        "--cache-to", "registry.example.com/team/oops-build-cache"),
+                container.getCommand().subList(8, container.getCommand().size()));
     }
 
     @Test

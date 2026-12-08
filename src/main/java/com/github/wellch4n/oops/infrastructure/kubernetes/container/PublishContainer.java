@@ -68,18 +68,18 @@ public class PublishContainer extends BaseContainer {
         String registriesConfEncoded = Base64.getEncoder().encodeToString(
                 registriesConf.getBytes(StandardCharsets.UTF_8));
 
-        String buildahCacheFlags = "";
-        List<String> extraArgs = new ArrayList<>();
+        List<String> extraBudArgs = new ArrayList<>();
         if (cacheConfig != null && cacheConfig.enabled()) {
             String cacheRepository = resolveCacheRepository(repositoryUrl, cacheConfig.repository());
+            extraBudArgs.add("--layers");
+            extraBudArgs.add("--cache-from");
+            extraBudArgs.add(cacheRepository);
+            extraBudArgs.add("--cache-to");
+            extraBudArgs.add(cacheRepository);
             String cacheTtl = StringUtils.trimToNull(cacheConfig.ttl());
             if (cacheTtl != null) {
-                buildahCacheFlags = " --layers --cache-from \"$4\" --cache-to \"$4\" --cache-ttl \"$5\"";
-                extraArgs.add(cacheRepository);
-                extraArgs.add(cacheTtl);
-            } else {
-                buildahCacheFlags = " --layers --cache-from \"$4\" --cache-to \"$4\"";
-                extraArgs.add(cacheRepository);
+                extraBudArgs.add("--cache-ttl");
+                extraBudArgs.add(cacheTtl);
             }
         }
 
@@ -89,10 +89,13 @@ public class PublishContainer extends BaseContainer {
         // ContainerStorageVolume mounts here — on the container's own writable layer, where it
         // would otherwise sit, every write additionally pays an overlayfs copy-up.
         String command = """
+                artifact="$1"
+                dockerfile="$2"
                 printf '%s' "$3" | base64 -d > /tmp/registries.conf
-                buildah bud --storage-driver=overlay --tls-verify=false --isolation chroot --registries-conf /tmp/registries.conf__CACHE_FLAGS__ -t "$1" -f "$2" /workspace
-                buildah push --storage-driver=overlay --tls-verify=false --registries-conf /tmp/registries.conf "$1"
-                """.replace("__CACHE_FLAGS__", buildahCacheFlags);
+                shift 3
+                buildah bud --storage-driver=overlay --tls-verify=false --isolation chroot --registries-conf /tmp/registries.conf "$@" -t "$artifact" -f "$dockerfile" /workspace
+                buildah push --storage-driver=overlay --tls-verify=false --registries-conf /tmp/registries.conf "$artifact"
+                """;
 
         List<String> fullCommand = new ArrayList<>();
         fullCommand.add("sh");
@@ -103,7 +106,7 @@ public class PublishContainer extends BaseContainer {
         fullCommand.add(this.artifact);
         fullCommand.add(dockerFile);
         fullCommand.add(registriesConfEncoded);
-        fullCommand.addAll(extraArgs);
+        fullCommand.addAll(extraBudArgs);
 
         ContainerBuilder builder = new ContainerBuilder()
                 .withName("publish")
