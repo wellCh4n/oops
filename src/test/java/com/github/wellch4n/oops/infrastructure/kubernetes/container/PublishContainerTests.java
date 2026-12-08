@@ -2,6 +2,7 @@ package com.github.wellch4n.oops.infrastructure.kubernetes.container;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.wellch4n.oops.domain.application.Application;
@@ -10,6 +11,7 @@ import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.shared.DockerFileType;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -41,10 +43,8 @@ class PublishContainerTests {
 
         assertFalse(shellCommand.contains("cat >"));
         assertTrue(shellCommand.contains("base64 -d > /tmp/registries.conf"));
-        assertTrue(shellCommand.contains("-t \"$1\" -f \"$2\" /workspace"));
+        assertTrue(shellCommand.contains("-t \"$artifact\" -f \"$dockerfile\" /workspace"));
         assertTrue(shellCommand.contains("buildah push"));
-        // The printf's own %s must survive into the shell rather than being consumed as a
-        // format specifier, which is why the command is built with replace() and not formatted().
         assertTrue(shellCommand.contains("printf '%s' \"$3\""));
         assertEquals("publish", container.getCommand().get(4));
         assertEquals("registry.example.com/team;touch /tmp/pwn/demo'app:pipe$(bad)", container.getCommand().get(5));
@@ -87,6 +87,85 @@ class PublishContainerTests {
         assertTrue(registriesConf.contains("location = \"docker.m.daocloud.io\""));
         assertFalse(registriesConf.contains("evil"));
         assertFalse(registriesConf.contains("bad\nmirror"));
+    }
+
+    @Test
+    void omitsRegistryLayerCacheFlagsWhenDisabled() {
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(false, "oops-build-cache", "168h"));
+
+        assertEquals(8, container.getCommand().size());
+    }
+
+    @Test
+    void passesRegistryLayerCacheArgumentsPositionallyWhenEnabled() {
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.cn-hangzhou.aliyuncs.com/my-ns/",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(true, "/oops-build-cache/", "168h"));
+
+        String shellCommand = container.getCommand().get(3);
+
+        assertTrue(shellCommand.contains("\"$@\" -t \"$artifact\" -f \"$dockerfile\" /workspace"));
+        assertFalse(shellCommand.contains("oops-build-cache"));
+        assertFalse(shellCommand.contains("168h"));
+        assertEquals(
+                List.of(
+                        "--layers",
+                        "--cache-from", "registry.cn-hangzhou.aliyuncs.com/my-ns/oops-build-cache",
+                        "--cache-to", "registry.cn-hangzhou.aliyuncs.com/my-ns/oops-build-cache",
+                        "--cache-ttl", "168h"),
+                container.getCommand().subList(8, container.getCommand().size()));
+    }
+
+    @Test
+    void defaultsCacheRepositoryAndOmitsTtlWhenBlank() {
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(true, "  ", " "));
+
+        assertEquals(
+                List.of(
+                        "--layers",
+                        "--cache-from", "registry.example.com/team/oops-build-cache",
+                        "--cache-to", "registry.example.com/team/oops-build-cache"),
+                container.getCommand().subList(8, container.getCommand().size()));
+    }
+
+    @Test
+    void rejectsTagOrDigestInCacheRepositoryName() {
+        assertThrows(IllegalArgumentException.class, () -> new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(true, "oops-build-cache:latest", "168h")));
+
+        assertThrows(IllegalArgumentException.class, () -> new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(true, "oops-build-cache@sha256:abc", "168h")));
     }
 
     private static Application application(String name) {
