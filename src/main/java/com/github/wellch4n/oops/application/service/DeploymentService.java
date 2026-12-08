@@ -24,6 +24,7 @@ import com.github.wellch4n.oops.application.dto.DeployStrategyParam;
 import com.github.wellch4n.oops.application.dto.GitDeployStrategyParam;
 import com.github.wellch4n.oops.application.dto.ImageDeployStrategyParam;
 import com.github.wellch4n.oops.application.dto.ZipDeployStrategyParam;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
@@ -108,14 +109,34 @@ public class DeploymentService {
                 operatorUserId);
         applyDeployStrategy(pipeline, request.strategy(), buildConfig);
         pipeline = pipelineRepository.save(pipeline);
+
+        PipelineBuildSubmission submission;
+        try {
+            submission = pipelineBuildExecutor.submit(pipeline, application, buildConfig, environment);
+        } catch (Exception exception) {
+            markBuildSubmissionFailed(pipeline, exception);
+            throw exception;
+        }
+
+        pipeline.startBuild(submission.artifact());
+        pipelineRepository.save(pipeline);
         eventPublisher.publishEvent(PipelineNotificationEvent.of(
                 pipeline, PipelineNotificationType.CREATED, "发布流程已经启动，正在构建镜像。"
         ));
-
-        PipelineBuildSubmission submission = pipelineBuildExecutor.submit(pipeline, application, buildConfig, environment);
-        pipeline.startBuild(submission.artifact());
-        pipelineRepository.save(pipeline);
         return submission.pipelineId();
+    }
+
+    private void markBuildSubmissionFailed(Pipeline pipeline, Exception exception) {
+        String message = StringUtils.defaultIfBlank(exception.getMessage(), "提交构建任务失败，请查看日志。");
+        try {
+            int failed = pipelineRepository.updateStatusAndMessageIfMatch(
+                    pipeline.getId(), PipelineStatus.INITIALIZED, PipelineStatus.ERROR, message);
+            if (failed > 0) {
+                pipeline.markFailed(message);
+            }
+        } catch (Exception cleanupException) {
+            exception.addSuppressed(cleanupException);
+        }
     }
 
     /**

@@ -96,6 +96,13 @@ public class PipelineExecuteTask implements Callable<PipelineBuildPod> {
             initContainers.add(build);
         }
 
+        PublishContainer.CacheConfig cacheConfig = pipelineCacheConfig.isEnabled()
+                ? new PublishContainer.CacheConfig(
+                        true,
+                        pipelineCacheConfig.getRepository(),
+                        pipelineCacheConfig.resolvedTtl()
+                )
+                : null;
         PublishContainer push = new PublishContainer(
                 application,
                 applicationBuildConfig,
@@ -103,11 +110,7 @@ public class PipelineExecuteTask implements Callable<PipelineBuildPod> {
                 repositoryUrl,
                 pipelineImageConfig.getPush(),
                 pipelineImageConfig.getRegistryMirrors(),
-                new PublishContainer.CacheConfig(
-                        pipelineCacheConfig.isEnabled(),
-                        pipelineCacheConfig.getRepository(),
-                        pipelineCacheConfig.getTtl()
-                )
+                cacheConfig
         );
         push.addVolumeMounts(workspaceVolume.getVolumeMounts(), secretVolume.getVolumeMounts(),
                 containerStorageVolume.getVolumeMounts());

@@ -5,9 +5,11 @@ import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig.DockerFileConfig;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.shared.DockerFileType;
+import com.github.wellch4n.oops.infrastructure.config.PipelineCacheProperties;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -22,12 +24,11 @@ import org.apache.commons.lang3.StringUtils;
  */
 public class PublishContainer extends BaseContainer {
 
-    public static final String DEFAULT_CACHE_REPOSITORY = "oops-build-cache";
     private static final String DEFAULT_DOCKERFILE = "Dockerfile";
     private static final Pattern REGISTRY_LOCATION = Pattern.compile(
             "[a-zA-Z0-9][a-zA-Z0-9._:-]*(/[a-zA-Z0-9][a-zA-Z0-9._-]*)*");
 
-    public record CacheConfig(boolean enabled, String repository, String ttl) {
+    public record CacheConfig(boolean enabled, String repository, Duration ttl) {
     }
 
     @Getter
@@ -49,7 +50,8 @@ public class PublishContainer extends BaseContainer {
                          String image,
                          Map<String, String> registryMirrors,
                          CacheConfig cacheConfig) {
-        this.artifact = repositoryUrl + "/" + application.getName() + ":" + pipeline.getId();
+        String normalizedRepositoryUrl = StringUtils.stripEnd(repositoryUrl, "/");
+        this.artifact = normalizedRepositoryUrl + "/" + application.getName() + ":" + pipeline.getId();
         String dockerFile;
         if (applicationBuildConfig != null) {
             DockerFileConfig dockerFileConfig = applicationBuildConfig.getDockerFileConfig();
@@ -70,13 +72,13 @@ public class PublishContainer extends BaseContainer {
 
         List<String> extraBudArgs = new ArrayList<>();
         if (cacheConfig != null && cacheConfig.enabled()) {
-            String cacheRepository = resolveCacheRepository(repositoryUrl, cacheConfig.repository());
+            String cacheRepository = resolveCacheRepository(normalizedRepositoryUrl, cacheConfig.repository());
             extraBudArgs.add("--layers");
             extraBudArgs.add("--cache-from");
             extraBudArgs.add(cacheRepository);
             extraBudArgs.add("--cache-to");
             extraBudArgs.add(cacheRepository);
-            String cacheTtl = StringUtils.trimToNull(cacheConfig.ttl());
+            String cacheTtl = PipelineCacheProperties.formatTtl(cacheConfig.ttl());
             if (cacheTtl != null) {
                 extraBudArgs.add("--cache-ttl");
                 extraBudArgs.add(cacheTtl);
@@ -166,17 +168,8 @@ public class PublishContainer extends BaseContainer {
         return conf.toString();
     }
 
-    private static String resolveCacheRepository(String repositoryUrl, String configuredRepository) {
-        String cacheRepoName = StringUtils.strip(configuredRepository, "/ ");
-        if (StringUtils.isBlank(cacheRepoName)) {
-            cacheRepoName = DEFAULT_CACHE_REPOSITORY;
-        }
-        if (cacheRepoName.contains(":") || cacheRepoName.contains("@") || StringUtils.containsWhitespace(cacheRepoName)) {
-            throw new IllegalArgumentException(
-                    "Pipeline cache repository must be a repository name without tag, digest, or whitespace: "
-                            + cacheRepoName);
-        }
-        return StringUtils.stripEnd(repositoryUrl, "/") + "/" + cacheRepoName;
+    private static String resolveCacheRepository(String normalizedRepositoryUrl, String configuredRepository) {
+        return normalizedRepositoryUrl + "/" + PipelineCacheProperties.normalizeRepository(configuredRepository);
     }
 
     private static boolean isInvalidRegistryLocation(String value) {
