@@ -88,11 +88,11 @@ public class PublishContainer extends BaseContainer {
         // image size times the layer count. The store is on the emptyDir that
         // ContainerStorageVolume mounts here — on the container's own writable layer, where it
         // would otherwise sit, every write additionally pays an overlayfs copy-up.
-        String command = "printf '%s' \"$3\" | base64 -d > /tmp/registries.conf\n"
-                + "buildah bud --storage-driver=overlay --tls-verify=false --isolation chroot --registries-conf /tmp/registries.conf"
-                + buildahCacheFlags
-                + " -t \"$1\" -f \"$2\" /workspace\n"
-                + "buildah push --storage-driver=overlay --tls-verify=false --registries-conf /tmp/registries.conf \"$1\"\n";
+        String command = """
+                printf '%s' "$3" | base64 -d > /tmp/registries.conf
+                buildah bud --storage-driver=overlay --tls-verify=false --isolation chroot --registries-conf /tmp/registries.conf__CACHE_FLAGS__ -t "$1" -f "$2" /workspace
+                buildah push --storage-driver=overlay --tls-verify=false --registries-conf /tmp/registries.conf "$1"
+                """.replace("__CACHE_FLAGS__", buildahCacheFlags);
 
         List<String> fullCommand = new ArrayList<>();
         fullCommand.add("sh");
