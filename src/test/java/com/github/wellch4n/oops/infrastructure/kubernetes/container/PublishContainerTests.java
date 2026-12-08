@@ -2,6 +2,7 @@ package com.github.wellch4n.oops.infrastructure.kubernetes.container;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.wellch4n.oops.domain.application.Application;
@@ -87,6 +88,87 @@ class PublishContainerTests {
         assertTrue(registriesConf.contains("location = \"docker.m.daocloud.io\""));
         assertFalse(registriesConf.contains("evil"));
         assertFalse(registriesConf.contains("bad\nmirror"));
+    }
+
+    @Test
+    void omitsRegistryLayerCacheFlagsWhenDisabled() {
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(false, "oops-build-cache", "168h"));
+
+        String shellCommand = container.getCommand().get(3);
+
+        assertFalse(shellCommand.contains("--layers"));
+        assertFalse(shellCommand.contains("--cache-from"));
+        assertFalse(shellCommand.contains("--cache-to"));
+        assertFalse(shellCommand.contains("--cache-ttl"));
+        assertEquals(8, container.getCommand().size());
+    }
+
+    @Test
+    void passesRegistryLayerCacheArgumentsPositionallyWhenEnabled() {
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.cn-hangzhou.aliyuncs.com/my-ns/",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(true, "/oops-build-cache/", "168h"));
+
+        String shellCommand = container.getCommand().get(3);
+
+        assertTrue(shellCommand.contains("--layers --cache-from \"$4\" --cache-to \"$4\" --cache-ttl \"$5\""));
+        assertFalse(shellCommand.contains("oops-build-cache"));
+        assertFalse(shellCommand.contains("168h"));
+        assertEquals("registry.cn-hangzhou.aliyuncs.com/my-ns/oops-build-cache", container.getCommand().get(8));
+        assertEquals("168h", container.getCommand().get(9));
+        assertEquals(10, container.getCommand().size());
+    }
+
+    @Test
+    void defaultsCacheRepositoryAndOmitsTtlWhenBlank() {
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(true, "  ", " "));
+
+        String shellCommand = container.getCommand().get(3);
+
+        assertTrue(shellCommand.contains("--layers --cache-from \"$4\" --cache-to \"$4\" -t \"$1\""));
+        assertFalse(shellCommand.contains("--cache-ttl"));
+        assertEquals("registry.example.com/team/oops-build-cache", container.getCommand().get(8));
+        assertEquals(9, container.getCommand().size());
+    }
+
+    @Test
+    void rejectsTagOrDigestInCacheRepositoryName() {
+        assertThrows(IllegalArgumentException.class, () -> new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(true, "oops-build-cache:latest", "168h")));
+
+        assertThrows(IllegalArgumentException.class, () -> new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(true, "oops-build-cache@sha256:abc", "168h")));
     }
 
     private static Application application(String name) {

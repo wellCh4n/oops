@@ -44,6 +44,13 @@ oops:
         - "*/__MACOSX/*"
         - .DS_Store
         - "*/.DS_Store"
+    # Buildah remote registry layer cache (buildah bud --layers --cache-from/--cache-to).
+    # Off by default: enabling it pushes intermediate layer images into {imageRepository}/{repository}
+    # using the environment's existing registry credentials; configure retention/GC on that repo.
+    cache:
+      enabled: false
+      repository: oops-build-cache
+      ttl: 168h
   metrics:
     history:
       # Assumed scrape interval of the monitoring backend; decides the chart bucket width.

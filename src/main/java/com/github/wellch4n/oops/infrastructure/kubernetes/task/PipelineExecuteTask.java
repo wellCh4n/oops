@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.infrastructure.kubernetes.task;
 
+import com.github.wellch4n.oops.infrastructure.config.PipelineCacheProperties;
 import com.github.wellch4n.oops.infrastructure.config.PipelineImageProperties;
 import com.github.wellch4n.oops.infrastructure.config.SpringContext;
 import com.github.wellch4n.oops.infrastructure.kubernetes.container.*;
@@ -42,6 +43,7 @@ public class PipelineExecuteTask implements Callable<PipelineBuildPod> {
     private final Environment environment;
 
     private final PipelineImageProperties pipelineImageConfig;
+    private final PipelineCacheProperties pipelineCacheConfig;
 
     private final String repositoryUrl;
 
@@ -61,6 +63,7 @@ public class PipelineExecuteTask implements Callable<PipelineBuildPod> {
         this.environment = environment;
 
         this.pipelineImageConfig = SpringContext.getBean(PipelineImageProperties.class);
+        this.pipelineCacheConfig = SpringContext.getBean(PipelineCacheProperties.class);
 
         String imageRepositoryUrl = environment.getImageRepository().getUrl();
         imageRepositoryUrl = imageRepositoryUrl.replaceAll("http://", "").replaceAll("https://", "");
@@ -99,7 +102,12 @@ public class PipelineExecuteTask implements Callable<PipelineBuildPod> {
                 pipeline,
                 repositoryUrl,
                 pipelineImageConfig.getPush(),
-                pipelineImageConfig.getRegistryMirrors()
+                pipelineImageConfig.getRegistryMirrors(),
+                new PublishContainer.CacheConfig(
+                        pipelineCacheConfig.isEnabled(),
+                        pipelineCacheConfig.getRepository(),
+                        pipelineCacheConfig.getTtl()
+                )
         );
         push.addVolumeMounts(workspaceVolume.getVolumeMounts(), secretVolume.getVolumeMounts(),
                 containerStorageVolume.getVolumeMounts());

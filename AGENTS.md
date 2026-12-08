@@ -139,6 +139,7 @@ Key properties to configure:
 - `oops.jwt.secret`: JWT signing key (min 32 chars)
 - `oops.crypto.secret-key`: encryption key for environment K8s tokens
 - `oops.pipeline.image.*`: Clone, Buildah, and ZIP (curl) images for builds, registry mirrors, and ZIP unzip excludes
+- `oops.pipeline.cache.*`: Opt-in (default off) Buildah remote registry layer cache (`enabled`, `repository` default `oops-build-cache`, `ttl` default `168h`); reuses the environment's `imageRepository` credentials to share cached layers in `{imageRepository}/{repository}`
 - `oops.ingress.cert-resolver`: Traefik certificate resolver name
 - `oops.object-storage.*`: S3-compatible object storage for ZIP source uploads and asset hosting (`enabled`, `endpoint`, `region`, `bucket`, `access-key`, `secret-key`, `path-style-access`, `key-prefix`, `asset-key-prefix`, `asset-base-url`, URL expiration, max file size)
 - `oops.feishu.*`: Feishu (Lark) OAuth configuration (optional); the same credentials also drive the inbound event long connection, which additionally needs `sync-user-deactivation`
