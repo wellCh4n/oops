@@ -420,6 +420,7 @@ const apps = {
   "apps.pipeline.followLatest": "跟随最新",
   "apps.pipeline.waitingForBuild": "等待构建开始…",
   "apps.pipeline.waitingForLogs": "等待日志…",
+  "apps.pipeline.noLogs": "暂无日志",
   "apps.pipeline.stepNotRun": "未执行",
   "apps.pipeline.stepLogTitle": "步骤日志",
   "apps.pipeline.modeImmediate": "立即发布",

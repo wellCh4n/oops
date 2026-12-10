@@ -420,6 +420,7 @@ const apps = {
   "apps.pipeline.followLatest": "最新に追従",
   "apps.pipeline.waitingForBuild": "ビルドの開始を待っています…",
   "apps.pipeline.waitingForLogs": "ログを待っています…",
+  "apps.pipeline.noLogs": "ログはありません",
   "apps.pipeline.stepNotRun": "未実行",
   "apps.pipeline.stepLogTitle": "ステップログ",
   "apps.pipeline.modeImmediate": "即時公開",

@@ -250,18 +250,27 @@ public class PipelineService {
         PipelineStatus current = pipeline.getStatus();
         pipelineStateMachine.ensureCanTransition(current, PipelineStatus.STOPPED);
 
-        // A built pipeline has no Job left to stop; every other stoppable status may still be building.
-        if (current != PipelineStatus.BUILD_SUCCEEDED) {
-            Environment environment = requireEnvironment(pipeline.getEnvironment());
-            pipelineJobGateway.stop(environment, pipeline.getName());
-        }
+        Environment environment = current != PipelineStatus.BUILD_SUCCEEDED
+                ? requireEnvironment(pipeline.getEnvironment())
+                : null;
 
         // The status read above can already be stale: the scan job may have carried a RUNNING pipeline into
-        // DEPLOYING on any server since. Only a transition from the status the caller saw may stop it — an
-        // unconditional save would overwrite the deploy in progress with STOPPED and leave it running anyway.
+        // DEPLOYING on any server since. Claim STOPPED in the database before terminating the build Job so
+        // an unconditional save cannot overwrite a deploy in progress, and the informer's Failed Job event
+        // cannot race ahead of this update and mark a manually stopped pipeline as ERROR.
         int stopped = pipelineRepository.updateStatusIfMatch(pipeline.getId(), current, PipelineStatus.STOPPED);
         if (stopped == 0) {
             throw new BizException("Pipeline state changed concurrently, please refresh");
+        }
+
+        // A built pipeline has no Job left to stop; every other stoppable status may still be building.
+        if (environment != null) {
+            try {
+                pipelineJobGateway.stop(environment, pipeline.getName());
+            } catch (Exception exception) {
+                log.warn("Pipeline {} marked STOPPED, but failed to stop build job {}: {}",
+                        pipeline.getId(), pipeline.getName(), exception.getMessage());
+            }
         }
         pipeline.stop();
         eventPublisher.publishEvent(PipelineNotificationEvent.of(

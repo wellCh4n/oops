@@ -15,6 +15,7 @@ import com.github.wellch4n.oops.application.port.EventStreamSink;
 import com.github.wellch4n.oops.application.port.PipelineJobStatus;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.environment.Environment;
+import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import com.github.wellch4n.oops.infrastructure.kubernetes.informer.CacheLookup;
 import com.github.wellch4n.oops.infrastructure.kubernetes.informer.KubernetesInformerManager;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PipelineBuildPod;
@@ -470,6 +471,169 @@ class KubernetesInformerGatewaysTests {
         assertThat(closed.await(3, TimeUnit.SECONDS)).isTrue();
         assertThat(eventNames).containsExactly("end");
         verifyNoInteractions(clientPool);
+    }
+
+    @Test
+    void stoppedPipelineWithPreservedFailedPodEmitsStepStatusesImmediately() throws Exception {
+        KubernetesClientPool clientPool = mock(KubernetesClientPool.class);
+        KubernetesInformerManager informerManager = mock(KubernetesInformerManager.class);
+        KubernetesPipelineLogStreamGateway gateway = new KubernetesPipelineLogStreamGateway(clientPool, informerManager);
+
+        Environment env = environment();
+        Pipeline pipeline = new Pipeline();
+        pipeline.setId("p-stopped-kept");
+        pipeline.setNamespace("team");
+        pipeline.setApplicationName("shop");
+        pipeline.setStatus(PipelineStatus.STOPPED);
+        String jobName = pipeline.getName();
+
+        Job cachedJob = new JobBuilder()
+                .withNewMetadata().withNamespace("oops-work").withName(jobName).endMetadata()
+                .withNewSpec()
+                    .withNewTemplate()
+                        .withNewSpec()
+                            .addNewInitContainer().withName("fetch").endInitContainer()
+                            .addNewInitContainer().withName("compile").endInitContainer()
+                            .addNewContainer().withName("done").endContainer()
+                        .endSpec()
+                    .endTemplate()
+                .endSpec()
+                .build();
+        when(informerManager.findPipelineJobByName(env, jobName)).thenReturn(CacheLookup.hit(cachedJob));
+
+        Pod stoppedPod = new PodBuilder()
+                .withNewMetadata().withName(jobName + "-pod").endMetadata()
+                .withNewStatus()
+                    .withPhase("Failed")
+                    .withReason("DeadlineExceeded")
+                    .addNewInitContainerStatus()
+                        .withName("fetch")
+                        .withNewState().withNewTerminated().withExitCode(0).endTerminated().endState()
+                    .endInitContainerStatus()
+                    .addNewInitContainerStatus()
+                        .withName("compile")
+                        .withNewState().withNewTerminated().withExitCode(137).withReason("Error").endTerminated().endState()
+                    .endInitContainerStatus()
+                .endStatus()
+                .build();
+        when(informerManager.listPipelinePodsByJobName(env, jobName)).thenReturn(Optional.of(List.of(stoppedPod)));
+
+        List<String> eventNames = new ArrayList<>();
+        CountDownLatch closed = new CountDownLatch(1);
+        AtomicBoolean isOpen = new AtomicBoolean(true);
+        EventStreamSink sink = new EventStreamSink() {
+            @Override
+            public boolean isOpen() {
+                return isOpen.get();
+            }
+
+            @Override
+            public void send(String event, String id, String data) {
+                eventNames.add(event);
+            }
+
+            @Override
+            public void close() {
+                isOpen.set(false);
+                closed.countDown();
+            }
+        };
+
+        gateway.watchSteps(pipeline, env, sink);
+
+        assertThat(closed.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(eventNames).containsExactly("steps", "status", "end");
+        verifyNoInteractions(clientPool);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void stoppedPipelineWithRemovedPodEndsWithErrorInsteadOfHanging() throws Exception {
+        KubernetesClientPool clientPool = mock(KubernetesClientPool.class);
+        KubernetesInformerManager informerManager = mock(KubernetesInformerManager.class);
+        KubernetesPipelineLogStreamGateway gateway = new KubernetesPipelineLogStreamGateway(clientPool, informerManager);
+
+        Environment env = environment();
+        Pipeline pipeline = new Pipeline();
+        pipeline.setId("p-stopped-gone");
+        pipeline.setNamespace("team");
+        pipeline.setApplicationName("shop");
+        pipeline.setStatus(PipelineStatus.STOPPED);
+        String jobName = pipeline.getName();
+
+        Job cachedJob = new JobBuilder()
+                .withNewMetadata().withNamespace("oops-work").withName(jobName).endMetadata()
+                .withNewSpec()
+                    .withNewTemplate()
+                        .withNewSpec()
+                            .addNewInitContainer().withName("fetch").endInitContainer()
+                            .addNewContainer().withName("done").endContainer()
+                        .endSpec()
+                    .endTemplate()
+                .endSpec()
+                .build();
+        when(informerManager.findPipelineJobByName(env, jobName)).thenReturn(CacheLookup.hit(cachedJob));
+        when(informerManager.listPipelinePodsByJobName(env, jobName)).thenReturn(Optional.of(List.of()));
+
+        KubernetesClient client = mock(KubernetesClient.class);
+        MixedOperation<Pod, PodList, PodResource> podsOp = mock(MixedOperation.class);
+        NonNamespaceOperation<Pod, PodList, PodResource> nsPodsOp = mock(NonNamespaceOperation.class);
+        FilterWatchListDeletable<Pod, PodList, PodResource> labeledPods = mock(FilterWatchListDeletable.class);
+        when(clientPool.get(env.getKubernetesApiServer())).thenReturn(client);
+        when(client.pods()).thenReturn(podsOp);
+        when(podsOp.inNamespace("oops-work")).thenReturn(nsPodsOp);
+        when(nsPodsOp.withLabel("job-name", jobName)).thenReturn(labeledPods);
+        when(labeledPods.list()).thenReturn(new PodListBuilder().withItems(List.of()).build());
+
+        List<String> stepEvents = new ArrayList<>();
+        CountDownLatch stepsClosed = new CountDownLatch(1);
+        AtomicBoolean stepsOpen = new AtomicBoolean(true);
+        EventStreamSink stepsSink = new EventStreamSink() {
+            @Override
+            public boolean isOpen() {
+                return stepsOpen.get();
+            }
+
+            @Override
+            public void send(String event, String id, String data) {
+                stepEvents.add(event);
+            }
+
+            @Override
+            public void close() {
+                stepsOpen.set(false);
+                stepsClosed.countDown();
+            }
+        };
+
+        gateway.watchSteps(pipeline, env, stepsSink);
+        assertThat(stepsClosed.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(stepEvents).containsExactly("error", "end");
+
+        List<String> logEvents = new ArrayList<>();
+        CountDownLatch logClosed = new CountDownLatch(1);
+        AtomicBoolean logOpen = new AtomicBoolean(true);
+        EventStreamSink logSink = new EventStreamSink() {
+            @Override
+            public boolean isOpen() {
+                return logOpen.get();
+            }
+
+            @Override
+            public void send(String event, String id, String data) {
+                logEvents.add(event);
+            }
+
+            @Override
+            public void close() {
+                logOpen.set(false);
+                logClosed.countDown();
+            }
+        };
+
+        gateway.streamContainerLog(pipeline, env, "fetch", null, logSink);
+        assertThat(logClosed.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(logEvents).containsExactly("error", "end");
     }
 
     private static Environment environment() {
