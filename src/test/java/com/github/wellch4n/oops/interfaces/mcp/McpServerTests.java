@@ -32,6 +32,7 @@ import com.github.wellch4n.oops.domain.identity.User;
 import com.github.wellch4n.oops.domain.namespace.Namespace;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.UserRole;
+import com.github.wellch4n.oops.infrastructure.config.McpAnnotationScannerConfiguration;
 import com.github.wellch4n.oops.infrastructure.config.OpenApiAuthFilter;
 import com.github.wellch4n.oops.shared.exception.BizException;
 import java.io.OutputStream;
@@ -329,6 +330,7 @@ class McpServerTests {
             McpServerStatelessWebMvcAutoConfiguration.class
     })
     @Import({
+            McpAnnotationScannerConfiguration.class,
             DiscoveryMcpTools.class,
             ApplicationMcpTools.class,
             ConfigMapMcpTools.class,
