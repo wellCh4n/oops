@@ -71,6 +71,8 @@ function clampPercent(percent: number): number {
 interface ResourceUsageCellProps {
   usedLabel: string
   totalLabel: string
+  requestLabel: string
+  limitLabel: string
   usagePercent?: number
   requestPercent?: number
   limitPercent?: number
@@ -80,6 +82,8 @@ interface ResourceUsageCellProps {
 function ResourceUsageCell({
   usedLabel,
   totalLabel,
+  requestLabel,
+  limitLabel,
   usagePercent,
   requestPercent,
   limitPercent,
@@ -125,14 +129,14 @@ function ResourceUsageCell({
         <div className="flex items-baseline justify-between gap-3 whitespace-nowrap text-[11px] leading-tight">
           {requestPercent !== undefined ? (
             <span className={requestPercentColor(requestPercent)}>
-              Request {requestPercent}%
+              {requestLabel} {requestPercent}%
             </span>
           ) : (
             <span />
           )}
           {limitPercent !== undefined && (
             <span className={limitPercent > 100 ? "text-warning font-medium" : "text-muted-foreground"}>
-              Limit {limitPercent}%
+              {limitLabel} {limitPercent}%
             </span>
           )}
         </div>
@@ -145,11 +149,11 @@ function ResourceUsageCell({
   }
 
   return (
-    <Tooltip>
+    <Tooltip disableHoverablePopup>
       <TooltipTrigger render={<div className="cursor-default" />}>
         {content}
       </TooltipTrigger>
-      <TooltipContent className="min-w-48 flex-col items-stretch gap-1 p-2.5 text-xs tabular-nums">
+      <TooltipContent className="pointer-events-none min-w-48 flex-col items-stretch gap-0.5 px-2.5 py-2 text-xs tabular-nums">
         {tooltipRows.map((item) => (
           <div key={item.label} className="flex items-center justify-between gap-4">
             <span className="inline-flex items-center gap-1.5 opacity-75">
@@ -297,6 +301,8 @@ export const getColumns = (
             <ResourceUsageCell
               usedLabel={cpuMillis != null ? (cpuMillis / 1000).toFixed(2) : "-"}
               totalLabel={totalLabel}
+              requestLabel={t("nodes.metric.request")}
+              limitLabel={t("nodes.metric.limit")}
               usagePercent={usagePercent}
               requestPercent={requestPercent}
               limitPercent={limitPercent}
@@ -382,6 +388,8 @@ export const getColumns = (
             <ResourceUsageCell
               usedLabel={usedLabel}
               totalLabel={totalLabel}
+              requestLabel={t("nodes.metric.request")}
+              limitLabel={t("nodes.metric.limit")}
               usagePercent={usagePercent}
               requestPercent={requestPercent}
               limitPercent={limitPercent}

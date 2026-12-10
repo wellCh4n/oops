@@ -26,8 +26,8 @@ const nodes = {
   "nodes.uncordonConfirmDesc": "节点“{name}”将重新接受新的 Pod 调度。",
   "nodes.metricsRefresh": "刷新节点用量",
   "nodes.metric.usage": "当前用量",
-  "nodes.metric.request": "Request",
-  "nodes.metric.limit": "Limit",
+  "nodes.metric.request": "请求",
+  "nodes.metric.limit": "限制",
   "nodes.metric.allocatable": "可分配总量",
 }
 
