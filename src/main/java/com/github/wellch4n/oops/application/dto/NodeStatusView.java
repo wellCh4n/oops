@@ -15,7 +15,9 @@ public class NodeStatusView {
     private String osImage;
     private String containerRuntimeVersion;
     private String cpu;
+    private Long cpuAllocatableMillis;
     private String memory;
+    private Long memoryAllocatableBytes;
     private String pods;
     private String creationTimestamp;
 }

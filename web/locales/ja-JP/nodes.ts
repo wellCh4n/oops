@@ -24,6 +24,7 @@ const nodes = {
   "nodes.cordonConfirmDesc": "新しいPodはノード「{name}」にスケジュールされなくなります。既存のPodは実行を継続します。",
   "nodes.uncordonConfirmTitle": "スケジューリングを再開しますか？",
   "nodes.uncordonConfirmDesc": "ノード「{name}」は新しいPodのスケジュール対象に戻ります。",
+  "nodes.metricsRefresh": "ノード使用量を更新",
 }
 
 export default nodes

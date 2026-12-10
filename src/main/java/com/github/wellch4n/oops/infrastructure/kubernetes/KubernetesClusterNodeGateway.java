@@ -1,22 +1,28 @@
 package com.github.wellch4n.oops.infrastructure.kubernetes;
 
+import com.github.wellch4n.oops.application.dto.NodeMetricSnapshot;
+import com.github.wellch4n.oops.application.dto.NodeStatusView;
 import com.github.wellch4n.oops.application.port.ClusterNodeGateway;
 import com.github.wellch4n.oops.domain.environment.Environment;
-import com.github.wellch4n.oops.application.dto.NodeStatusView;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.NodeAddress;
 import io.fabric8.kubernetes.api.model.NodeBuilder;
 import io.fabric8.kubernetes.api.model.Quantity;
+import io.fabric8.kubernetes.api.model.metrics.v1beta1.NodeMetrics;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 public class KubernetesClusterNodeGateway implements ClusterNodeGateway {
+
+    private static final BigDecimal MILLIS_PER_CORE = BigDecimal.valueOf(1000);
 
     private final KubernetesClientPool clientPool;
 
@@ -33,6 +39,27 @@ public class KubernetesClusterNodeGateway implements ClusterNodeGateway {
                 .map(this::toResponse)
                 .sorted(Comparator.comparing(NodeStatusView::getName, Comparator.nullsLast(String::compareToIgnoreCase)))
                 .toList();
+    }
+
+    @Override
+    public List<NodeMetricSnapshot> getNodeMetrics(Environment environment) {
+        var client = clientPool.get(environment.getKubernetesApiServer());
+        try {
+            var metricsList = client.top().nodes().metrics();
+            if (metricsList == null || metricsList.getItems() == null) {
+                return List.of();
+            }
+            return metricsList.getItems().stream()
+                    .filter(Objects::nonNull)
+                    .filter(item -> item.getMetadata() != null && item.getMetadata().getName() != null)
+                    .map(this::toMetricSnapshot)
+                    .sorted(Comparator.comparing(NodeMetricSnapshot::nodeName, String::compareToIgnoreCase))
+                    .toList();
+        } catch (Exception exception) {
+            // metrics-server may be absent on this cluster — degrade to an empty reading.
+            log.warn("Failed to read node metrics for environment {}: {}", environment.getName(), exception.getMessage());
+            return List.of();
+        }
     }
 
     @Override
@@ -64,10 +91,31 @@ public class KubernetesClusterNodeGateway implements ClusterNodeGateway {
         }
 
         Map<String, Quantity> allocatable = node.getStatus() != null ? node.getStatus().getAllocatable() : null;
-        response.setCpu(quantityToString(allocatable != null ? allocatable.get("cpu") : null));
-        response.setMemory(formatMemory(allocatable != null ? allocatable.get("memory") : null));
+        Quantity cpuAllocatable = allocatable != null ? allocatable.get("cpu") : null;
+        Quantity memoryAllocatable = allocatable != null ? allocatable.get("memory") : null;
+        response.setCpu(quantityToString(cpuAllocatable));
+        response.setCpuAllocatableMillis(quantityToMillis(cpuAllocatable));
+        response.setMemory(formatMemory(memoryAllocatable));
+        response.setMemoryAllocatableBytes(quantityToBytes(memoryAllocatable));
         response.setPods(quantityToString(allocatable != null ? allocatable.get("pods") : null));
         return response;
+    }
+
+    private NodeMetricSnapshot toMetricSnapshot(NodeMetrics nodeMetrics) {
+        Map<String, Quantity> usage = nodeMetrics.getUsage();
+        long cpuMillis = 0L;
+        long memoryBytes = 0L;
+        if (usage != null) {
+            Long parsedCpu = quantityToMillis(usage.get("cpu"));
+            if (parsedCpu != null) {
+                cpuMillis = parsedCpu;
+            }
+            Long parsedMemory = quantityToBytes(usage.get("memory"));
+            if (parsedMemory != null) {
+                memoryBytes = parsedMemory;
+            }
+        }
+        return new NodeMetricSnapshot(nodeMetrics.getMetadata().getName(), cpuMillis, memoryBytes);
     }
 
     private boolean isNodeReady(Node node) {
@@ -128,6 +176,29 @@ public class KubernetesClusterNodeGateway implements ClusterNodeGateway {
     private String quantityToString(Quantity quantity) {
         if (quantity == null) return "-";
         return quantity.toString();
+    }
+
+    private Long quantityToMillis(Quantity quantity) {
+        if (quantity == null) return null;
+        try {
+            return Quantity.getAmountInBytes(quantity)
+                    .multiply(MILLIS_PER_CORE)
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .longValue();
+        } catch (Exception _) {
+            return null;
+        }
+    }
+
+    private Long quantityToBytes(Quantity quantity) {
+        if (quantity == null) return null;
+        try {
+            return Quantity.getAmountInBytes(quantity)
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .longValue();
+        } catch (Exception _) {
+            return null;
+        }
     }
 
     private String formatMemory(Quantity quantity) {
