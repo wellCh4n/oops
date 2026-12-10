@@ -58,6 +58,7 @@ public class SecurityConfiguration {
                         .requestMatchers("/api/features").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .requestMatchers("/openapi/**").authenticated()
+                        .requestMatchers("/mcp", "/mcp/**").authenticated()
                         .anyRequest().permitAll()
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)

@@ -36,7 +36,8 @@ public class OpenApiAuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/openapi/");
+        String uri = request.getRequestURI();
+        return !uri.startsWith("/openapi/") && !"/mcp".equals(uri) && !uri.startsWith("/mcp/");
     }
 
     @Override

@@ -1,0 +1,2 @@
+org.springframework.boot.env.EnvironmentPostProcessor=\
+com.github.wellch4n.oops.infrastructure.config.McpDefaultsEnvironmentPostProcessor
