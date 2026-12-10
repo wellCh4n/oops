@@ -5,6 +5,7 @@ import com.github.wellch4n.oops.domain.shared.BaseAggregateRoot;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import com.github.wellch4n.oops.domain.shared.PipelineTriggerType;
+import java.time.LocalDateTime;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -25,6 +26,7 @@ public class Pipeline extends BaseAggregateRoot {
     private String message;
     private PipelineTriggerType triggerType;
     private String rollbackFromPipelineId;
+    private LocalDateTime finishedTime;
 
     public static Pipeline initialize(
             String namespace,
@@ -144,5 +146,8 @@ public class Pipeline extends BaseAggregateRoot {
     private void transitionTo(PipelineStatus target) {
         STATE_MACHINE.ensureCanTransition(status, target);
         this.status = target;
+        if (STATE_MACHINE.isTerminal(target) && this.finishedTime == null) {
+            this.finishedTime = LocalDateTime.now();
+        }
     }
 }

@@ -37,7 +37,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { shortImageName } from "@/lib/utils"
+import { PIPELINE_STATUS_LABEL_KEYS, PipelineStatusBadge } from "@/components/pipeline-status-badge"
+import { formatDurationBetween, shortImageName } from "@/lib/utils"
 import { ApplicationEventsPanel } from "@/app/apps/components/application-events-panel"
 import { usePolling } from "@/hooks/use-polling"
 
@@ -72,32 +73,15 @@ function followedStepOf(steps: PipelineStepStatus[]): string | null {
   return lastSucceeded?.name ?? null
 }
 
-// Seconds as "1h2m3s" / "2m40s" / "12s": a step lasts anywhere from a moment to many minutes, and
-// "160s" makes the reader do the division.
-function formatDuration(seconds: number): string {
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const rest = seconds % 60
-  return `${hours > 0 ? `${hours}h` : ""}${hours > 0 || minutes > 0 ? `${minutes}m` : ""}${rest}s`
-}
-
-function secondsBetween(startedAt?: string | null, finishedAt?: string | null): number | null {
-  if (!startedAt || !finishedAt) return null
-  const seconds = Math.round((new Date(finishedAt).getTime() - new Date(startedAt).getTime()) / 1000)
-  return Number.isNaN(seconds) || seconds < 0 ? null : seconds
-}
-
 function stepDuration(step: PipelineStepStatus): string {
-  const seconds = secondsBetween(step.startedAt, step.finishedAt)
-  return seconds === null ? "" : formatDuration(seconds)
+  return formatDurationBetween(step.startedAt, step.finishedAt)
 }
 
 // The build's wall time: its first step starting to its last step finishing, gaps included.
 function buildDuration(steps: PipelineStepStatus[]): string {
   const starts = steps.map((step) => step.startedAt).filter((time): time is string => Boolean(time)).sort()
   const ends = steps.map((step) => step.finishedAt).filter((time): time is string => Boolean(time)).sort()
-  const seconds = secondsBetween(starts[0], ends[ends.length - 1])
-  return seconds === null ? "" : formatDuration(seconds)
+  return formatDurationBetween(starts[0], ends[ends.length - 1])
 }
 
 // Kubernetes stamps each line in UTC; a build is read in the timezone of whoever is watching it.
@@ -116,23 +100,7 @@ function formatLogTime(time?: string): string {
   })
 }
 
-const statusLabel: Record<string, string> = {
-  BUILD_SUCCEEDED: "apps.pipeline.status.BUILD_SUCCEEDED",
-  INITIALIZED: "apps.pipeline.status.INITIALIZED",
-  RUNNING: "apps.pipeline.status.RUNNING",
-  DEPLOYING: "apps.pipeline.status.DEPLOYING",
-  ROLLING_OUT: "apps.pipeline.status.ROLLING_OUT",
-  SUCCEEDED: "apps.pipeline.status.SUCCEEDED",
-  ERROR: "apps.pipeline.status.ERROR",
-  STOPPED: "apps.pipeline.status.STOPPED",
-}
-
-function getStatusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "RUNNING" || status === "DEPLOYING" || status === "ROLLING_OUT") return "default"
-  if (status === "SUCCEEDED") return "secondary"
-  if (status === "ERROR" || status === "STOPPED") return "destructive"
-  return "outline"
-}
+const statusLabel = PIPELINE_STATUS_LABEL_KEYS
 
 interface PageProps {
   params: Promise<{
@@ -538,7 +506,16 @@ export default function PipelineDetailPage({ params }: PageProps) {
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
               {pipeline && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.id")} <Badge variant="outline"><Copyable value={pipelineId} maxLength={Infinity} /></Badge></span>}
               {pipeline && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.envLabel")} <Badge variant="outline">{pipeline.environment}</Badge></span>}
-              {pipeline && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.statusLabel")} <Badge variant={getStatusVariant(pipeline.status)}>{t(statusLabel[pipeline.status] ?? pipeline.status)}</Badge></span>}
+              {pipeline && (
+                <span className="flex items-center gap-2 whitespace-nowrap">
+                  {t("apps.pipeline.statusLabel")}{" "}
+                  <PipelineStatusBadge
+                    status={pipeline.status}
+                    createdTime={pipeline.createdTime}
+                    finishedTime={pipeline.finishedTime}
+                  />
+                </span>
+              )}
               {/* With the build log gone, this badge is the only thing on the page saying why. The
                   header is already a dense row of labelled badges, so the source id stays in the
                   tooltip and the badge itself links to it. */}

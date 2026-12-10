@@ -96,4 +96,21 @@ class PersistenceMapperTests {
         assertEquals(entity.getCertPem(), mappedEntity.getCertPem());
         assertEquals(entity.getKeyPem(), mappedEntity.getKeyPem());
     }
+
+    @Test
+    void mapsPipelineFinishedTimeBetweenEntityAndDomain() {
+        LocalDateTime created = LocalDateTime.of(2026, 12, 10, 18, 0, 0);
+        LocalDateTime finished = LocalDateTime.of(2026, 12, 10, 18, 2, 30);
+
+        Pipeline entity = new Pipeline();
+        entity.setId("pipe-1");
+        entity.setCreatedTime(created);
+        entity.setFinishedTime(finished);
+
+        var domain = PersistenceMapper.toDomain(entity);
+        Pipeline mappedEntity = PersistenceMapper.toEntity(domain);
+
+        assertEquals(finished, domain.getFinishedTime());
+        assertEquals(finished, mappedEntity.getFinishedTime());
+    }
 }

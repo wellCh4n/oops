@@ -2,6 +2,7 @@ package com.github.wellch4n.oops.domain.delivery;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -99,6 +100,32 @@ class PipelineTests {
     @Test
     void publishConfigNullByDefault() {
         assertNull(new Pipeline().getPublishConfig());
+    }
+
+    @Test
+    void terminalTransitionsStampFinishedTimeOnce() {
+        Pipeline succeeded = pipelineWithStatus(PipelineStatus.ROLLING_OUT);
+        succeeded.markSucceeded();
+        assertNotNull(succeeded.getFinishedTime());
+
+        Pipeline failed = pipelineWithStatus(PipelineStatus.RUNNING);
+        failed.markFailed("boom");
+        assertNotNull(failed.getFinishedTime());
+
+        Pipeline stopped = pipelineWithStatus(PipelineStatus.RUNNING);
+        stopped.stop();
+        assertNotNull(stopped.getFinishedTime());
+    }
+
+    @Test
+    void nonTerminalTransitionsLeaveFinishedTimeNull() {
+        Pipeline pipeline = pipelineWithStatus(PipelineStatus.INITIALIZED);
+        pipeline.startBuild("registry/demo:v1");
+        assertNull(pipeline.getFinishedTime());
+        pipeline.markDeploying();
+        assertNull(pipeline.getFinishedTime());
+        pipeline.markRollingOut();
+        assertNull(pipeline.getFinishedTime());
     }
 
     private static Pipeline pipelineWithStatus(PipelineStatus status) {

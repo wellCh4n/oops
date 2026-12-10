@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Copyable } from "@/components/ui/copyable"
 import { AppIdentityMark } from "@/components/app-identity-mark"
+import { PipelineStatusBadge } from "@/components/pipeline-status-badge"
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
 import { Eye, Ban, Rocket, Undo2, CircleDot, LayoutGrid } from "lucide-react"
 
@@ -93,27 +94,14 @@ export const getPipelineColumns = (
   {
     accessorKey: "status",
     header: t("pipelines.col.status"),
-    size: 80,
-    cell: ({ row }) => {
-      const status = row.original.status
-      let variant: "default" | "secondary" | "destructive" | "outline" = "outline"
-      if (status === "RUNNING" || status === "DEPLOYING" || status === "ROLLING_OUT") variant = "default"
-      if (status === "SUCCEEDED") variant = "secondary"
-      if (status === "ERROR" || status === "STOPPED") variant = "destructive"
-
-      const statusKeyMap: Record<string, string> = {
-        BUILD_SUCCEEDED: "apps.pipeline.status.BUILD_SUCCEEDED",
-        INITIALIZED: "apps.pipeline.status.INITIALIZED",
-        RUNNING: "apps.pipeline.status.RUNNING",
-        DEPLOYING: "apps.pipeline.status.DEPLOYING",
-        ROLLING_OUT: "apps.pipeline.status.ROLLING_OUT",
-        SUCCEEDED: "apps.pipeline.status.SUCCEEDED",
-        ERROR: "apps.pipeline.status.ERROR",
-        STOPPED: "apps.pipeline.status.STOPPED",
-      }
-
-      return <Badge variant={variant}>{t(statusKeyMap[status] ?? status)}</Badge>
-    }
+    size: 130,
+    cell: ({ row }) => (
+      <PipelineStatusBadge
+        status={row.original.status}
+        createdTime={row.original.createdTime}
+        finishedTime={row.original.finishedTime}
+      />
+    ),
   },
   {
     accessorKey: "operatorName",

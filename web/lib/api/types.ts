@@ -305,6 +305,7 @@ export interface Pipeline {
   publishType?: ApplicationSourceType | null
   publishConfig?: PublishConfig | null
   createdTime: string
+  finishedTime?: string | null
   deployMode?: DeployMode
   operatorId?: string
   operatorName?: string
