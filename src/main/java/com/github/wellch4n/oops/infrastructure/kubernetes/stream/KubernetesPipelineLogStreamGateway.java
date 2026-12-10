@@ -59,6 +59,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGateway {
     private static final String LOGS_EXPIRED_MESSAGE = "Logs expired: the build job has been cleaned up";
+    private static final String LOGS_POD_REMOVED_MESSAGE = "Logs unavailable: the build pod has been removed";
     private static final String JOB_NAME_LABEL = "job-name";
     private static final String STEPS_EVENT = "steps";
     private static final String STATUS_EVENT = "status";
@@ -128,6 +129,20 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
                 return;
             }
             List<String> containers = getContainers(job);
+            if (isPipelineFinished(pipeline)) {
+                Pod existingPod = resolveExistingPod(environment, workNamespace, jobName);
+                if (existingPod == null) {
+                    finishWithError(sink, handle, missingPodMessage(pipeline));
+                    return;
+                }
+                PipelineStepsSnapshot snapshot = PipelineStepStatuses.snapshot(containers, existingPod);
+                if (snapshot.finished()) {
+                    sendEvent(sink, STEPS_EVENT, null, containers);
+                    sendEvent(sink, STATUS_EVENT, null, snapshot);
+                    finish(sink, handle);
+                    return;
+                }
+            }
             sendEvent(sink, STEPS_EVENT, null, containers);
 
             if (informerManager != null) {
@@ -251,9 +266,13 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
                 return;
             }
 
-            Pod pod = awaitPod(environment, workNamespace, jobName, sink, handle);
+            Pod pod = isPipelineFinished(pipeline)
+                    ? resolveExistingPod(environment, workNamespace, jobName)
+                    : awaitPod(environment, workNamespace, jobName, sink, handle);
             if (pod == null) {
-                if (handle.isOpen(sink)) {
+                if (isPipelineFinished(pipeline)) {
+                    finishWithError(sink, handle, missingPodMessage(pipeline));
+                } else if (handle.isOpen(sink)) {
                     finish(sink, handle);
                 }
                 return;
@@ -288,6 +307,27 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
         }
         try (KubernetesClient client = KubernetesClients.from(environment.getKubernetesApiServer())) {
             return client.batch().v1().jobs().inNamespace(workNamespace).withName(jobName).get();
+        }
+    }
+
+    private Pod resolveExistingPod(Environment environment, String workNamespace, String jobName) {
+        if (informerManager != null) {
+            Optional<List<Pod>> cachedPods = informerManager.listPipelinePodsByJobName(environment, jobName);
+            if (cachedPods.isPresent()) {
+                Pod pod = newestPod(cachedPods.get());
+                if (pod != null) {
+                    return pod;
+                }
+            }
+        }
+        if (clientPool != null) {
+            PodList podList = clientPool.get(environment.getKubernetesApiServer())
+                    .pods().inNamespace(workNamespace).withLabel(JOB_NAME_LABEL, jobName).list();
+            return newestPod(podList);
+        }
+        try (KubernetesClient client = KubernetesClients.from(environment.getKubernetesApiServer())) {
+            PodList podList = client.pods().inNamespace(workNamespace).withLabel(JOB_NAME_LABEL, jobName).list();
+            return newestPod(podList);
         }
     }
 
@@ -578,12 +618,28 @@ public class KubernetesPipelineLogStreamGateway implements PipelineLogStreamGate
         return isPipelineFinished(pipeline) ? LOGS_EXPIRED_MESSAGE : "Job not found";
     }
 
+    private String missingPodMessage(Pipeline pipeline) {
+        return pipeline != null && pipeline.getStatus() == PipelineStatus.STOPPED
+                ? LOGS_POD_REMOVED_MESSAGE
+                : LOGS_EXPIRED_MESSAGE;
+    }
+
     private static Pod newestPod(PodList podList) {
         if (podList == null || podList.getItems() == null) {
             return null;
         }
-        return podList.getItems().stream()
-                .max(Comparator.comparing(pod -> Optional.ofNullable(pod.getMetadata().getCreationTimestamp()).orElse("")))
+        return newestPod(podList.getItems());
+    }
+
+    private static Pod newestPod(List<Pod> pods) {
+        if (pods == null || pods.isEmpty()) {
+            return null;
+        }
+        return pods.stream()
+                .filter(Objects::nonNull)
+                .max(Comparator.comparing(pod -> pod.getMetadata() != null
+                        ? Optional.ofNullable(pod.getMetadata().getCreationTimestamp()).orElse("")
+                        : ""))
                 .orElse(null);
     }
 

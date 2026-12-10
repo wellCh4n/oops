@@ -56,6 +56,7 @@ interface StepLog {
   step: string
   rows: LogRow[]
   error: string | null
+  ended: boolean
 }
 
 const NO_ROWS: LogRow[] = []
@@ -332,6 +333,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
   const ranSteps = useMemo(() => stepStatuses.filter((step) => step.state === "SUCCEEDED" && stepDuration(step) !== ""), [stepStatuses])
   const logRows = stepLog?.step === viewedStep ? stepLog.rows : NO_ROWS
   const logError = stepLog?.step === viewedStep ? stepLog.error : null
+  const logEnded = stepLog?.step === viewedStep && stepLog.ended
 
   // Follow the build's steps for as long as the build runs. This stream carries one status
   // snapshot per container transition and no log lines, so it is cheap to hold open.
@@ -366,10 +368,20 @@ export default function PipelineDetailPage({ params }: PageProps) {
           const rows = batch.lines.map((line) => ({ id: ++logIdRef.current, text: line.text, time: line.time }))
           return prev?.streamId === streamId
             ? { ...prev, rows: prev.rows.concat(rows) }
-            : { streamId, step, rows, error: null }
+            : { streamId, step, rows, error: null, ended: false }
         }),
       onError: (message) =>
-        setStepLog((prev) => (prev?.streamId === streamId ? { ...prev, error: message } : { streamId, step, rows: [], error: message })),
+        setStepLog((prev) =>
+          prev?.streamId === streamId
+            ? { ...prev, error: message }
+            : { streamId, step, rows: [], error: message, ended: false }
+        ),
+      onEnd: () =>
+        setStepLog((prev) =>
+          prev?.streamId === streamId
+            ? { ...prev, ended: true }
+            : { streamId, step, rows: [], error: null, ended: true }
+        ),
       onTerminate: () => setStreamLost(true),
     })
   }, [namespace, name, pipelineId, buildLogAvailable, viewedStep, showSummary])
@@ -763,7 +775,9 @@ export default function PipelineDetailPage({ params }: PageProps) {
                     {stepsError && <div className="text-destructive">[ERROR] {stepsError}</div>}
                     {logRows.length === 0 && !logError && !stepsError && (
                       <div className="text-console-muted">
-                        {viewedStep ? t("apps.pipeline.waitingForLogs") : t("apps.pipeline.waitingForBuild")}
+                        {viewedStep
+                          ? (logEnded ? t("apps.pipeline.noLogs") : t("apps.pipeline.waitingForLogs"))
+                          : (buildFinished || isPipelineTerminal ? t("apps.pipeline.noLogs") : t("apps.pipeline.waitingForBuild"))}
                       </div>
                     )}
                     </div>

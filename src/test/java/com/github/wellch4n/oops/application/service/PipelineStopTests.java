@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -120,7 +122,9 @@ class PipelineStopTests {
 
         assertTrue(pipelineService.stopPipeline(NAMESPACE, APP_NAME, PIPELINE_ID, OPERATOR));
 
-        verify(pipelineJobGateway).stop(any(), eq(APP_NAME + "-pipeline-" + PIPELINE_ID));
+        var order = inOrder(pipelineRepository, pipelineJobGateway);
+        order.verify(pipelineRepository).updateStatusIfMatch(PIPELINE_ID, PipelineStatus.RUNNING, PipelineStatus.STOPPED);
+        order.verify(pipelineJobGateway).stop(any(), eq(APP_NAME + "-pipeline-" + PIPELINE_ID));
         verify(pipelineRepository, never()).save(any());
         assertTrue(publishedTypes().contains(PipelineNotificationType.STOPPED));
     }
@@ -133,8 +137,20 @@ class PipelineStopTests {
 
         assertThrows(BizException.class, () -> pipelineService.stopPipeline(NAMESPACE, APP_NAME, PIPELINE_ID, OPERATOR));
 
+        verify(pipelineJobGateway, never()).stop(any(), any());
         verify(pipelineRepository, never()).save(any());
         assertFalse(publishedTypes().contains(PipelineNotificationType.STOPPED));
+    }
+
+    @Test
+    void stopStillPublishesStoppedWhenClusterStopThrowsAfterStatusClaim() {
+        pipelineIn(PipelineStatus.RUNNING);
+        when(pipelineRepository.updateStatusIfMatch(PIPELINE_ID, PipelineStatus.RUNNING, PipelineStatus.STOPPED)).thenReturn(1);
+        doThrow(new RuntimeException("cluster unreachable")).when(pipelineJobGateway).stop(any(), any());
+
+        assertTrue(pipelineService.stopPipeline(NAMESPACE, APP_NAME, PIPELINE_ID, OPERATOR));
+
+        assertTrue(publishedTypes().contains(PipelineNotificationType.STOPPED));
     }
 
     /** A built pipeline has no Job left, so the cluster is not touched; the transition is still conditional. */
