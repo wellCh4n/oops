@@ -35,7 +35,7 @@
         <kubernetes.client.version>25.0.0</kubernetes.client.version>
         <jgit.version>7.7.1.202607240634-r</jgit.version>
         <bouncycastle.version>1.85</bouncycastle.version>
-        <spring-ai.version>1.1.4</spring-ai.version>
+        <spring-ai.version>1.1.8</spring-ai.version>
     </properties>
 
     <dependencyManagement>
