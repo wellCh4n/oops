@@ -11,6 +11,7 @@ import java.time.LocalDateTime;
 public record PipelineDto(
         String id,
         LocalDateTime createdTime,
+        LocalDateTime finishedTime,
         String namespace,
         String applicationName,
         String name,
@@ -32,6 +33,7 @@ public record PipelineDto(
         return new PipelineDto(
                 pipeline.getId(),
                 pipeline.getCreatedTime(),
+                pipeline.getFinishedTime(),
                 pipeline.getNamespace(),
                 pipeline.getApplicationName(),
                 pipeline.getName(),

@@ -1,6 +1,7 @@
 package com.github.wellch4n.oops.infrastructure.persistence.jpa;
 
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -62,11 +63,28 @@ public interface PipelineRepository extends JpaRepository<Pipeline, String>, Jpa
 
     @Modifying
     @Transactional
+    @Query("update Pipeline p set p.status = :target, p.finishedTime = :finishedTime where p.id = :id and p.status = :expected")
+    int updateStatusAndFinishedTimeIfMatch(@Param("id") String id,
+                                           @Param("expected") PipelineStatus expected,
+                                           @Param("target") PipelineStatus target,
+                                           @Param("finishedTime") LocalDateTime finishedTime);
+
+    @Modifying
+    @Transactional
     @Query("update Pipeline p set p.status = :target, p.message = :message where p.id = :id and p.status = :expected")
     int updateStatusAndMessageIfMatch(@Param("id") String id,
                                       @Param("expected") PipelineStatus expected,
                                       @Param("target") PipelineStatus target,
                                       @Param("message") String message);
+
+    @Modifying
+    @Transactional
+    @Query("update Pipeline p set p.status = :target, p.message = :message, p.finishedTime = :finishedTime where p.id = :id and p.status = :expected")
+    int updateStatusMessageAndFinishedTimeIfMatch(@Param("id") String id,
+                                                  @Param("expected") PipelineStatus expected,
+                                                  @Param("target") PipelineStatus target,
+                                                  @Param("message") String message,
+                                                  @Param("finishedTime") LocalDateTime finishedTime);
 
     @Modifying
     @Transactional

@@ -1,8 +1,10 @@
 package com.github.wellch4n.oops.infrastructure.persistence.jpa;
 
 import com.github.wellch4n.oops.application.port.repository.PageResult;
+import com.github.wellch4n.oops.domain.delivery.PipelineStateMachine;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import io.micrometer.common.util.StringUtils;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.data.domain.PageRequest;
@@ -105,11 +107,18 @@ public class PipelinePersistenceAdapter implements com.github.wellch4n.oops.appl
 
     @Override
     public int updateStatusIfMatch(String id, PipelineStatus expected, PipelineStatus target) {
+        if (PipelineStateMachine.getInstance().isTerminal(target)) {
+            return pipelineRepository.updateStatusAndFinishedTimeIfMatch(id, expected, target, LocalDateTime.now());
+        }
         return pipelineRepository.updateStatusIfMatch(id, expected, target);
     }
 
     @Override
     public int updateStatusAndMessageIfMatch(String id, PipelineStatus expected, PipelineStatus target, String message) {
+        if (PipelineStateMachine.getInstance().isTerminal(target)) {
+            return pipelineRepository.updateStatusMessageAndFinishedTimeIfMatch(
+                    id, expected, target, message, LocalDateTime.now());
+        }
         return pipelineRepository.updateStatusAndMessageIfMatch(id, expected, target, message);
     }
 
