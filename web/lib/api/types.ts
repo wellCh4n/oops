@@ -60,9 +60,21 @@ export interface NodeStatus {
   osImage: string
   containerRuntimeVersion: string
   cpu: string
+  cpuAllocatableMillis?: number | null
   memory: string
+  memoryAllocatableBytes?: number | null
   pods: string
   creationTimestamp: string
+}
+
+export interface NodeMetric {
+  nodeName: string
+  cpuMillis?: number | null
+  memoryBytes?: number | null
+  cpuRequestMillis?: number | null
+  cpuLimitMillis?: number | null
+  memoryRequestBytes?: number | null
+  memoryLimitBytes?: number | null
 }
 
 export interface Application {

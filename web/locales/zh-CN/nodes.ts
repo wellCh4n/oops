@@ -24,6 +24,11 @@ const nodes = {
   "nodes.cordonConfirmDesc": "新的 Pod 将不再被调度到节点“{name}”，已有 Pod 会继续运行。",
   "nodes.uncordonConfirmTitle": "恢复调度？",
   "nodes.uncordonConfirmDesc": "节点“{name}”将重新接受新的 Pod 调度。",
+  "nodes.metricsRefresh": "刷新节点用量",
+  "nodes.metric.usage": "当前用量",
+  "nodes.metric.request": "请求",
+  "nodes.metric.limit": "限制",
+  "nodes.metric.allocatable": "可分配总量",
 }
 
 export default nodes

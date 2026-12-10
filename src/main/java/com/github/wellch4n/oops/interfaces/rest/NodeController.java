@@ -1,8 +1,9 @@
 package com.github.wellch4n.oops.interfaces.rest;
 
+import com.github.wellch4n.oops.application.dto.NodeMetricSnapshot;
 import com.github.wellch4n.oops.application.dto.NodeStatusView;
-import com.github.wellch4n.oops.interfaces.dto.Result;
 import com.github.wellch4n.oops.application.service.NodeService;
+import com.github.wellch4n.oops.interfaces.dto.Result;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,6 +26,11 @@ public class NodeController {
     @GetMapping
     public Result<List<NodeStatusView>> getNodes(@RequestParam String environment) {
         return Result.success(nodeService.getNodes(environment));
+    }
+
+    @GetMapping("/metrics")
+    public Result<List<NodeMetricSnapshot>> getNodeMetrics(@RequestParam String environment) {
+        return Result.success(nodeService.getNodeMetrics(environment));
     }
 
     @PostMapping("/{name}/schedulable")

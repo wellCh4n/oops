@@ -1,11 +1,11 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Server } from "lucide-react"
 import { fetchEnvironments } from "@/lib/api/environments"
-import { fetchNodes, setNodeSchedulable } from "@/lib/api/nodes"
-import { Environment, NodeStatus } from "@/lib/api/types"
+import { fetchNodeMetrics, fetchNodes, setNodeSchedulable } from "@/lib/api/nodes"
+import { Environment, NodeMetric, NodeStatus } from "@/lib/api/types"
 import { isAdmin } from "@/lib/auth"
 import { SelectWithSearch } from "@/components/ui/select-with-search"
 import { DataTable } from "@/components/ui/data-table"
@@ -16,12 +16,15 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { useLanguage } from "@/contexts/language-context"
+import { usePolling } from "@/hooks/use-polling"
 import { getColumns } from "./columns"
 
 export default function NodesPage() {
   const [environments, setEnvironments] = useState<Environment[]>([])
   const [selectedEnv, setSelectedEnv] = useState("")
   const [nodes, setNodes] = useState<NodeStatus[]>([])
+  const [metricsByNode, setMetricsByNode] = useState<Record<string, NodeMetric>>({})
+  const [metricsLoading, setMetricsLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [pendingNode, setPendingNode] = useState<NodeStatus | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -49,9 +52,58 @@ export default function NodesPage() {
     [t]
   )
 
+  const loadMetrics = useCallback(
+    async (signal?: AbortSignal): Promise<boolean> => {
+      if (!selectedEnv) {
+        setMetricsByNode({})
+        return true
+      }
+      setMetricsLoading(true)
+      try {
+        const res = await fetchNodeMetrics(selectedEnv, signal)
+        if (signal?.aborted) return true
+        const map: Record<string, NodeMetric> = {}
+        for (const metric of res.data ?? []) {
+          map[metric.nodeName] = metric
+        }
+        setMetricsByNode(map)
+        return true
+      } catch {
+        if (signal?.aborted) return true
+        setMetricsByNode({})
+        return false
+      } finally {
+        if (!signal?.aborted) {
+          setMetricsLoading(false)
+        }
+      }
+    },
+    [selectedEnv]
+  )
+
+  useEffect(() => {
+    setMetricsByNode({})
+  }, [selectedEnv])
+
+  // metrics-server samples roughly every 15s, matching the pod status page.
+  usePolling(({ signal }) => loadMetrics(signal), {
+    intervalMs: 15_000,
+    enabled: Boolean(selectedEnv),
+    resetKey: selectedEnv,
+  })
+
   const columns = useMemo(
-    () => getColumns(t, { canManage, onToggleSchedulable: (node) => setPendingNode(node) }),
-    [t, canManage]
+    () =>
+      getColumns(t, {
+        canManage,
+        onToggleSchedulable: (node) => setPendingNode(node),
+        metricsByNode,
+        onRefreshMetrics: () => {
+          void loadMetrics()
+        },
+        metricsLoading,
+      }),
+    [t, canManage, metricsByNode, loadMetrics, metricsLoading]
   )
 
   useEffect(() => {

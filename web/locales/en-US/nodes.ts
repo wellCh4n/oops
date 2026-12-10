@@ -24,6 +24,11 @@ const nodes = {
   "nodes.cordonConfirmDesc": "New pods will no longer be scheduled to node \"{name}\". Existing pods keep running.",
   "nodes.uncordonConfirmTitle": "Resume scheduling?",
   "nodes.uncordonConfirmDesc": "Node \"{name}\" will become schedulable again for new pods.",
+  "nodes.metricsRefresh": "Refresh node usage",
+  "nodes.metric.usage": "Current Usage",
+  "nodes.metric.request": "Request",
+  "nodes.metric.limit": "Limit",
+  "nodes.metric.allocatable": "Allocatable",
 }
 
 export default nodes
