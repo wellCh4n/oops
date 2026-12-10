@@ -69,8 +69,12 @@ export interface NodeStatus {
 
 export interface NodeMetric {
   nodeName: string
-  cpuMillis: number
-  memoryBytes: number
+  cpuMillis?: number | null
+  memoryBytes?: number | null
+  cpuRequestMillis?: number | null
+  cpuLimitMillis?: number | null
+  memoryRequestBytes?: number | null
+  memoryLimitBytes?: number | null
 }
 
 export interface Application {

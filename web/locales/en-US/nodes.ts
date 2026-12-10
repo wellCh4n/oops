@@ -25,6 +25,10 @@ const nodes = {
   "nodes.uncordonConfirmTitle": "Resume scheduling?",
   "nodes.uncordonConfirmDesc": "Node \"{name}\" will become schedulable again for new pods.",
   "nodes.metricsRefresh": "Refresh node usage",
+  "nodes.metric.usage": "Current Usage",
+  "nodes.metric.request": "Request",
+  "nodes.metric.limit": "Limit",
+  "nodes.metric.allocatable": "Allocatable",
 }
 
 export default nodes

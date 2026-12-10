@@ -25,6 +25,10 @@ const nodes = {
   "nodes.uncordonConfirmTitle": "恢復調度？",
   "nodes.uncordonConfirmDesc": "節點「{name}」將重新接受新的 Pod 調度。",
   "nodes.metricsRefresh": "重新整理節點用量",
+  "nodes.metric.usage": "目前用量",
+  "nodes.metric.request": "Request",
+  "nodes.metric.limit": "Limit",
+  "nodes.metric.allocatable": "可分配總量",
 }
 
 export default nodes

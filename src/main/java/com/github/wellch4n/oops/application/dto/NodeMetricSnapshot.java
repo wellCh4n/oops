@@ -1,11 +1,23 @@
 package com.github.wellch4n.oops.application.dto;
 
 /**
- * Instantaneous CPU and memory usage for a single cluster node as reported by Kubernetes metrics-server.
+ * Current resource usage and scheduled Pod requests/limits for a single cluster node.
  *
- * @param nodeName    Kubernetes node name
- * @param cpuMillis   current CPU usage in millicores (e.g. 230 == 0.23 cores)
- * @param memoryBytes current memory usage in bytes
+ * @param nodeName           Kubernetes node name
+ * @param cpuMillis          current actual CPU usage in millicores (from metrics-server; null if unavailable)
+ * @param memoryBytes        current actual memory usage in bytes (from metrics-server; null if unavailable)
+ * @param cpuRequestMillis   sum of effective CPU requests of non-terminal Pods on this node (null if unavailable)
+ * @param cpuLimitMillis     sum of effective CPU limits of non-terminal Pods on this node (null if unavailable)
+ * @param memoryRequestBytes sum of effective memory requests of non-terminal Pods on this node (null if unavailable)
+ * @param memoryLimitBytes   sum of effective memory limits of non-terminal Pods on this node (null if unavailable)
  */
-public record NodeMetricSnapshot(String nodeName, long cpuMillis, long memoryBytes) {
+public record NodeMetricSnapshot(
+        String nodeName,
+        Long cpuMillis,
+        Long memoryBytes,
+        Long cpuRequestMillis,
+        Long cpuLimitMillis,
+        Long memoryRequestBytes,
+        Long memoryLimitBytes
+) {
 }

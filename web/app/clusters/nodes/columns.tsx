@@ -4,6 +4,7 @@ import { ColumnDef } from "@tanstack/react-table"
 import { PauseCircle, PlayCircle, RefreshCw } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { NodeMetric, NodeStatus } from "@/lib/api/types"
 
 interface ColumnOptions {
@@ -23,6 +24,10 @@ function formatCoresCompact(millis: number): string {
   return Number(cores.toFixed(2)).toString()
 }
 
+function formatCpuValue(cpuMillis: number): string {
+  return `${(cpuMillis / 1000).toFixed(2)} cores`
+}
+
 function formatStandaloneCpu(cpuMillis: number): string {
   if (cpuMillis >= 1000) {
     return `${(cpuMillis / 1000).toFixed(2)} cores`
@@ -30,11 +35,15 @@ function formatStandaloneCpu(cpuMillis: number): string {
   return `${cpuMillis}m`
 }
 
-function formatStandaloneMemory(memoryBytes: number): string {
-  if (memoryBytes >= GIB) {
+function formatMemoryValue(memoryBytes: number, useGiB: boolean): string {
+  if (useGiB) {
     return `${(memoryBytes / GIB).toFixed(1)} GiB`
   }
   return `${Math.round(memoryBytes / MIB)} MiB`
+}
+
+function formatStandaloneMemory(memoryBytes: number): string {
+  return formatMemoryValue(memoryBytes, memoryBytes >= GIB)
 }
 
 function usageBarColor(percent: number): string {
@@ -43,35 +52,117 @@ function usageBarColor(percent: number): string {
   return "bg-primary"
 }
 
+function usagePercentColor(percent: number): string {
+  if (percent >= 90) return "text-destructive font-medium"
+  if (percent >= 75) return "text-warning font-medium"
+  return "text-muted-foreground"
+}
+
+function requestPercentColor(percent: number): string {
+  if (percent >= 100) return "text-destructive font-medium"
+  if (percent >= 85) return "text-warning font-medium"
+  return "text-muted-foreground"
+}
+
+function clampPercent(percent: number): number {
+  return Math.min(100, Math.max(0, percent))
+}
+
+interface ResourceUsageCellProps {
+  usedLabel: string
+  totalLabel: string
+  usagePercent?: number
+  requestPercent?: number
+  limitPercent?: number
+  tooltipRows?: Array<{ label: string; value: string; dotClass?: string }>
+}
+
 function ResourceUsageCell({
   usedLabel,
   totalLabel,
-  percent,
-}: {
-  usedLabel: string
-  totalLabel: string
-  percent?: number
-}) {
-  return (
+  usagePercent,
+  requestPercent,
+  limitPercent,
+  tooltipRows,
+}: ResourceUsageCellProps) {
+  const showBar = usagePercent !== undefined || requestPercent !== undefined
+  const showSubRow = requestPercent !== undefined || limitPercent !== undefined
+
+  const content = (
     <div className="flex flex-col gap-1 tabular-nums">
       <div className="flex items-baseline justify-between gap-2 whitespace-nowrap text-xs">
         <span>
           <span className="font-medium text-foreground">{usedLabel}</span>
           <span className="text-muted-foreground"> / {totalLabel}</span>
         </span>
-        {percent !== undefined && (
-          <span className="text-muted-foreground">{percent}%</span>
+        {usagePercent !== undefined && (
+          <span className={usagePercentColor(usagePercent)}>{usagePercent}%</span>
         )}
       </div>
-      {percent !== undefined && (
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className={`h-full rounded-full transition-all ${usageBarColor(percent)}`}
-            style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
-          />
+      {showBar && (
+        <div className="relative h-[7px] w-full rounded-full bg-foreground/10">
+          {requestPercent !== undefined && requestPercent > 0 && (
+            <div
+              className="absolute inset-y-0 left-0 rounded-full bg-foreground/22 transition-all"
+              style={{ width: `${clampPercent(requestPercent)}%` }}
+            />
+          )}
+          {usagePercent !== undefined && (
+            <div
+              className={`absolute inset-y-0 left-0 rounded-full transition-all ${usageBarColor(usagePercent)}`}
+              style={{ width: `${clampPercent(usagePercent)}%` }}
+            />
+          )}
+          {requestPercent !== undefined && requestPercent > 0 && (
+            <div
+              className="absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-px rounded-full bg-foreground/75 transition-all"
+              style={{ left: `${clampPercent(requestPercent)}%` }}
+            />
+          )}
+        </div>
+      )}
+      {showSubRow && (
+        <div className="flex items-baseline justify-between gap-3 whitespace-nowrap text-[11px] leading-tight">
+          {requestPercent !== undefined ? (
+            <span className={requestPercentColor(requestPercent)}>
+              Request {requestPercent}%
+            </span>
+          ) : (
+            <span />
+          )}
+          {limitPercent !== undefined && (
+            <span className={limitPercent > 100 ? "text-warning font-medium" : "text-muted-foreground"}>
+              Limit {limitPercent}%
+            </span>
+          )}
         </div>
       )}
     </div>
+  )
+
+  if (!tooltipRows || tooltipRows.length === 0) {
+    return content
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<div className="cursor-default" />}>
+        {content}
+      </TooltipTrigger>
+      <TooltipContent className="min-w-48 flex-col items-stretch gap-1 p-2.5 text-xs tabular-nums">
+        {tooltipRows.map((item) => (
+          <div key={item.label} className="flex items-center justify-between gap-4">
+            <span className="inline-flex items-center gap-1.5 opacity-75">
+              {item.dotClass && (
+                <span className={`inline-block size-1.5 rounded-full ${item.dotClass}`} />
+              )}
+              {item.label}
+            </span>
+            <span className="font-medium">{item.value}</span>
+          </div>
+        ))}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -145,26 +236,76 @@ export const getColumns = (
     {
       accessorKey: "cpu",
       header: () => metricHeader(t("nodes.col.cpu")),
-      size: 190,
+      size: 220,
       cell: ({ row }) => {
         const metric = metricsByNode[row.original.name]
         const allocatable = row.original.cpuAllocatableMillis
+        const cpuMillis = metric?.cpuMillis
+        const cpuRequestMillis = metric?.cpuRequestMillis
+        const cpuLimitMillis = metric?.cpuLimitMillis
+
         if (allocatable != null && allocatable > 0) {
           const totalLabel = `${formatCoresCompact(allocatable)} cores`
-          if (metric) {
-            const percent = Math.round((metric.cpuMillis / allocatable) * 100)
-            return (
-              <ResourceUsageCell
-                usedLabel={(metric.cpuMillis / 1000).toFixed(2)}
-                totalLabel={totalLabel}
-                percent={percent}
-              />
-            )
-          }
-          return <ResourceUsageCell usedLabel="-" totalLabel={totalLabel} />
+          const usagePercent =
+            cpuMillis != null ? Math.round((cpuMillis / allocatable) * 100) : undefined
+          const requestPercent =
+            cpuRequestMillis != null
+              ? Math.round((cpuRequestMillis / allocatable) * 100)
+              : undefined
+          const limitPercent =
+            cpuLimitMillis != null
+              ? Math.round((cpuLimitMillis / allocatable) * 100)
+              : undefined
+
+          const tooltipRows = metric
+            ? [
+                {
+                  label: t("nodes.metric.usage"),
+                  value:
+                    cpuMillis != null && usagePercent !== undefined
+                      ? `${formatCpuValue(cpuMillis)} (${usagePercent}%)`
+                      : "-",
+                  dotClass:
+                    usagePercent !== undefined ? usageBarColor(usagePercent) : "bg-background/35",
+                },
+                ...(cpuRequestMillis != null && requestPercent !== undefined
+                  ? [
+                      {
+                        label: t("nodes.metric.request"),
+                        value: `${formatCpuValue(cpuRequestMillis)} (${requestPercent}%)`,
+                        dotClass: "bg-background/55",
+                      },
+                    ]
+                  : []),
+                ...(cpuLimitMillis != null && limitPercent !== undefined
+                  ? [
+                      {
+                        label: t("nodes.metric.limit"),
+                        value: `${formatCpuValue(cpuLimitMillis)} (${limitPercent}%)`,
+                        dotClass: "bg-background/30",
+                      },
+                    ]
+                  : []),
+                {
+                  label: t("nodes.metric.allocatable"),
+                  value: totalLabel,
+                },
+              ]
+            : undefined
+
+          return (
+            <ResourceUsageCell
+              usedLabel={cpuMillis != null ? (cpuMillis / 1000).toFixed(2) : "-"}
+              totalLabel={totalLabel}
+              usagePercent={usagePercent}
+              requestPercent={requestPercent}
+              limitPercent={limitPercent}
+              tooltipRows={tooltipRows}
+            />
+          )
         }
-        if (metric) {
-          return <span className="tabular-nums">{formatStandaloneCpu(metric.cpuMillis)}</span>
+        if (cpuMillis != null) {
+          return <span className="tabular-nums">{formatStandaloneCpu(cpuMillis)}</span>
         }
         return row.original.cpu || "-"
       },
@@ -172,32 +313,84 @@ export const getColumns = (
     {
       accessorKey: "memory",
       header: () => metricHeader(t("nodes.col.memory")),
-      size: 200,
+      size: 220,
       cell: ({ row }) => {
         const metric = metricsByNode[row.original.name]
         const allocatable = row.original.memoryAllocatableBytes
+        const memoryBytes = metric?.memoryBytes
+        const memoryRequestBytes = metric?.memoryRequestBytes
+        const memoryLimitBytes = metric?.memoryLimitBytes
+
         if (allocatable != null && allocatable > 0) {
           const useGiB = allocatable >= GIB
-          const totalLabel = useGiB
-            ? `${(allocatable / GIB).toFixed(1)} GiB`
-            : `${Math.round(allocatable / MIB)} MiB`
-          if (metric) {
-            const usedLabel = useGiB
-              ? (metric.memoryBytes / GIB).toFixed(1)
-              : String(Math.round(metric.memoryBytes / MIB))
-            const percent = Math.round((metric.memoryBytes / allocatable) * 100)
-            return (
-              <ResourceUsageCell
-                usedLabel={usedLabel}
-                totalLabel={totalLabel}
-                percent={percent}
-              />
-            )
-          }
-          return <ResourceUsageCell usedLabel="-" totalLabel={totalLabel} />
+          const totalLabel = formatMemoryValue(allocatable, useGiB)
+          const usagePercent =
+            memoryBytes != null ? Math.round((memoryBytes / allocatable) * 100) : undefined
+          const requestPercent =
+            memoryRequestBytes != null
+              ? Math.round((memoryRequestBytes / allocatable) * 100)
+              : undefined
+          const limitPercent =
+            memoryLimitBytes != null
+              ? Math.round((memoryLimitBytes / allocatable) * 100)
+              : undefined
+
+          const usedLabel =
+            memoryBytes != null
+              ? useGiB
+                ? (memoryBytes / GIB).toFixed(1)
+                : String(Math.round(memoryBytes / MIB))
+              : "-"
+
+          const tooltipRows = metric
+            ? [
+                {
+                  label: t("nodes.metric.usage"),
+                  value:
+                    memoryBytes != null && usagePercent !== undefined
+                      ? `${formatMemoryValue(memoryBytes, useGiB)} (${usagePercent}%)`
+                      : "-",
+                  dotClass:
+                    usagePercent !== undefined ? usageBarColor(usagePercent) : "bg-background/35",
+                },
+                ...(memoryRequestBytes != null && requestPercent !== undefined
+                  ? [
+                      {
+                        label: t("nodes.metric.request"),
+                        value: `${formatMemoryValue(memoryRequestBytes, useGiB)} (${requestPercent}%)`,
+                        dotClass: "bg-background/55",
+                      },
+                    ]
+                  : []),
+                ...(memoryLimitBytes != null && limitPercent !== undefined
+                  ? [
+                      {
+                        label: t("nodes.metric.limit"),
+                        value: `${formatMemoryValue(memoryLimitBytes, useGiB)} (${limitPercent}%)`,
+                        dotClass: "bg-background/30",
+                      },
+                    ]
+                  : []),
+                {
+                  label: t("nodes.metric.allocatable"),
+                  value: totalLabel,
+                },
+              ]
+            : undefined
+
+          return (
+            <ResourceUsageCell
+              usedLabel={usedLabel}
+              totalLabel={totalLabel}
+              usagePercent={usagePercent}
+              requestPercent={requestPercent}
+              limitPercent={limitPercent}
+              tooltipRows={tooltipRows}
+            />
+          )
         }
-        if (metric) {
-          return <span className="tabular-nums">{formatStandaloneMemory(metric.memoryBytes)}</span>
+        if (memoryBytes != null) {
+          return <span className="tabular-nums">{formatStandaloneMemory(memoryBytes)}</span>
         }
         return row.original.memory || "-"
       },

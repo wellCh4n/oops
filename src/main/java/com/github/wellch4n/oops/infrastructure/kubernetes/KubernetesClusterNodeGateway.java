@@ -4,17 +4,26 @@ import com.github.wellch4n.oops.application.dto.NodeMetricSnapshot;
 import com.github.wellch4n.oops.application.dto.NodeStatusView;
 import com.github.wellch4n.oops.application.port.ClusterNodeGateway;
 import com.github.wellch4n.oops.domain.environment.Environment;
+import io.fabric8.kubernetes.api.model.Container;
+import io.fabric8.kubernetes.api.model.ListOptionsBuilder;
 import io.fabric8.kubernetes.api.model.Node;
 import io.fabric8.kubernetes.api.model.NodeAddress;
 import io.fabric8.kubernetes.api.model.NodeBuilder;
+import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.PodSpec;
 import io.fabric8.kubernetes.api.model.Quantity;
+import io.fabric8.kubernetes.api.model.ResourceRequirements;
 import io.fabric8.kubernetes.api.model.metrics.v1beta1.NodeMetrics;
+import io.fabric8.kubernetes.client.KubernetesClient;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -23,6 +32,8 @@ import org.springframework.stereotype.Component;
 public class KubernetesClusterNodeGateway implements ClusterNodeGateway {
 
     private static final BigDecimal MILLIS_PER_CORE = BigDecimal.valueOf(1000);
+    private static final String NON_TERMINAL_POD_FIELD_SELECTOR =
+            "status.phase!=Succeeded,status.phase!=Failed";
 
     private final KubernetesClientPool clientPool;
 
@@ -44,22 +55,32 @@ public class KubernetesClusterNodeGateway implements ClusterNodeGateway {
     @Override
     public List<NodeMetricSnapshot> getNodeMetrics(Environment environment) {
         var client = clientPool.get(environment.getKubernetesApiServer());
-        try {
-            var metricsList = client.top().nodes().metrics();
-            if (metricsList == null || metricsList.getItems() == null) {
-                return List.of();
-            }
-            return metricsList.getItems().stream()
-                    .filter(Objects::nonNull)
-                    .filter(item -> item.getMetadata() != null && item.getMetadata().getName() != null)
-                    .map(this::toMetricSnapshot)
-                    .sorted(Comparator.comparing(NodeMetricSnapshot::nodeName, String::compareToIgnoreCase))
-                    .toList();
-        } catch (Exception exception) {
-            // metrics-server may be absent on this cluster — degrade to an empty reading.
-            log.warn("Failed to read node metrics for environment {}: {}", environment.getName(), exception.getMessage());
-            return List.of();
+        Map<String, UsageReading> usageByNode = readNodeUsage(client, environment.getName());
+        Map<String, AllocationTotals> allocationByNode = readNodeAllocations(client, environment.getName());
+
+        Set<String> nodeNames = new TreeSet<>(String::compareToIgnoreCase);
+        nodeNames.addAll(usageByNode.keySet());
+        if (allocationByNode != null) {
+            nodeNames.addAll(allocationByNode.keySet());
         }
+
+        return nodeNames.stream()
+                .map(nodeName -> {
+                    UsageReading usage = usageByNode.get(nodeName);
+                    AllocationTotals alloc = allocationByNode != null
+                            ? allocationByNode.getOrDefault(nodeName, AllocationTotals.ZERO)
+                            : null;
+                    return new NodeMetricSnapshot(
+                            nodeName,
+                            usage != null ? usage.cpuMillis() : null,
+                            usage != null ? usage.memoryBytes() : null,
+                            alloc != null ? alloc.cpuRequestMillis : null,
+                            alloc != null ? alloc.cpuLimitMillis : null,
+                            alloc != null ? alloc.memoryRequestBytes : null,
+                            alloc != null ? alloc.memoryLimitBytes : null
+                    );
+                })
+                .toList();
     }
 
     @Override
@@ -101,21 +122,183 @@ public class KubernetesClusterNodeGateway implements ClusterNodeGateway {
         return response;
     }
 
-    private NodeMetricSnapshot toMetricSnapshot(NodeMetrics nodeMetrics) {
-        Map<String, Quantity> usage = nodeMetrics.getUsage();
-        long cpuMillis = 0L;
-        long memoryBytes = 0L;
-        if (usage != null) {
-            Long parsedCpu = quantityToMillis(usage.get("cpu"));
-            if (parsedCpu != null) {
-                cpuMillis = parsedCpu;
+    private Map<String, UsageReading> readNodeUsage(KubernetesClient client, String environmentName) {
+        try {
+            var metricsList = client.top().nodes().metrics();
+            if (metricsList == null || metricsList.getItems() == null) {
+                return Map.of();
             }
-            Long parsedMemory = quantityToBytes(usage.get("memory"));
-            if (parsedMemory != null) {
-                memoryBytes = parsedMemory;
+            Map<String, UsageReading> usageByNode = new HashMap<>();
+            for (NodeMetrics item : metricsList.getItems()) {
+                if (item == null || item.getMetadata() == null || item.getMetadata().getName() == null) {
+                    continue;
+                }
+                Map<String, Quantity> usage = item.getUsage();
+                long cpuMillis = 0L;
+                long memoryBytes = 0L;
+                if (usage != null) {
+                    Long parsedCpu = quantityToMillis(usage.get("cpu"));
+                    if (parsedCpu != null) {
+                        cpuMillis = parsedCpu;
+                    }
+                    Long parsedMemory = quantityToBytes(usage.get("memory"));
+                    if (parsedMemory != null) {
+                        memoryBytes = parsedMemory;
+                    }
+                }
+                usageByNode.put(item.getMetadata().getName(), new UsageReading(cpuMillis, memoryBytes));
+            }
+            return usageByNode;
+        } catch (Exception exception) {
+            // metrics-server may be absent on this cluster — degrade to empty live usage.
+            log.warn("Failed to read node metrics for environment {}: {}", environmentName, exception.getMessage());
+            return Map.of();
+        }
+    }
+
+    private Map<String, AllocationTotals> readNodeAllocations(KubernetesClient client, String environmentName) {
+        try {
+            var podList = client.pods()
+                    .inAnyNamespace()
+                    .list(new ListOptionsBuilder()
+                            .withFieldSelector(NON_TERMINAL_POD_FIELD_SELECTOR)
+                            .build());
+            Map<String, AllocationTotals> byNode = new HashMap<>();
+            if (podList == null || podList.getItems() == null) {
+                return byNode;
+            }
+            for (Pod pod : podList.getItems()) {
+                if (pod == null || isTerminalPod(pod)) {
+                    continue;
+                }
+                PodSpec spec = pod.getSpec();
+                if (spec == null || spec.getNodeName() == null || spec.getNodeName().isBlank()) {
+                    continue;
+                }
+                AllocationTotals podTotals = computePodAllocation(spec);
+                byNode.computeIfAbsent(spec.getNodeName(), _ -> new AllocationTotals()).add(podTotals);
+            }
+            return byNode;
+        } catch (Exception exception) {
+            log.warn("Failed to read node pod allocations for environment {}: {}", environmentName, exception.getMessage());
+            return null;
+        }
+    }
+
+    private boolean isTerminalPod(Pod pod) {
+        String phase = pod.getStatus() != null ? pod.getStatus().getPhase() : null;
+        return "Succeeded".equals(phase) || "Failed".equals(phase);
+    }
+
+    /**
+     * Matches Kubernetes scheduler / {@code kubectl describe node} effective Pod resource accounting:
+     * app containers + native sidecar initContainers run concurrently, while regular initContainers run sequentially
+     * alongside already-started sidecars; pod overhead is added when non-zero resources are declared.
+     */
+    private AllocationTotals computePodAllocation(PodSpec spec) {
+        AllocationTotals appSum = new AllocationTotals();
+        if (spec.getContainers() != null) {
+            for (Container container : spec.getContainers()) {
+                addContainerResources(appSum, container);
             }
         }
-        return new NodeMetricSnapshot(nodeMetrics.getMetadata().getName(), cpuMillis, memoryBytes);
+
+        AllocationTotals runningSidecars = new AllocationTotals();
+        AllocationTotals maxInit = new AllocationTotals();
+        if (spec.getInitContainers() != null) {
+            for (Container init : spec.getInitContainers()) {
+                if (init == null) {
+                    continue;
+                }
+                if ("Always".equals(init.getRestartPolicy())) {
+                    addContainerResources(runningSidecars, init);
+                    addContainerResources(appSum, init);
+                    maxInit.maxWith(runningSidecars);
+                } else {
+                    AllocationTotals peak = AllocationTotals.copyOf(runningSidecars);
+                    addContainerResources(peak, init);
+                    maxInit.maxWith(peak);
+                }
+            }
+        }
+
+        AllocationTotals effective = AllocationTotals.copyOf(appSum);
+        effective.maxWith(maxInit);
+
+        Map<String, Quantity> overhead = spec.getOverhead();
+        if (overhead != null && !overhead.isEmpty()) {
+            long overheadCpu = nonNull(quantityToMillis(overhead.get("cpu")));
+            long overheadMem = nonNull(quantityToBytes(overhead.get("memory")));
+            if (effective.cpuRequestMillis > 0) {
+                effective.cpuRequestMillis += overheadCpu;
+            }
+            if (effective.cpuLimitMillis > 0) {
+                effective.cpuLimitMillis += overheadCpu;
+            }
+            if (effective.memoryRequestBytes > 0) {
+                effective.memoryRequestBytes += overheadMem;
+            }
+            if (effective.memoryLimitBytes > 0) {
+                effective.memoryLimitBytes += overheadMem;
+            }
+        }
+        return effective;
+    }
+
+    private void addContainerResources(AllocationTotals totals, Container container) {
+        if (container == null || container.getResources() == null) {
+            return;
+        }
+        ResourceRequirements resources = container.getResources();
+        Map<String, Quantity> requests = resources.getRequests();
+        if (requests != null) {
+            totals.cpuRequestMillis += nonNull(quantityToMillis(requests.get("cpu")));
+            totals.memoryRequestBytes += nonNull(quantityToBytes(requests.get("memory")));
+        }
+        Map<String, Quantity> limits = resources.getLimits();
+        if (limits != null) {
+            totals.cpuLimitMillis += nonNull(quantityToMillis(limits.get("cpu")));
+            totals.memoryLimitBytes += nonNull(quantityToBytes(limits.get("memory")));
+        }
+    }
+
+    private long nonNull(Long value) {
+        return value != null ? value : 0L;
+    }
+
+    private record UsageReading(long cpuMillis, long memoryBytes) {
+    }
+
+    private static final class AllocationTotals {
+        static final AllocationTotals ZERO = new AllocationTotals();
+
+        long cpuRequestMillis;
+        long cpuLimitMillis;
+        long memoryRequestBytes;
+        long memoryLimitBytes;
+
+        static AllocationTotals copyOf(AllocationTotals other) {
+            AllocationTotals copy = new AllocationTotals();
+            copy.cpuRequestMillis = other.cpuRequestMillis;
+            copy.cpuLimitMillis = other.cpuLimitMillis;
+            copy.memoryRequestBytes = other.memoryRequestBytes;
+            copy.memoryLimitBytes = other.memoryLimitBytes;
+            return copy;
+        }
+
+        void add(AllocationTotals other) {
+            this.cpuRequestMillis += other.cpuRequestMillis;
+            this.cpuLimitMillis += other.cpuLimitMillis;
+            this.memoryRequestBytes += other.memoryRequestBytes;
+            this.memoryLimitBytes += other.memoryLimitBytes;
+        }
+
+        void maxWith(AllocationTotals other) {
+            this.cpuRequestMillis = Math.max(this.cpuRequestMillis, other.cpuRequestMillis);
+            this.cpuLimitMillis = Math.max(this.cpuLimitMillis, other.cpuLimitMillis);
+            this.memoryRequestBytes = Math.max(this.memoryRequestBytes, other.memoryRequestBytes);
+            this.memoryLimitBytes = Math.max(this.memoryLimitBytes, other.memoryLimitBytes);
+        }
     }
 
     private boolean isNodeReady(Node node) {
