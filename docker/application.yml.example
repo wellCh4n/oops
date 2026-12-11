@@ -5,8 +5,6 @@ spring:
     scheduling:
       pool:
         size: 3
-  autoconfigure:
-    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   datasource:
     # ----- Scenario A: docker-compose.yml (bundled mysql via compose network) -----
     url: jdbc:mysql://mysql:3306/oops?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8&useUnicode=true

@@ -7,7 +7,7 @@ import com.github.wellch4n.oops.application.service.EnvironmentService;
 import com.github.wellch4n.oops.application.service.NamespaceService;
 import com.github.wellch4n.oops.domain.namespace.Namespace;
 import java.util.List;
-import org.springaicommunity.mcp.annotation.McpTool;
+import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.stereotype.Component;
 
 @Component

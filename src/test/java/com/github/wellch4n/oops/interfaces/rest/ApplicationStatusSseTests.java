@@ -61,7 +61,7 @@ class ApplicationStatusSseTests {
 
         assertThat(result.getResponse().getContentType()).startsWith("text/event-stream");
         String body = result.getResponse().getContentAsString();
-        assertThat(body).contains("event:status\ndata:[{\"name\":\"shop-0\",\"status\":\"Running\"}]\n\n");
+        assertThat(body).contains("event:status\ndata: [{\"name\":\"shop-0\",\"status\":\"Running\"}]\n\n");
         verify(upstream).close();
     }
 }

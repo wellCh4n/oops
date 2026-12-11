@@ -12,8 +12,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.github.wellch4n.oops.application.dto.DeployCommand;
 import com.github.wellch4n.oops.application.dto.ObjectStorageUploadCommand;
 import com.github.wellch4n.oops.application.dto.ObjectStorageUploadResult;
@@ -45,18 +45,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
-import org.springframework.ai.mcp.server.autoconfigure.McpServerStatelessWebMvcAutoConfiguration;
-import org.springframework.ai.mcp.server.common.autoconfigure.McpServerObjectMapperAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.McpServerJsonMapperAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStatelessAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.StatelessServerSpecificationFactoryAutoConfiguration;
+import org.springframework.ai.mcp.server.webmvc.autoconfigure.McpServerStatelessWebMvcAutoConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
-import org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
+import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -163,15 +163,15 @@ class McpServerTests {
                   }
                 }
                 """);
-        assertThat(initResponse.path("result").path("serverInfo").path("name").asText()).isEqualTo("oops");
-        assertThat(initResponse.path("result").path("instructions").asText()).contains("prepare_zip_upload");
+        assertThat(initResponse.path("result").path("serverInfo").path("name").asString()).isEqualTo("oops");
+        assertThat(initResponse.path("result").path("instructions").asString()).contains("prepare_zip_upload");
 
         JsonNode listResponse = postRpc("""
                 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
                 """);
         List<String> toolNames = new ArrayList<>();
         for (JsonNode tool : listResponse.path("result").path("tools")) {
-            toolNames.add(tool.path("name").asText());
+            toolNames.add(tool.path("name").asString());
         }
         assertThat(toolNames)
                 .contains("get_platform_context", "list_applications", "get_application_overview",
@@ -199,7 +199,7 @@ class McpServerTests {
                 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_platform_context","arguments":{}}}
                 """);
         assertThat(response.path("result").path("isError").asBoolean()).isFalse();
-        String text = response.path("result").path("content").get(0).path("text").asText();
+        String text = response.path("result").path("content").get(0).path("text").asString();
         assertThat(text).contains("default").contains("dev").doesNotContain("super-secret-k8s-token");
     }
 
@@ -225,9 +225,9 @@ class McpServerTests {
                 }
                 """);
         JsonNode preparePayload = objectMapper.readTree(
-                prepareResponse.path("result").path("content").get(0).path("text").asText());
-        assertThat(preparePayload.path("objectKey").asText()).isEqualTo("oops-package/default/demo/1-app.zip");
-        assertThat(preparePayload.path("curlTemplate").asText())
+                prepareResponse.path("result").path("content").get(0).path("text").asString());
+        assertThat(preparePayload.path("objectKey").asString()).isEqualTo("oops-package/default/demo/1-app.zip");
+        assertThat(preparePayload.path("curlTemplate").asString())
                 .contains("curl -fsSL -X PUT")
                 .contains("https://s3.local/bucket/oops-package/default/demo/1-app.zip?sig=abc");
 
@@ -252,8 +252,8 @@ class McpServerTests {
                 }
                 """);
         JsonNode deployPayload = objectMapper.readTree(
-                deployResponse.path("result").path("content").get(0).path("text").asText());
-        assertThat(deployPayload.path("pipelineId").asText()).isEqualTo("pipe-123");
+                deployResponse.path("result").path("content").get(0).path("text").asString());
+        assertThat(deployPayload.path("pipelineId").asString()).isEqualTo("pipe-123");
 
         ArgumentCaptor<DeployCommand> commandCaptor = ArgumentCaptor.forClass(DeployCommand.class);
         verify(deploymentService).deployApplication(eq("default"), eq("demo"), commandCaptor.capture(), eq("user-1"));
@@ -285,8 +285,8 @@ class McpServerTests {
                 }
                 """);
         JsonNode logPayload = objectMapper.readTree(
-                logResponse.path("result").path("content").get(0).path("text").asText());
-        assertThat(logPayload.path("logs").asText()).isEqualTo("line3\nline4");
+                logResponse.path("result").path("content").get(0).path("text").asString());
+        assertThat(logPayload.path("logs").asString()).isEqualTo("line3\nline4");
 
         when(pipelineService.stopPipeline("default", "demo", "p1", "user-1"))
                 .thenThrow(new BizException("Pipeline state changed concurrently"));
@@ -302,7 +302,7 @@ class McpServerTests {
                 }
                 """);
         assertThat(errorResponse.path("result").path("isError").asBoolean()).isTrue();
-        assertThat(errorResponse.path("result").path("content").get(0).path("text").asText())
+        assertThat(errorResponse.path("result").path("content").get(0).path("text").asString())
                 .contains("Pipeline state changed concurrently");
     }
 
@@ -323,7 +323,7 @@ class McpServerTests {
             WebMvcAutoConfiguration.class,
             HttpMessageConvertersAutoConfiguration.class,
             JacksonAutoConfiguration.class,
-            McpServerObjectMapperAutoConfiguration.class,
+            McpServerJsonMapperAutoConfiguration.class,
             McpServerAnnotationScannerAutoConfiguration.class,
             StatelessServerSpecificationFactoryAutoConfiguration.class,
             McpServerStatelessAutoConfiguration.class,

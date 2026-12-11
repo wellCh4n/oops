@@ -11,7 +11,7 @@ OOPS is a Kubernetes-based PaaS (Platform as a Service) for deploying applicatio
 ### Backend (Spring Boot)
 
 **Java version:** 25  
-**Spring Boot:** 3.5.3
+**Spring Boot:** 4.2.0
 
 The backend follows a **DDD layered architecture** under `com.github.wellch4n.oops`:
 

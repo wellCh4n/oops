@@ -5,8 +5,8 @@ import com.github.wellch4n.oops.application.dto.PipelineDto;
 import com.github.wellch4n.oops.application.service.PipelineService;
 import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
-import org.springaicommunity.mcp.annotation.McpTool;
-import org.springaicommunity.mcp.annotation.McpToolParam;
+import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 
 @Component
