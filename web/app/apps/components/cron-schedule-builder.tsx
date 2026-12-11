@@ -219,10 +219,10 @@ export function CronScheduleBuilder({ value, onChange, locale, t }: CronSchedule
                   type="button"
                   onClick={() => toggleWeekday(day)}
                   className={cn(
-                    "min-w-11 rounded-md border px-2 py-1 text-xs cursor-pointer transition-colors",
+                    "min-w-11 cursor-pointer rounded-md border px-2 py-1 text-xs font-medium transition-all active:translate-y-px",
                     active
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-input bg-background hover:bg-accent",
+                      ? "[--btn-bg:var(--primary)] dark:[--btn-bg:color-mix(in_oklch,var(--primary),black_8%)] border-[color-mix(in_oklch,var(--btn-bg),black_14%)] bg-linear-to-b from-[color-mix(in_oklch,var(--btn-bg),white_15%)] to-(--btn-bg) text-primary-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.08)] inset-shadow-[0_1px_0_0_color-mix(in_oklch,var(--btn-bg),white_32%)] hover:from-[color-mix(in_oklch,var(--btn-bg),white_28%)] dark:border-[color-mix(in_oklch,var(--btn-bg),black_20%)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.35)]"
+                      : "border-foreground/12 bg-background text-foreground shadow-xs hover:border-foreground/16 hover:bg-muted dark:border-white/14 dark:bg-[oklch(0.21_0_0)] dark:hover:bg-[oklch(0.255_0_0)]",
                   )}
                 >
                   {weekdayLabel(day)}

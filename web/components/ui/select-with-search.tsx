@@ -110,7 +110,7 @@ export function SelectWithSearch({
           aria-controls={listboxId}
           disabled={disabled}
           className={cn(
-            "w-[200px] justify-between bg-transparent border-input hover:bg-transparent hover:border-input font-normal",
+            "w-[200px] justify-between font-normal hover:bg-muted/50",
             className
           )} />}>
         <span

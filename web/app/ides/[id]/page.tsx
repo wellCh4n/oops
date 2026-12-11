@@ -82,7 +82,7 @@ function IDEInstancePageContent({ id }: { id: string }) {
       {publishVisible && (
         <button
           onClick={() => setShowConfirm(true)}
-          className="fixed top-0.75 right-3 z-30 flex items-center gap-2 text-xs text-primary-foreground bg-primary px-3 py-1.5 rounded-full border border-primary-foreground/20 shadow-sm hover:bg-primary/90 transition-colors cursor-pointer"
+          className="fixed top-0.75 right-3 z-30 flex cursor-pointer items-center gap-2 rounded-full border border-[color-mix(in_oklch,var(--btn-bg),black_14%)] bg-linear-to-b from-[color-mix(in_oklch,var(--btn-bg),white_15%)] to-(--btn-bg) px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-[0_1px_2px_0_rgb(0_0_0/0.12)] inset-shadow-[0_1px_0_0_color-mix(in_oklch,var(--btn-bg),white_32%)] transition-all [--btn-bg:var(--primary)] hover:from-[color-mix(in_oklch,var(--btn-bg),white_28%)] active:translate-y-px active:shadow-none dark:[--btn-bg:color-mix(in_oklch,var(--primary),black_8%)]"
         >
           <Rocket className="size-3.5" />
           <span>{t("ide.publish")}</span>

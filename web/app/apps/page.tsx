@@ -160,17 +160,17 @@ function AppsContent() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5"><User className="size-4" />{t("apps.ownerFilter")}</span>
-                <div className="inline-flex rounded-lg border bg-muted p-0.5 h-9">
+                <div className="inline-flex h-9 rounded-lg border border-foreground/6 bg-muted p-0.5 inset-shadow-[0_1px_2px_0_rgb(0_0_0/0.04)] dark:border-white/8 dark:inset-shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                   <button
                     type="button"
                     onClick={() => {
                       setOwnerOnly(true)
                       updateParams({ ownerOnly: "true", page: "1" })
                     }}
-                    className={`px-3 py-1 text-sm font-medium rounded-md transition-all cursor-pointer ${
+                    className={`cursor-pointer rounded-md border px-3 py-1 text-sm font-medium transition-all ${
                       ownerOnly
-                        ? "bg-background shadow-sm text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "border-foreground/10 bg-background text-foreground shadow-xs dark:border-white/14 dark:bg-[oklch(0.24_0_0)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.35)]"
+                        : "border-transparent text-muted-foreground hover:text-foreground"
                     }`}
                   >
                     {t("apps.ownerMine")}
@@ -181,10 +181,10 @@ function AppsContent() {
                       setOwnerOnly(false)
                       updateParams({ ownerOnly: "false", page: "1" })
                     }}
-                    className={`px-3 py-1 text-sm font-medium rounded-md transition-all cursor-pointer ${
+                    className={`cursor-pointer rounded-md border px-3 py-1 text-sm font-medium transition-all ${
                       !ownerOnly
-                        ? "bg-background shadow-sm text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "border-foreground/10 bg-background text-foreground shadow-xs dark:border-white/14 dark:bg-[oklch(0.24_0_0)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.35)]"
+                        : "border-transparent text-muted-foreground hover:text-foreground"
                     }`}
                   >
                     {t("apps.ownerAll")}

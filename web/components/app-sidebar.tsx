@@ -205,7 +205,7 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
               >
                 <Keyboard className="size-4" />
                 <span>{t("cmd.hint")}</span>
-                <kbd className="bg-sidebar-border px-1.5 py-0.5 rounded-sm text-[10px] font-mono ml-auto">/</kbd>
+                <kbd className="ml-auto rounded-sm border border-foreground/12 bg-background px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground shadow-[0_1px_0_0_rgb(0_0_0/0.08)] dark:border-white/12 dark:bg-[oklch(0.24_0_0)] dark:shadow-[0_1px_0_0_rgb(0_0_0/0.4)]">/</kbd>
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}

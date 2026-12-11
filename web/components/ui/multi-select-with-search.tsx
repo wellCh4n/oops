@@ -75,7 +75,7 @@ export function MultiSelectWithSearch({
           aria-controls={listboxId}
           disabled={disabled}
           className={cn(
-            "w-full justify-between bg-transparent border-input hover:bg-transparent hover:border-input font-normal min-h-9 h-auto py-1.5",
+            "w-full justify-between font-normal min-h-9 h-auto py-1.5 hover:bg-muted/50",
             className
           )} />}>
         <div className="flex flex-wrap gap-1 flex-1 min-w-0">
