@@ -4,9 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springaicommunity.mcp.annotation.McpTool;
+import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration;
-import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration.ServerAnnotatedMethodBeanPostProcessor;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration.ServerMcpAnnotatedBeans;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -36,10 +35,7 @@ class McpAnnotationScannerConfigurationTests {
         contextRunner.run(context -> {
             assertThat(context).hasBean("samplePropertyConverter");
             assertThat(context).hasSingleBean(ServerMcpAnnotatedBeans.class);
-            assertThat(context).hasSingleBean(ServerAnnotatedMethodBeanPostProcessor.class);
             assertThat(context.getBeanFactory().getBeanDefinition("serverAnnotatedBeanRegistry").getRole())
-                    .isEqualTo(BeanDefinition.ROLE_INFRASTRUCTURE);
-            assertThat(context.getBeanFactory().getBeanDefinition("serverAnnotatedMethodBeanPostProcessor").getRole())
                     .isEqualTo(BeanDefinition.ROLE_INFRASTRUCTURE);
             assertThat(context.getBean(ServerMcpAnnotatedBeans.class).getBeansByAnnotation(McpTool.class))
                     .hasSize(1)
@@ -53,10 +49,7 @@ class McpAnnotationScannerConfigurationTests {
     void backsOffWhenAnnotationScannerIsDisabled() {
         contextRunner
                 .withPropertyValues("spring.ai.mcp.server.annotation-scanner.enabled=false")
-                .run(context -> {
-                    assertThat(context).doesNotHaveBean(ServerMcpAnnotatedBeans.class);
-                    assertThat(context).doesNotHaveBean(ServerAnnotatedMethodBeanPostProcessor.class);
-                });
+                .run(context -> assertThat(context).doesNotHaveBean(ServerMcpAnnotatedBeans.class));
     }
 
     @Configuration(proxyBeanMethods = false)

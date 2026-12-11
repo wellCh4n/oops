@@ -2,11 +2,10 @@ package com.github.wellch4n.oops.infrastructure.config;
 
 import java.lang.annotation.Annotation;
 import java.util.Set;
-import org.springaicommunity.mcp.annotation.McpComplete;
-import org.springaicommunity.mcp.annotation.McpPrompt;
-import org.springaicommunity.mcp.annotation.McpResource;
-import org.springaicommunity.mcp.annotation.McpTool;
-import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration.ServerAnnotatedMethodBeanPostProcessor;
+import org.springframework.ai.mcp.annotation.McpComplete;
+import org.springframework.ai.mcp.annotation.McpPrompt;
+import org.springframework.ai.mcp.annotation.McpResource;
+import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration.ServerMcpAnnotatedBeans;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerProperties;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -16,17 +15,15 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Role;
 
 /**
- * Overrides Spring AI 1.1.x's {@code McpServerAnnotationScannerAutoConfiguration} scanner beans
- * to avoid eager instantiation warnings from {@code BeanPostProcessorChecker} on startup.
+ * Overrides Spring AI's {@code McpServerAnnotationScannerAutoConfiguration#serverAnnotatedBeanRegistry}
+ * bean as a {@code static} {@link BeanDefinition#ROLE_INFRASTRUCTURE} factory method.
  *
- * <p>In Spring AI 1.1.x, {@code serverAnnotatedMethodBeanPostProcessor} injects both a non-static,
- * non-infrastructure {@code serverAnnotatedBeanRegistry} bean and an unused
- * {@link McpServerAnnotationScannerProperties} parameter. Creating that {@code BeanPostProcessor}
- * prematurely instantiates the auto-configuration class, the registry, the properties bean, and
- * {@code @ConfigurationPropertiesBinding} converters (such as Flyway's) before other
- * {@code BeanPostProcessor}s are registered. Declaring both beans as {@code static}
- * {@link BeanDefinition#ROLE_INFRASTRUCTURE} methods without the unused properties parameter
- * prevents that eager initialization while keeping annotation scanning identical.
+ * <p>In Spring AI 2.1.x, {@link ServerMcpAnnotatedBeans} is a {@code BeanFactoryPostProcessor},
+ * yet the auto-configuration declares {@code serverAnnotatedBeanRegistry()} as a non-static
+ * {@code @Bean} method without infrastructure role. Declaring it {@code static} and
+ * {@link BeanDefinition#ROLE_INFRASTRUCTURE} avoids eager instantiation of the configuration class
+ * and prevents startup {@code BeanPostProcessorChecker} warnings while keeping annotation scanning
+ * identical.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(
@@ -47,13 +44,6 @@ public class McpAnnotationScannerConfiguration {
     @Bean
     @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
     public static ServerMcpAnnotatedBeans serverAnnotatedBeanRegistry() {
-        return new ServerMcpAnnotatedBeans();
-    }
-
-    @Bean
-    @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
-    public static ServerAnnotatedMethodBeanPostProcessor serverAnnotatedMethodBeanPostProcessor(
-            ServerMcpAnnotatedBeans serverAnnotatedBeanRegistry) {
-        return new ServerAnnotatedMethodBeanPostProcessor(serverAnnotatedBeanRegistry, SERVER_MCP_ANNOTATIONS);
+        return new ServerMcpAnnotatedBeans(SERVER_MCP_ANNOTATIONS);
     }
 }

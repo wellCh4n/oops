@@ -16,8 +16,6 @@ spring:
     scheduling:
       pool:
         size: 3
-  autoconfigure:
-    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   datasource:
     # Container names throughout: the backend runs in Docker alongside the
     # middleware, so every address it dials is a service name on the compose

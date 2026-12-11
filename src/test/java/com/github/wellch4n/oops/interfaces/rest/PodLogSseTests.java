@@ -70,8 +70,8 @@ class PodLogSseTests {
         assertThat(resumeFrom.get()).isNull();
         assertThat(result.getResponse().getContentType()).startsWith("text/event-stream");
         String body = result.getResponse().getContentAsString();
-        assertThat(body).contains("event:log\nid:2026-09-06T02:00:11Z\ndata:{\"lines\":[{\"time\":\"2026-09-06T02:00:11Z\",\"text\":\"listening on :8080\"}]}\n\n");
-        assertThat(body).endsWith("event:end\ndata:{}\n\n");
+        assertThat(body).contains("event:log\nid:2026-09-06T02:00:11Z\ndata: {\"lines\":[{\"time\":\"2026-09-06T02:00:11Z\",\"text\":\"listening on :8080\"}]}\n\n");
+        assertThat(body).endsWith("event:end\ndata: {}\n\n");
         // Closing the stream releases whatever the gateway had open behind it.
         verify(upstream).close();
     }
