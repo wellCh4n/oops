@@ -106,8 +106,9 @@ export const navConfig: NavGroup[] = [
       },
       {
         title: "nav.mcp",
-        url: "/help/mcp",
+        url: "/help/mcp/overview",
         icon: Plug,
+        match: (pathname) => pathname === "/help/mcp" || pathname.startsWith("/help/mcp/"),
       },
     ],
   },
