@@ -2,9 +2,11 @@ package com.github.wellch4n.oops.application.port.repository;
 
 import com.github.wellch4n.oops.domain.application.Application;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig;
+import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.application.ApplicationServiceConfig;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 public interface ApplicationRepository {
     Application findAggregate(String namespace, String name);
@@ -50,4 +52,22 @@ public interface ApplicationRepository {
             String applicationName);
 
     List<ApplicationServiceConfig> findAllServiceConfigs();
+
+    record RuntimeSpecUpdateResult(
+            boolean applicationFound,
+            boolean updated,
+            ApplicationRuntimeSpec runtimeSpec
+    ) {
+    }
+
+    /**
+     * Loads and locks the application's runtime spec row ({@code PESSIMISTIC_WRITE}) inside a transaction, applies
+     * {@code updater} to the locked spec (or {@code null} when no row exists yet), and persists the returned spec when
+     * non-null. Returning {@code null} from {@code updater} skips writing so no-op updates leave {@code updated_at}
+     * untouched.
+     */
+    RuntimeSpecUpdateResult updateRuntimeSpecLocked(
+            String namespace,
+            String name,
+            UnaryOperator<ApplicationRuntimeSpec> updater);
 }

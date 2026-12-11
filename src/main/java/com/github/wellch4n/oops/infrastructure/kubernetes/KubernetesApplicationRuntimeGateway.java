@@ -15,6 +15,7 @@ import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PodStates;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.RolloutUnsticker;
 import com.github.wellch4n.oops.infrastructure.kubernetes.stream.KubernetesStreamHandle;
 import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.StatefulSetProcessor;
+import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.ListOptionsBuilder;
 import io.fabric8.kubernetes.api.model.MicroTime;
@@ -23,9 +24,7 @@ import io.fabric8.kubernetes.api.model.ObjectReference;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodCondition;
 import io.fabric8.kubernetes.api.model.PodList;
-import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.ResourceRequirements;
-import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
 import io.fabric8.kubernetes.api.model.apps.StatefulSet;
 import io.fabric8.kubernetes.api.model.events.v1.Event;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -47,6 +46,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -113,46 +113,38 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
             return;
         }
 
-        if (runtimeSpec.getReplicas() != null) {
-            client.apps().statefulSets()
-                    .inNamespace(namespace)
-                    .withName(applicationName)
-                    .scale(runtimeSpec.getReplicas());
-        }
-
-        if (!hasResource(runtimeSpec)) {
-            return;
-        }
-        var resources = buildResources(runtimeSpec);
+        // Apply replicas and main-container CPU/memory together in a single atomic StatefulSet edit so
+        // Kubernetes emits one coherent update event (never an intermediate half-applied state where
+        // replicas changed while resources still hold old values) and clearing all resource fields also
+        // removes them live on the cluster.
+        AtomicBoolean resourcesChanged = new AtomicBoolean(false);
         client.apps().statefulSets().inNamespace(namespace).withName(applicationName)
                 .edit(existing -> {
-                    existing.getSpec().getTemplate().getSpec().getContainers()
-                            .forEach(container -> container.setResources(resources));
+                    if (existing.getSpec() == null) {
+                        return existing;
+                    }
+                    if (runtimeSpec.getReplicas() != null) {
+                        existing.getSpec().setReplicas(runtimeSpec.getReplicas());
+                    }
+                    Container container = KubernetesRuntimeSpecs.findApplicationContainer(existing, applicationName);
+                    if (container != null) {
+                        ResourceRequirements previous = container.getResources();
+                        ResourceRequirements merged = KubernetesRuntimeSpecs.mergeCpuAndMemory(previous, runtimeSpec);
+                        if (!KubernetesRuntimeSpecs.sameCpuAndMemory(previous, merged)) {
+                            container.setResources(merged);
+                            resourcesChanged.set(true);
+                        }
+                    }
                     return existing;
                 });
 
-        // The resources edit writes a new pod-template revision, and under OrderedReady the
-        // controller never replaces a pod that is not running and ready — so the crash-looping pod
-        // this change is often meant to repair (e.g. raising the memory limit of an OOMKilled app)
-        // would block its own fix forever.
-        RolloutUnsticker.deleteRolloutBlockingPods(client, namespace, applicationPodLabels(applicationName));
-    }
-
-    private ResourceRequirements buildResources(ApplicationRuntimeSpec.EnvironmentConfig runtimeSpec) {
-        var resourcesBuilder = new ResourceRequirementsBuilder();
-        if (StringUtils.isNotBlank(runtimeSpec.getCpuRequest())) {
-            resourcesBuilder.addToRequests("cpu", new Quantity(runtimeSpec.getCpuRequest()));
+        // Only a container-resource edit writes a new pod-template revision (plain replica scaling does
+        // not). Under OrderedReady the controller never replaces a pod that is not running and ready —
+        // so the crash-looping pod this change is often meant to repair (e.g. raising the memory limit
+        // of an OOMKilled app) would block its own fix forever.
+        if (resourcesChanged.get()) {
+            RolloutUnsticker.deleteRolloutBlockingPods(client, namespace, applicationPodLabels(applicationName));
         }
-        if (StringUtils.isNotBlank(runtimeSpec.getCpuLimit())) {
-            resourcesBuilder.addToLimits("cpu", new Quantity(runtimeSpec.getCpuLimit()));
-        }
-        if (StringUtils.isNotBlank(runtimeSpec.getMemoryRequest())) {
-            resourcesBuilder.addToRequests("memory", new Quantity(runtimeSpec.getMemoryRequest() + "Mi"));
-        }
-        if (StringUtils.isNotBlank(runtimeSpec.getMemoryLimit())) {
-            resourcesBuilder.addToLimits("memory", new Quantity(runtimeSpec.getMemoryLimit() + "Mi"));
-        }
-        return resourcesBuilder.build();
     }
 
     @Override
@@ -745,12 +737,5 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
     private Map<String, String> applicationPodLabels(String applicationName) {
         return Map.of(APPLICATION_TYPE_LABEL, OopsTypes.APPLICATION.name(),
                 APPLICATION_NAME_LABEL, applicationName);
-    }
-
-    private boolean hasResource(ApplicationRuntimeSpec.EnvironmentConfig runtimeSpec) {
-        return StringUtils.isNotBlank(runtimeSpec.getCpuRequest())
-                || StringUtils.isNotBlank(runtimeSpec.getCpuLimit())
-                || StringUtils.isNotBlank(runtimeSpec.getMemoryRequest())
-                || StringUtils.isNotBlank(runtimeSpec.getMemoryLimit());
     }
 }
