@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.github.wellch4n.oops.application.event.ApplicationRuntimeSpecChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
 import com.github.wellch4n.oops.application.event.PipelineBuildJobEvent;
 import com.github.wellch4n.oops.application.port.repository.EnvironmentRepository;
@@ -15,6 +16,7 @@ import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.Statefu
 import io.fabric8.kubernetes.api.model.ManagedFieldsEntryBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
+import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.apps.StatefulSet;
 import io.fabric8.kubernetes.api.model.apps.StatefulSetBuilder;
 import io.fabric8.kubernetes.api.model.batch.v1.Job;
@@ -306,7 +308,7 @@ class KubernetesInformerManagerTests {
                 .withNewStatus().withPhase("Running").withPodIP("10.0.0.5").endStatus()
                 .build();
 
-        Pod trimmedPod = EnvironmentInformers.trimPodForCache(heavyPod);
+        Pod trimmedPod = InformerSupport.trimPodForCache(heavyPod);
         assertThat(trimmedPod.getMetadata().getManagedFields()).isNull();
         assertThat(trimmedPod.getMetadata().getAnnotations()).containsOnlyKeys("custom");
         assertThat(trimmedPod.getSpec().getNodeName()).isEqualTo("node-1");
@@ -333,13 +335,108 @@ class KubernetesInformerManagerTests {
                 .withNewStatus().withSucceeded(1).endStatus()
                 .build();
 
-        Job trimmedJob = EnvironmentInformers.trimJobForCache(heavyJob);
+        Job trimmedJob = InformerSupport.trimJobForCache(heavyJob);
         assertThat(trimmedJob.getMetadata().getManagedFields()).isNull();
         var jobPodSpec = trimmedJob.getSpec().getTemplate().getSpec();
         assertThat(jobPodSpec.getInitContainers()).extracting("name").containsExactly("clone");
         assertThat(jobPodSpec.getInitContainers().getFirst().getArgs()).isEmpty();
         assertThat(jobPodSpec.getContainers()).extracting("name").containsExactly("done");
         assertThat(jobPodSpec.getVolumes()).isEmpty();
+
+        StatefulSet heavySts = new StatefulSetBuilder()
+                .withNewMetadata()
+                    .withNamespace("team")
+                    .withName("shop")
+                    .withUid("uid-1")
+                    .withGeneration(2L)
+                    .withManagedFields(new ManagedFieldsEntryBuilder().withManager("kubectl").build())
+                .endMetadata()
+                .withNewSpec()
+                    .withReplicas(3)
+                    .withNewTemplate()
+                        .withNewSpec()
+                            .addNewContainer()
+                                .withName("shop")
+                                .withImage("registry/shop:v1")
+                                .withArgs("--verbose")
+                                .withNewResources()
+                                    .addToRequests("cpu", new Quantity("500m"))
+                                    .addToRequests("nvidia.com/gpu", new Quantity("1"))
+                                    .addToLimits("memory", new Quantity("1Gi"))
+                                .endResources()
+                            .endContainer()
+                        .endSpec()
+                    .endTemplate()
+                .endSpec()
+                .build();
+
+        StatefulSet trimmedSts = InformerSupport.trimStatefulSetForCache(heavySts);
+        assertThat(trimmedSts.getMetadata().getManagedFields()).isNull();
+        assertThat(trimmedSts.getSpec().getReplicas()).isEqualTo(3);
+        var stsContainer = trimmedSts.getSpec().getTemplate().getSpec().getContainers().getFirst();
+        assertThat(stsContainer.getArgs()).isEmpty();
+        assertThat(stsContainer.getResources().getRequests()).containsOnlyKeys("cpu");
+        assertThat(stsContainer.getResources().getLimits()).containsOnlyKeys("memory");
+    }
+
+    @Test
+    void statefulSetRuntimeSpecChangeEmitsEventOnlyWhenReplicasOrMainResourcesChange() {
+        Environment env = environment("prod", "https://k8s-a", "tok-1", "oops-work");
+        manager.ensureBundle(env);
+        FakeBundle fake = createdBundles.get("prod");
+
+        StatefulSet initial = statefulSetWithResources("team", "shop", "uid-1", 1L, 1, "500m", "1", "512Mi", "1Gi");
+        // onAdd never emits runtime spec sync event
+        fake.appStsHandler.get().onAdd(initial);
+        assertThat(publishedEvents.stream().filter(ApplicationRuntimeSpecChangedEvent.class::isInstance)).isEmpty();
+
+        // Status / annotation-only update -> no runtime spec event
+        StatefulSet statusOnly = statefulSetWithResources("team", "shop", "uid-1", 1L, 1, "500m", "1", "512Mi", "1Gi");
+        statusOnly.getStatus().setReadyReplicas(0);
+        fake.appStsHandler.get().onUpdate(initial, statusOnly);
+        assertThat(publishedEvents.stream().filter(ApplicationRuntimeSpecChangedEvent.class::isInstance)).isEmpty();
+
+        // Replicas & memory limit changed -> emits normalized event
+        StatefulSet scaled = statefulSetWithResources("team", "shop", "uid-1", 2L, 3, "500m", "1", "512Mi", "2Gi");
+        fake.appStsHandler.get().onUpdate(initial, scaled);
+        assertThat(publishedEvents.stream().filter(ApplicationRuntimeSpecChangedEvent.class::isInstance).toList())
+                .containsExactly(new ApplicationRuntimeSpecChangedEvent(
+                        "prod", "team", "shop", "uid-1", 2L, 3, "0.5", "1", "512", "2048"));
+    }
+
+    private static StatefulSet statefulSetWithResources(
+            String ns, String name, String uid, long gen, int replicas,
+            String cpuReq, String cpuLim, String memReq, String memLim) {
+        return new StatefulSetBuilder()
+                .withNewMetadata()
+                    .withNamespace(ns)
+                    .withName(name)
+                    .withUid(uid)
+                    .withGeneration(gen)
+                .endMetadata()
+                .withNewSpec()
+                    .withReplicas(replicas)
+                    .withNewTemplate()
+                        .withNewSpec()
+                            .addNewContainer()
+                                .withName(name)
+                                .withImage("registry/" + name + ":v1")
+                                .withNewResources()
+                                    .addToRequests("cpu", new Quantity(cpuReq))
+                                    .addToRequests("memory", new Quantity(memReq))
+                                    .addToLimits("cpu", new Quantity(cpuLim))
+                                    .addToLimits("memory", new Quantity(memLim))
+                                .endResources()
+                            .endContainer()
+                        .endSpec()
+                    .endTemplate()
+                .endSpec()
+                .withNewStatus()
+                    .withObservedGeneration(gen)
+                    .withUpdatedReplicas(replicas)
+                    .withReadyReplicas(replicas)
+                .endStatus()
+                .build();
     }
 
     private static Environment environment(String name, String url, String token, String workNamespace) {
@@ -427,26 +524,26 @@ class KubernetesInformerManagerTests {
         final AtomicReference<ResourceEventHandler<Job>> pipelineJobHandler = new AtomicReference<>();
         final AtomicReference<ResourceEventHandler<Pod>> pipelinePodHandler = new AtomicReference<>();
 
-        final EnvironmentInformers bundle;
+        final EnvironmentInformerBundle bundle;
 
         FakeBundle(String name,
-                   EnvironmentInformers.Fingerprint fingerprint,
+                   EnvironmentInformerBundle.Fingerprint fingerprint,
                    Executor executor,
-                   EnvironmentInformers.LifecycleHooks hooks) {
+                   EnvironmentInformerBundle.LifecycleHooks hooks) {
             configureLive(appPods, appPodsStopped, appPodHandler);
             configureLive(appStatefulSets, new CompletableFuture<>(), appStsHandler);
             configureLive(pipelineJobs, new CompletableFuture<>(), pipelineJobHandler);
             configureLive(pipelinePods, pipelinePodsStopped, pipelinePodHandler);
 
             when(appPods.getIndexer()).thenReturn(appPodIndexer);
-            when(appPodIndexer.byIndex(EnvironmentInformers.APP_KEY_INDEX, "team/shop"))
+            when(appPodIndexer.byIndex(InformerSupport.APP_KEY_INDEX, "team/shop"))
                     .thenAnswer(_ -> List.copyOf(appPodList));
 
             when(appStatefulSets.getStore()).thenReturn(appStsStore);
             when(pipelineJobs.getIndexer()).thenReturn(jobIndexer);
             when(pipelinePods.getIndexer()).thenReturn(pipelinePodIndexer);
 
-            this.bundle = new EnvironmentInformers(
+            this.bundle = new EnvironmentInformerBundle(
                     name, fingerprint, client, appPods, appStatefulSets, pipelineJobs, pipelinePods, executor, hooks);
             this.bundle.wireAndStart();
         }

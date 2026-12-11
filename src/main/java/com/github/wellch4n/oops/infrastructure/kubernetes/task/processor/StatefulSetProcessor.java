@@ -5,12 +5,12 @@ import com.github.wellch4n.oops.domain.application.ApplicationPriority;
 import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesConfigMapGateway;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesNodeAffinities;
+import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesRuntimeSpecs;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.RolloutUnsticker;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
 import io.fabric8.kubernetes.api.model.OwnerReferenceBuilder;
-import io.fabric8.kubernetes.api.model.Quantity;
-import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
+import io.fabric8.kubernetes.api.model.ResourceRequirements;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeBuilder;
@@ -44,26 +44,9 @@ public class StatefulSetProcessor implements DeployProcessor {
                 .withImage(ctx.getPipeline().getArtifact())
                 .withImagePullPolicy("IfNotPresent");
 
-        boolean hasResource = StringUtils.isNotBlank(runtimeSpec.getCpuRequest())
-                || StringUtils.isNotBlank(runtimeSpec.getCpuLimit())
-                || StringUtils.isNotBlank(runtimeSpec.getMemoryRequest())
-                || StringUtils.isNotBlank(runtimeSpec.getMemoryLimit());
-
-        if (hasResource) {
-            var resourcesBuilder = new ResourceRequirementsBuilder();
-            if (StringUtils.isNotBlank(runtimeSpec.getCpuRequest())) {
-                resourcesBuilder.addToRequests("cpu", new Quantity(runtimeSpec.getCpuRequest()));
-            }
-            if (StringUtils.isNotBlank(runtimeSpec.getCpuLimit())) {
-                resourcesBuilder.addToLimits("cpu", new Quantity(runtimeSpec.getCpuLimit()));
-            }
-            if (StringUtils.isNotBlank(runtimeSpec.getMemoryRequest())) {
-                resourcesBuilder.addToRequests("memory", new Quantity(runtimeSpec.getMemoryRequest() + "Mi"));
-            }
-            if (StringUtils.isNotBlank(runtimeSpec.getMemoryLimit())) {
-                resourcesBuilder.addToLimits("memory", new Quantity(runtimeSpec.getMemoryLimit() + "Mi"));
-            }
-            containerBuilder.withResources(resourcesBuilder.build());
+        ResourceRequirements resources = KubernetesRuntimeSpecs.buildResources(runtimeSpec);
+        if (resources != null) {
+            containerBuilder.withResources(resources);
         }
 
         Integer appPort = ctx.getApplicationServiceConfig().getPort();

@@ -1,7 +1,9 @@
 package com.github.wellch4n.oops.shared.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -41,5 +43,20 @@ class ResourceQuantitiesTests {
         assertNull(ResourceQuantities.toBytes("lots"));
         assertNull(ResourceQuantities.toBytes("512Zi"));
         assertNull(ResourceQuantities.toMillicores("-1"));
+    }
+
+    @Test
+    void comparesCpuAndMemorySemantically() {
+        assertTrue(ResourceQuantities.sameCpu("500m", "0.5"));
+        assertTrue(ResourceQuantities.sameCpu("1000m", "1"));
+        assertTrue(ResourceQuantities.sameCpu("", null));
+        assertFalse(ResourceQuantities.sameCpu("500m", "1"));
+
+        assertEquals(512L, ResourceQuantities.toMemoryMib("512"));
+        assertEquals(1024L, ResourceQuantities.toMemoryMib("1Gi"));
+        assertTrue(ResourceQuantities.sameMemoryMib("1024", "1Gi"));
+        assertTrue(ResourceQuantities.sameMemoryMib("512", "512Mi"));
+        assertTrue(ResourceQuantities.sameMemoryMib(" ", null));
+        assertFalse(ResourceQuantities.sameMemoryMib("512", "1024"));
     }
 }

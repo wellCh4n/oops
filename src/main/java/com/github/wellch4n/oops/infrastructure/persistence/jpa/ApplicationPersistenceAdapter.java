@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -168,6 +169,31 @@ public class ApplicationPersistenceAdapter implements com.github.wellch4n.oops.a
     @Override
     public List<com.github.wellch4n.oops.domain.application.ApplicationServiceConfig> findAllServiceConfigs() {
         return PersistenceMapper.convertList(serviceConfigRepository.findAll(), PersistenceMapper::toDomain);
+    }
+
+    @Override
+    @Transactional
+    public RuntimeSpecUpdateResult updateRuntimeSpecLocked(
+            String namespace,
+            String name,
+            UnaryOperator<com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec> updater
+    ) {
+        if (applicationRepository.findByNamespaceAndName(namespace, name) == null) {
+            return new RuntimeSpecUpdateResult(false, false, null);
+        }
+        com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec current =
+                runtimeSpecRepository.findByNamespaceAndApplicationNameForUpdate(namespace, name)
+                        .map(PersistenceMapper::toDomain)
+                        .orElse(null);
+        com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec next = updater.apply(current);
+        if (next == null) {
+            return new RuntimeSpecUpdateResult(true, false, current);
+        }
+        next.setNamespace(namespace);
+        next.setApplicationName(name);
+        com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec saved = PersistenceMapper.toDomain(
+                runtimeSpecRepository.save(PersistenceMapper.toEntity(next)));
+        return new RuntimeSpecUpdateResult(true, true, saved);
     }
 
     private void hydrateAggregate(com.github.wellch4n.oops.domain.application.Application application) {

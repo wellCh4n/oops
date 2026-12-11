@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.application.service;
 
+import com.github.wellch4n.oops.application.event.ApplicationRuntimeSpecChangedEvent;
 import com.github.wellch4n.oops.application.port.ApplicationExpertConfigGateway;
 import com.github.wellch4n.oops.application.port.ApplicationMetricsGateway;
 import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
@@ -48,6 +49,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -332,15 +334,66 @@ public class ApplicationService {
     }
 
     public Boolean updateApplicationRuntimeSpec(String namespace, String appName, ApplicationConfigDto.RuntimeSpec request) {
-        Application application = requireAggregate(namespace, appName);
-        List<ApplicationRuntimeSpec.EnvironmentConfig> existingConfigs = application.runtimeEnvironmentConfigs();
-        application.updateRuntimeSpec(request.toDomain(), healthCheckPolicy);
-        applicationRepository.saveAggregate(application);
+        ApplicationRuntimeSpec requested = request.toDomain();
+        AtomicReference<List<ApplicationRuntimeSpec.EnvironmentConfig>> existingConfigsRef =
+                new AtomicReference<>(Collections.emptyList());
 
-        applyRuntimeSpecEnvironmentConfigUpdates(
-                namespace, appName, application.runtimeEnvironmentConfigs(), existingConfigs);
+        ApplicationRepository.RuntimeSpecUpdateResult result = applicationRepository.updateRuntimeSpecLocked(
+                namespace,
+                appName,
+                current -> {
+                    existingConfigsRef.set(current != null ? current.copyEnvironmentConfigs() : Collections.emptyList());
+                    ApplicationRuntimeSpec target = current != null ? current : new ApplicationRuntimeSpec();
+                    target.setEnvironmentConfigs(requested.getEnvironmentConfigs() != null
+                            ? requested.getEnvironmentConfigs()
+                            : Collections.emptyList());
+                    target.setHealthCheck(healthCheckPolicy.normalize(requested.getHealthCheck()));
+                    return target;
+                });
+
+        if (!result.applicationFound()) {
+            throw new BizException("Application not found");
+        }
+
+        List<ApplicationRuntimeSpec.EnvironmentConfig> updatedConfigs = result.runtimeSpec() != null
+                && result.runtimeSpec().getEnvironmentConfigs() != null
+                ? result.runtimeSpec().getEnvironmentConfigs()
+                : Collections.emptyList();
+        applyRuntimeSpecEnvironmentConfigUpdates(namespace, appName, updatedConfigs, existingConfigsRef.get());
 
         return true;
+    }
+
+    /**
+     * Reconciles a single environment's runtime spec ({@code replicas} and CPU/memory requests/limits) back into
+     * persistence when the live cluster StatefulSet changed out of band. Returns {@code true} when persisted values
+     * were updated, or {@code false} when the application does not exist or already matches the cluster values.
+     */
+    public boolean syncRuntimeSpecFromRuntime(ApplicationRuntimeSpecChangedEvent event) {
+        if (event == null || StringUtils.isAnyBlank(event.environment(), event.namespace(), event.applicationName())) {
+            return false;
+        }
+        ApplicationRepository.RuntimeSpecUpdateResult result = applicationRepository.updateRuntimeSpecLocked(
+                event.namespace(),
+                event.applicationName(),
+                current -> {
+                    ApplicationRuntimeSpec target = current != null ? current : new ApplicationRuntimeSpec();
+                    boolean changed = target.syncEnvironmentConfig(
+                            event.environment(),
+                            event.replicas(),
+                            event.cpuRequest(),
+                            event.cpuLimit(),
+                            event.memoryRequest(),
+                            event.memoryLimit());
+                    if (!changed) {
+                        return null;
+                    }
+                    if (target.getHealthCheck() == null) {
+                        target.setHealthCheck(healthCheckPolicy.normalize(null));
+                    }
+                    return target;
+                });
+        return result.updated();
     }
 
     private void applyRuntimeSpecEnvironmentConfigUpdates(String namespace,
@@ -354,10 +407,14 @@ public class ApplicationService {
 
             boolean replicasChanged = config.getReplicas() != null
                     && !config.getReplicas().equals(existing != null ? existing.getReplicas() : null);
-            boolean resourceChanged = !StringUtils.equals(config.getCpuRequest(), existing != null ? existing.getCpuRequest() : null)
-                    || !StringUtils.equals(config.getCpuLimit(), existing != null ? existing.getCpuLimit() : null)
-                    || !StringUtils.equals(config.getMemoryRequest(), existing != null ? existing.getMemoryRequest() : null)
-                    || !StringUtils.equals(config.getMemoryLimit(), existing != null ? existing.getMemoryLimit() : null);
+            boolean resourceChanged = !StringUtils.equals(StringUtils.trimToNull(config.getCpuRequest()),
+                            StringUtils.trimToNull(existing != null ? existing.getCpuRequest() : null))
+                    || !StringUtils.equals(StringUtils.trimToNull(config.getCpuLimit()),
+                            StringUtils.trimToNull(existing != null ? existing.getCpuLimit() : null))
+                    || !StringUtils.equals(StringUtils.trimToNull(config.getMemoryRequest()),
+                            StringUtils.trimToNull(existing != null ? existing.getMemoryRequest() : null))
+                    || !StringUtils.equals(StringUtils.trimToNull(config.getMemoryLimit()),
+                            StringUtils.trimToNull(existing != null ? existing.getMemoryLimit() : null));
 
             if (!replicasChanged && !resourceChanged) continue;
 
