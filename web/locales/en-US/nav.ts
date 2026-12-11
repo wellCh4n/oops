@@ -15,6 +15,7 @@ const nav = {
   "nav.domains": "Domains",
   "nav.help": "Help",
   "nav.docs": "OpenAPI Docs",
+  "nav.mcp": "MCP Integration",
 }
 
 export default nav

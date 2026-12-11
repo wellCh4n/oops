@@ -22,6 +22,7 @@ import { ContentPage } from "@/components/content-page"
 import { useLanguage } from "@/contexts/language-context"
 import { getCurrentUser, CurrentUser } from "@/lib/api/auth"
 import { changeMyPassword, resetMyAccessToken, updateMyProfile } from "@/lib/api/users"
+import { useCurrentUserStore } from "@/store/current-user"
 import { toast } from "sonner"
 
 type ProfileFormValues = {
@@ -80,6 +81,7 @@ export default function ProfilePage() {
     getCurrentUser()
       .then((current) => {
         setUser(current)
+        useCurrentUserStore.getState().setUser(current)
         if (current) {
           profileForm.reset({ email: current.email ?? "" })
         }
@@ -96,6 +98,7 @@ export default function ProfilePage() {
       toast.success(t("profile.updateSuccess"))
       const refreshed = await getCurrentUser()
       setUser(refreshed)
+      useCurrentUserStore.getState().setUser(refreshed)
       if (refreshed) {
         profileForm.reset({ email: refreshed.email ?? "" })
       }
@@ -127,6 +130,7 @@ export default function ProfilePage() {
     try {
       const token = await resetMyAccessToken()
       setUser((prev) => (prev ? { ...prev, accessToken: token } : prev))
+      useCurrentUserStore.getState().setAccessToken(token)
       setShowToken(true)
       toast.success(t("profile.accessToken.resetSuccess"))
     } catch (error) {

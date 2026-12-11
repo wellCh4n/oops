@@ -11,16 +11,22 @@ export interface FieldRow {
   descriptionKey?: string
 }
 
-export function FieldTable({ rows }: { rows: FieldRow[] }) {
+export function FieldTable({
+  rows,
+  headerKeys = ["doc.field", "doc.type", "doc.description"],
+}: {
+  rows: FieldRow[]
+  headerKeys?: [string, string, string]
+}) {
   const { t } = useLanguage()
   return (
     <div className="overflow-x-auto rounded-md border">
       <table className="w-full text-sm">
         <thead className="bg-muted/50">
           <tr className="text-left">
-            <th className="px-3 py-2 font-medium w-1/4">{t("doc.field")}</th>
-            <th className="px-3 py-2 font-medium w-1/4">{t("doc.type")}</th>
-            <th className="px-3 py-2 font-medium">{t("doc.description")}</th>
+            <th className="px-3 py-2 font-medium w-1/4">{t(headerKeys[0])}</th>
+            <th className="px-3 py-2 font-medium w-1/4">{t(headerKeys[1])}</th>
+            <th className="px-3 py-2 font-medium">{t(headerKeys[2])}</th>
           </tr>
         </thead>
         <tbody>

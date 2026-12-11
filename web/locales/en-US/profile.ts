@@ -27,7 +27,7 @@ const profile = {
   "profile.accessToken.resetError": "Reset failed",
   "profile.accessToken.copy": "Copy",
   "profile.accessToken.copied": "Copied to clipboard",
-  "profile.accessToken.hint": "Use as Authorization: Bearer <token> for OpenAPI calls",
+  "profile.accessToken.hint": "Use as Authorization: Bearer <token> for OpenAPI and MCP calls",
   "sidebar.profile": "Profile",
 }
 

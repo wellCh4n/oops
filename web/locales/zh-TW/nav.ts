@@ -15,6 +15,7 @@ const nav = {
   "nav.domains": "網域",
   "nav.help": "幫助",
   "nav.docs": "OpenAPI 文件",
+  "nav.mcp": "MCP 接入",
 }
 
 export default nav

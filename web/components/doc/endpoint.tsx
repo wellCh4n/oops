@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { Check, Copy } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -9,6 +9,8 @@ import { DocMarkup } from "./doc-markup"
 import { useLanguage } from "@/contexts/language-context"
 
 type Method = "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "WS"
+
+const TOKEN_PLACEHOLDER = "$OOPS_TOKEN"
 
 const methodStyles: Record<Method, string> = {
   GET: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300",
@@ -40,14 +42,17 @@ function buildCurl(method: Method, url: string, token: string): string {
 }
 
 export function Endpoint({ method, path, summaryKey }: EndpointProps) {
-  const { accessToken, baseUrl } = useDocContext()
+  const { accessToken, baseUrl, ready } = useDocContext()
   const { t } = useLanguage()
   const [copied, setCopied] = useState(false)
-  const token = accessToken ?? "$OOPS_TOKEN"
+  const pendingToken = !ready
+  const token = accessToken ?? TOKEN_PLACEHOLDER
   const url = `${baseUrl}${path}`
+  const curlTemplate = buildCurl(method, url, TOKEN_PLACEHOLDER)
   const curl = buildCurl(method, url, token)
 
   async function onCopy() {
+    if (pendingToken) return
     try {
       await navigator.clipboard.writeText(curl)
       setCopied(true)
@@ -78,7 +83,21 @@ export function Endpoint({ method, path, summaryKey }: EndpointProps) {
       {method !== "WS" && (
       <div className="relative">
         <pre className="overflow-x-auto rounded-md border bg-background/60 p-2 pr-9 text-[11px] leading-relaxed font-mono [font-variant-ligatures:none] [font-feature-settings:'liga'_0,'clig'_0,'calt'_0]">
-          <code>{curl}</code>
+          <code>
+            {pendingToken
+              ? curlTemplate.split(TOKEN_PLACEHOLDER).map((segment, index, segments) => (
+                  <Fragment key={index}>
+                    {segment}
+                    {index < segments.length - 1 && (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-3 w-28 align-middle rounded-xs bg-muted-foreground/20 animate-pulse"
+                      />
+                    )}
+                  </Fragment>
+                ))
+              : curl}
+          </code>
         </pre>
         <Button
           type="button"
@@ -86,6 +105,7 @@ export function Endpoint({ method, path, summaryKey }: EndpointProps) {
           size="icon"
           className="absolute right-1 top-1 size-6 text-muted-foreground hover:text-foreground"
           onClick={onCopy}
+          disabled={pendingToken}
           aria-label={t("doc.copyCurl")}
         >
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}

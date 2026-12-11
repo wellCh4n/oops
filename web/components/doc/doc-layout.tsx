@@ -6,8 +6,7 @@ import { usePathname } from "next/navigation"
 import { createContext, ReactNode, useContext } from "react"
 import { toast } from "sonner"
 import { ContentPage } from "@/components/content-page"
-import { DOC_TOPICS } from "@/components/doc/doc-topics"
-import { DocProvider } from "@/components/doc/doc-context"
+import { DOC_TOPICS, type DocTopic } from "@/components/doc/doc-topics"
 import { DocMarkup } from "@/components/doc/doc-markup"
 import { anchorFromKey } from "@/components/doc/doc-anchor"
 import { cn } from "@/lib/utils"
@@ -56,45 +55,55 @@ function AnchorHeading({
 
 interface DocLayoutProps {
   titleKey: string
+  pageTitleKey?: string
+  topics?: DocTopic[]
   children: ReactNode
 }
 
-export function DocLayout({ titleKey, children }: DocLayoutProps) {
+export function DocLayout({
+  titleKey,
+  pageTitleKey = "doc.title",
+  topics = DOC_TOPICS,
+  children,
+}: DocLayoutProps) {
   const pathname = usePathname()
   const { t } = useLanguage()
   const title = t(titleKey)
 
   return (
-    <ContentPage title={t("doc.title")} documentTitle={title}>
-      <DocProvider>
-        <div className="flex gap-6 items-start">
-          <aside className="hidden md:block w-48 shrink-0 sticky top-14">
-            <nav className="flex flex-col gap-0.5">
-              {DOC_TOPICS.map((topic) => {
-                const active = pathname === topic.href
+    <ContentPage title={t(pageTitleKey)} documentTitle={title}>
+      <div className="flex gap-6 items-start">
+        <aside className="hidden md:block w-48 shrink-0 sticky top-14">
+          <nav className="flex flex-col gap-0.5">
+            {topics.map((topic) => {
+              const isHashLink = topic.href.startsWith("#")
+              const active = !isHashLink && pathname === topic.href
+              const linkClassName = cn(
+                "rounded-md px-3 py-1.5 text-sm transition-colors cursor-pointer",
+                active
+                  ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                  : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground"
+              )
+              if (isHashLink) {
                 return (
-                  <Link
-                    key={topic.id}
-                    href={topic.href}
-                    className={cn(
-                      "rounded-md px-3 py-1.5 text-sm transition-colors",
-                      active
-                        ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                        : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground"
-                    )}
-                  >
+                  <a key={topic.id} href={topic.href} className={linkClassName}>
                     {t(topic.titleKey)}
-                  </Link>
+                  </a>
                 )
-              })}
-            </nav>
-          </aside>
-          <article className="flex-1 min-w-0 max-w-3xl space-y-6">
-            <h1 className="text-2xl font-semibold">{title}</h1>
-            {children}
-          </article>
-        </div>
-      </DocProvider>
+              }
+              return (
+                <Link key={topic.id} href={topic.href} className={linkClassName}>
+                  {t(topic.titleKey)}
+                </Link>
+              )
+            })}
+          </nav>
+        </aside>
+        <article className="flex-1 min-w-0 max-w-3xl space-y-6">
+          <h1 className="text-2xl font-semibold">{title}</h1>
+          {children}
+        </article>
+      </div>
     </ContentPage>
   )
 }
