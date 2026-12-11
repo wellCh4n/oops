@@ -40,9 +40,23 @@ function getClaims(): JwtClaims | null {
   return token ? decodeJwt(token) : null
 }
 
+const authChangeListeners = new Set<() => void>()
+
+export function onAuthChange(listener: () => void): () => void {
+  authChangeListeners.add(listener)
+  return () => {
+    authChangeListeners.delete(listener)
+  }
+}
+
+function notifyAuthChange() {
+  authChangeListeners.forEach((listener) => listener())
+}
+
 export function setAuth(token: string) {
   const maxAge = 7 * 24 * 3600
   document.cookie = `${AUTH_TOKEN_COOKIE}=${token}; path=/; max-age=${maxAge}; SameSite=Lax`
+  notifyAuthChange()
 }
 
 export function clearAuth() {
@@ -55,6 +69,7 @@ export function clearAuth() {
     localStorage.removeItem(AUTH_USERNAME_KEY)
     localStorage.removeItem(AUTH_ROLE_KEY)
   }
+  notifyAuthChange()
 }
 
 export function handleAuthFailure() {

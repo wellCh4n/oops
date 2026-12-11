@@ -45,7 +45,7 @@ import { useFeaturesStore } from "@/store/features"
 import { usePathname } from "next/navigation"
 import { Suspense, useState, useEffect } from "react"
 import { clearAuth, isAdmin } from "@/lib/auth"
-import { getCurrentUser, CurrentUser } from "@/lib/api/auth"
+import { useCurrentUserStore } from "@/store/current-user"
 import { useTheme } from "next-themes"
 import { useLanguage } from "@/contexts/language-context"
 import { localeLabels, Locale } from "@/lib/i18n"
@@ -63,7 +63,8 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
   const pathname = usePathname()
   const router = useRouter()
   const { open: sidebarOpen, toggleSidebar } = useSidebar()
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
+  const currentUser = useCurrentUserStore((s) => s.user)
+  const loadCurrentUser = useCurrentUserStore((s) => s.load)
   const [isAdminUser, setIsAdminUser] = useState(false)
   const [logoutOpen, setLogoutOpen] = useState(false)
   const { theme, setTheme } = useTheme()
@@ -76,10 +77,10 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
   } = usePreferences()
 
   useEffect(() => {
-    getCurrentUser().then(setCurrentUser)
+    loadCurrentUser()
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsAdminUser(isAdmin())
-  }, [])
+  }, [loadCurrentUser])
 
   function handleLogout() {
     clearAuth()

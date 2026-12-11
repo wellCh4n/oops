@@ -27,7 +27,7 @@ const profile = {
   "profile.accessToken.resetError": "重置失败",
   "profile.accessToken.copy": "复制",
   "profile.accessToken.copied": "已复制到剪贴板",
-  "profile.accessToken.hint": "用于以 Authorization: Bearer <token> 调用 OpenAPI",
+  "profile.accessToken.hint": "用于以 Authorization: Bearer <token> 调用 OpenAPI 与 MCP",
   "sidebar.profile": "个人设置",
 }
 

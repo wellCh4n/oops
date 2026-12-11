@@ -1,38 +1,67 @@
 "use client"
 
 import { createContext, useContext, useEffect, useState, ReactNode } from "react"
-import { getCurrentUser } from "@/lib/api/auth"
+import type { CurrentUser } from "@/lib/api/auth"
+import { useCurrentUserStore } from "@/store/current-user"
 
 interface DocContextValue {
   accessToken: string | null
   baseUrl: string
+  ready: boolean
 }
 
-const DocContext = createContext<DocContextValue>({ accessToken: null, baseUrl: "" })
+const DocContext = createContext<DocContextValue>({
+  accessToken: null,
+  baseUrl: "",
+  ready: false,
+})
 
-export function DocProvider({ children }: { children: ReactNode }) {
-  const [value, setValue] = useState<DocContextValue>({ accessToken: null, baseUrl: "" })
+interface DocProviderProps {
+  initialBaseUrl?: string
+  initialUser?: CurrentUser | null
+  initialLoaded?: boolean
+  children: ReactNode
+}
+
+export function DocProvider({
+  initialBaseUrl = "",
+  initialUser = null,
+  initialLoaded = false,
+  children,
+}: DocProviderProps) {
+  const [baseUrl, setBaseUrl] = useState(initialBaseUrl)
+  const storeUser = useCurrentUserStore((state) => state.user)
+  const storeLoaded = useCurrentUserStore((state) => state.loaded)
+  const loadCurrentUser = useCurrentUserStore((state) => state.load)
+  const setCurrentUser = useCurrentUserStore((state) => state.setUser)
 
   useEffect(() => {
-    let cancelled = false
-    getCurrentUser()
-      .then((user) => {
-        if (cancelled) return
-        setValue({
-          baseUrl: window.location.origin,
-          accessToken: user?.accessToken ?? null,
-        })
-      })
-      .catch(() => {
-        if (cancelled) return
-        setValue({ baseUrl: window.location.origin, accessToken: null })
-      })
-    return () => {
-      cancelled = true
+    const origin = window.location.origin
+    if (origin && origin !== baseUrl) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setBaseUrl(origin)
     }
-  }, [])
+  }, [baseUrl])
 
-  return <DocContext.Provider value={value}>{children}</DocContext.Provider>
+  useEffect(() => {
+    if (storeLoaded) return
+    if (initialLoaded) {
+      setCurrentUser(initialUser)
+      return
+    }
+    loadCurrentUser()
+  }, [storeLoaded, initialLoaded, initialUser, setCurrentUser, loadCurrentUser])
+
+  const ready = storeLoaded || initialLoaded
+  const accessToken = storeLoaded
+    ? (storeUser?.accessToken ?? null)
+    : (initialUser?.accessToken ?? null)
+
+  return (
+    <DocContext.Provider value={{ accessToken, baseUrl, ready }}>
+      {children}
+    </DocContext.Provider>
+  )
 }
 
 export function useDocContext() {
