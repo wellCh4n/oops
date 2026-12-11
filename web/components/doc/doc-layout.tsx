@@ -76,23 +76,18 @@ export function DocLayout({
         <aside className="hidden md:block w-48 shrink-0 sticky top-14">
           <nav className="flex flex-col gap-0.5">
             {topics.map((topic) => {
-              const isHashLink = topic.href.startsWith("#")
-              const active = !isHashLink && pathname === topic.href
-              const linkClassName = cn(
-                "rounded-md px-3 py-1.5 text-sm transition-colors cursor-pointer",
-                active
-                  ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                  : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground"
-              )
-              if (isHashLink) {
-                return (
-                  <a key={topic.id} href={topic.href} className={linkClassName}>
-                    {t(topic.titleKey)}
-                  </a>
-                )
-              }
+              const active = pathname === topic.href
               return (
-                <Link key={topic.id} href={topic.href} className={linkClassName}>
+                <Link
+                  key={topic.id}
+                  href={topic.href}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-sm transition-colors cursor-pointer",
+                    active
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                      : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground"
+                  )}
+                >
                   {t(topic.titleKey)}
                 </Link>
               )

@@ -13,3 +13,10 @@ export const DOC_TOPICS: DocTopic[] = [
   { id: "configmaps", href: "/help/docs/configmaps", titleKey: "doc.configmaps.title" },
   { id: "sandbox", href: "/help/docs/sandbox", titleKey: "doc.sandbox.title" },
 ]
+
+export const MCP_TOPICS: DocTopic[] = [
+  { id: "overview", href: "/help/mcp/overview", titleKey: "doc.mcp.overview.title" },
+  { id: "clients", href: "/help/mcp/clients", titleKey: "doc.mcp.clients.title" },
+  { id: "tools", href: "/help/mcp/tools", titleKey: "doc.mcp.tools.title" },
+  { id: "verify", href: "/help/mcp/verify", titleKey: "doc.mcp.verify.title" },
+]
