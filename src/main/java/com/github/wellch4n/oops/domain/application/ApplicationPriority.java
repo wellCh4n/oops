@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.domain.application;
 
+import java.util.Optional;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -50,5 +51,23 @@ public enum ApplicationPriority {
     /** Resolve a stored value directly to its PriorityClass name (null for the normal tier). */
     public static String priorityClassNameOf(String value) {
         return fromValue(value).priorityClassName();
+    }
+
+    /**
+     * Reverse-maps a Kubernetes {@code priorityClassName} back to an OOPS tier. Blank/null maps to
+     * {@link #NORMAL}; an unrecognized custom cluster PriorityClass returns {@link Optional#empty()} so reverse
+     * sync can leave the persisted tier untouched instead of clobbering it.
+     */
+    public static Optional<ApplicationPriority> fromPriorityClassName(String priorityClassName) {
+        if (StringUtils.isBlank(priorityClassName)) {
+            return Optional.of(NORMAL);
+        }
+        String trimmed = priorityClassName.trim();
+        for (ApplicationPriority tier : values()) {
+            if (trimmed.equals(tier.priorityClassName)) {
+                return Optional.of(tier);
+            }
+        }
+        return Optional.empty();
     }
 }

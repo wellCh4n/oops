@@ -2,6 +2,7 @@ package com.github.wellch4n.oops.application.port.repository;
 
 import com.github.wellch4n.oops.domain.application.Application;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig;
+import com.github.wellch4n.oops.domain.application.ApplicationExpertConfig;
 import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.application.ApplicationServiceConfig;
 import java.util.Collection;
@@ -70,4 +71,22 @@ public interface ApplicationRepository {
             String namespace,
             String name,
             UnaryOperator<ApplicationRuntimeSpec> updater);
+
+    record ExpertConfigUpdateResult(
+            boolean applicationFound,
+            boolean updated,
+            ApplicationExpertConfig expertConfig
+    ) {
+    }
+
+    /**
+     * Loads and locks the application's expert config row ({@code PESSIMISTIC_WRITE}) inside a transaction, applies
+     * {@code updater} to the locked config (or {@code null} when no row exists yet), and persists the returned config
+     * when non-null. Returning {@code null} from {@code updater} skips writing so no-op updates leave
+     * {@code updated_at} untouched.
+     */
+    ExpertConfigUpdateResult updateExpertConfigLocked(
+            String namespace,
+            String name,
+            UnaryOperator<ApplicationExpertConfig> updater);
 }

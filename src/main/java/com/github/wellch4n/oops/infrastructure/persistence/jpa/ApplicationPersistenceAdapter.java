@@ -196,6 +196,31 @@ public class ApplicationPersistenceAdapter implements com.github.wellch4n.oops.a
         return new RuntimeSpecUpdateResult(true, true, saved);
     }
 
+    @Override
+    @Transactional
+    public ExpertConfigUpdateResult updateExpertConfigLocked(
+            String namespace,
+            String name,
+            UnaryOperator<com.github.wellch4n.oops.domain.application.ApplicationExpertConfig> updater
+    ) {
+        if (applicationRepository.findByNamespaceAndName(namespace, name) == null) {
+            return new ExpertConfigUpdateResult(false, false, null);
+        }
+        com.github.wellch4n.oops.domain.application.ApplicationExpertConfig current =
+                expertConfigRepository.findByNamespaceAndApplicationNameForUpdate(namespace, name)
+                        .map(PersistenceMapper::toDomain)
+                        .orElse(null);
+        com.github.wellch4n.oops.domain.application.ApplicationExpertConfig next = updater.apply(current);
+        if (next == null) {
+            return new ExpertConfigUpdateResult(true, false, current);
+        }
+        next.setNamespace(namespace);
+        next.setApplicationName(name);
+        com.github.wellch4n.oops.domain.application.ApplicationExpertConfig saved = PersistenceMapper.toDomain(
+                expertConfigRepository.save(PersistenceMapper.toEntity(next)));
+        return new ExpertConfigUpdateResult(true, true, saved);
+    }
+
     private void hydrateAggregate(com.github.wellch4n.oops.domain.application.Application application) {
         String namespace = application.getNamespace();
         String name = application.getName();

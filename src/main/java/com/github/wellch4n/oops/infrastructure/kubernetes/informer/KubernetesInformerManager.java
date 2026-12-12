@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.infrastructure.kubernetes.informer;
 
+import com.github.wellch4n.oops.application.event.ApplicationExpertConfigChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationRuntimeSpecChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
 import com.github.wellch4n.oops.application.event.EnvironmentConfigChangedEvent;
@@ -147,6 +148,11 @@ public class KubernetesInformerManager {
 
             @Override
             public void onApplicationRuntimeSpecChanged(ApplicationRuntimeSpecChangedEvent event) {
+                eventPublisher.publishEvent(event);
+            }
+
+            @Override
+            public void onApplicationExpertConfigChanged(ApplicationExpertConfigChangedEvent event) {
                 eventPublisher.publishEvent(event);
             }
         };

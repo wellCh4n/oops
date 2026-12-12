@@ -6,11 +6,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.github.wellch4n.oops.application.event.ApplicationExpertConfigChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationRuntimeSpecChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
 import com.github.wellch4n.oops.application.event.PipelineBuildJobEvent;
 import com.github.wellch4n.oops.application.port.repository.EnvironmentRepository;
 import com.github.wellch4n.oops.domain.environment.Environment;
+import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesNodeAffinities;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PipelineBuildPod;
 import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.StatefulSetProcessor;
 import io.fabric8.kubernetes.api.model.ManagedFieldsEntryBuilder;
@@ -355,6 +357,9 @@ class KubernetesInformerManagerTests {
                     .withReplicas(3)
                     .withNewTemplate()
                         .withNewSpec()
+                            .withServiceAccountName("app-sa")
+                            .withPriorityClassName("oops-high-priority")
+                            .withAffinity(KubernetesNodeAffinities.requireNodes(List.of("node-1")))
                             .addNewContainer()
                                 .withName("shop")
                                 .withImage("registry/shop:v1")
@@ -373,7 +378,12 @@ class KubernetesInformerManagerTests {
         StatefulSet trimmedSts = InformerSupport.trimStatefulSetForCache(heavySts);
         assertThat(trimmedSts.getMetadata().getManagedFields()).isNull();
         assertThat(trimmedSts.getSpec().getReplicas()).isEqualTo(3);
-        var stsContainer = trimmedSts.getSpec().getTemplate().getSpec().getContainers().getFirst();
+        var trimmedPodSpec = trimmedSts.getSpec().getTemplate().getSpec();
+        assertThat(trimmedPodSpec.getServiceAccountName()).isEqualTo("app-sa");
+        assertThat(trimmedPodSpec.getPriorityClassName()).isEqualTo("oops-high-priority");
+        assertThat(KubernetesNodeAffinities.extractRequiredNodes(trimmedPodSpec.getAffinity()))
+                .contains(List.of("node-1"));
+        var stsContainer = trimmedPodSpec.getContainers().getFirst();
         assertThat(stsContainer.getArgs()).isEmpty();
         assertThat(stsContainer.getResources().getRequests()).containsOnlyKeys("cpu");
         assertThat(stsContainer.getResources().getLimits()).containsOnlyKeys("memory");
@@ -402,6 +412,36 @@ class KubernetesInformerManagerTests {
         assertThat(publishedEvents.stream().filter(ApplicationRuntimeSpecChangedEvent.class::isInstance).toList())
                 .containsExactly(new ApplicationRuntimeSpecChangedEvent(
                         "prod", "team", "shop", "uid-1", 2L, 3, "0.5", "1", "512", "2048"));
+        assertThat(publishedEvents.stream().filter(ApplicationExpertConfigChangedEvent.class::isInstance)).isEmpty();
+    }
+
+    @Test
+    void statefulSetExpertConfigChangeEmitsEventOnlyWhenExpertFieldsChange() {
+        Environment env = environment("prod", "https://k8s-a", "tok-1", "oops-work");
+        manager.ensureBundle(env);
+        FakeBundle fake = createdBundles.get("prod");
+
+        StatefulSet initial = statefulSetWithResources("team", "shop", "uid-1", 1L, 1, "500m", "1", "512Mi", "1Gi");
+        fake.appStsHandler.get().onAdd(initial);
+        assertThat(publishedEvents.stream().filter(ApplicationExpertConfigChangedEvent.class::isInstance)).isEmpty();
+
+        // Changing serviceAccountName from null to "default" is a semantic no-op -> no event
+        StatefulSet defaultSa = statefulSetWithResources("team", "shop", "uid-1", 2L, 1, "500m", "1", "512Mi", "1Gi");
+        defaultSa.getSpec().getTemplate().getSpec().setServiceAccountName("default");
+        fake.appStsHandler.get().onUpdate(initial, defaultSa);
+        assertThat(publishedEvents.stream().filter(ApplicationExpertConfigChangedEvent.class::isInstance)).isEmpty();
+
+        // Changing SA, priorityClassName and node affinity -> emits normalized event
+        StatefulSet updated = statefulSetWithResources("team", "shop", "uid-1", 3L, 1, "500m", "1", "512Mi", "1Gi");
+        updated.getSpec().getTemplate().getSpec().setServiceAccountName("custom-sa");
+        updated.getSpec().getTemplate().getSpec().setPriorityClassName("oops-high-priority");
+        updated.getSpec().getTemplate().getSpec().setAffinity(
+                KubernetesNodeAffinities.requireNodes(List.of("node-b", "node-a")));
+        fake.appStsHandler.get().onUpdate(defaultSa, updated);
+        assertThat(publishedEvents.stream().filter(ApplicationExpertConfigChangedEvent.class::isInstance).toList())
+                .containsExactly(new ApplicationExpertConfigChangedEvent(
+                        "prod", "team", "shop", "uid-1", 3L,
+                        "custom-sa", true, "HIGH", true, List.of("node-a", "node-b")));
     }
 
     private static StatefulSet statefulSetWithResources(
