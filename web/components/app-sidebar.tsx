@@ -16,6 +16,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarRail,
   SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar"
@@ -123,8 +124,8 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
                 </div>
                 {sidebarOpen && (
                   <div className="flex flex-col gap-0.5 leading-none min-w-0">
-                    <span className="font-bold text-xl">OOPS</span>
-                    <span className="text-xs text-sidebar-foreground/60">
+                    <span className="font-bold text-xl truncate">OOPS</span>
+                    <span className="text-xs text-sidebar-foreground/60 truncate">
                       <span className="font-semibold text-primary">Kubernetes</span> Is All You Need
                     </span>
                   </div>
@@ -204,8 +205,8 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
                 tooltip={t("cmd.hint")}
               >
                 <Keyboard className="size-4" />
-                <span>{t("cmd.hint")}</span>
-                <kbd className="bg-sidebar-border px-1.5 py-0.5 rounded-sm text-[10px] font-mono ml-auto">/</kbd>
+                <span className="truncate">{t("cmd.hint")}</span>
+                <kbd className="bg-sidebar-border px-1.5 py-0.5 rounded-sm text-[10px] font-mono ml-auto shrink-0">/</kbd>
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
@@ -313,6 +314,10 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
+      <SidebarRail
+        aria-label={sidebarOpen ? t("sidebar.resize") : t("sidebar.expand")}
+        title={sidebarOpen ? t("sidebar.resize") : t("sidebar.expand")}
+      />
     </Sidebar>
     </>
   )

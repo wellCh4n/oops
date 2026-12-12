@@ -1,6 +1,7 @@
 const sidebar = {
   "sidebar.collapse": "折叠",
   "sidebar.expand": "展开侧边栏",
+  "sidebar.resize": "拖动调整宽度，双击重置",
   "sidebar.collapseGroup": "收起分组",
   "sidebar.expandGroup": "展开分组",
   "sidebar.more": "更多",

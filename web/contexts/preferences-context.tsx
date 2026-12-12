@@ -6,6 +6,7 @@ import {
   PREFERENCE_COOKIES,
   UserPreferences,
   parsePageSize,
+  parseSidebarWidth,
   writePreferenceCookie,
 } from "@/lib/preferences"
 
@@ -14,6 +15,7 @@ interface PreferencesContextType extends UserPreferences {
   setOperatorMine: (value: boolean) => void
   setPageSize: (size: number) => void
   setSidebarGroupExpanded: (groupTitle: string, expanded: boolean) => void
+  setSidebarWidth: (width: number) => void
 }
 
 const PreferencesContext = createContext<PreferencesContextType>({
@@ -22,6 +24,7 @@ const PreferencesContext = createContext<PreferencesContextType>({
   setOperatorMine: () => {},
   setPageSize: () => {},
   setSidebarGroupExpanded: () => {},
+  setSidebarWidth: () => {},
 })
 
 export function PreferencesProvider({
@@ -42,6 +45,9 @@ export function PreferencesProvider({
   )
   const [sidebarExpandedGroups, setSidebarExpandedGroupsState] = useState<string[]>(
     initialPreferences.sidebarExpandedGroups
+  )
+  const [sidebarWidth, setSidebarWidthState] = useState<number>(
+    initialPreferences.sidebarWidth
   )
 
   const setOwnerOnly = useCallback((value: boolean) => {
@@ -71,26 +77,36 @@ export function PreferencesProvider({
     [sidebarExpandedGroups]
   )
 
+  const setSidebarWidth = useCallback((width: number) => {
+    const valid = parseSidebarWidth(width)
+    setSidebarWidthState(valid)
+    writePreferenceCookie(PREFERENCE_COOKIES.sidebarWidth, String(valid))
+  }, [])
+
   const value = useMemo<PreferencesContextType>(
     () => ({
       ownerOnly,
       operatorMine,
       pageSize,
       sidebarExpandedGroups,
+      sidebarWidth,
       setOwnerOnly,
       setOperatorMine,
       setPageSize,
       setSidebarGroupExpanded,
+      setSidebarWidth,
     }),
     [
       ownerOnly,
       operatorMine,
       pageSize,
       sidebarExpandedGroups,
+      sidebarWidth,
       setOwnerOnly,
       setOperatorMine,
       setPageSize,
       setSidebarGroupExpanded,
+      setSidebarWidth,
     ]
   )
 
