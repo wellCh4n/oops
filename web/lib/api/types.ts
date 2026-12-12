@@ -82,7 +82,7 @@ export interface Application {
   workspaceId?: string
   name: string
   description?: string
-  // Emoji standing in for the derived identity color block. Absent means "use the color block".
+  // The UI shows the application's initials when no emoji is set.
   icon?: string
   namespace: string
   owner?: string

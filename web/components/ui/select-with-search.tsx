@@ -23,12 +23,7 @@ interface Option {
   label: string
   namespace?: string
   name?: string
-  // An emoji mark, shown instead of any color background when present.
-  icon?: string
-  colorBackground?: string
-  color?: string
-  accentColor?: string
-  dotColor?: string
+  icon?: React.ReactNode
 }
 
 interface SelectWithSearchProps {
@@ -116,7 +111,7 @@ export function SelectWithSearch({
         <span
           className={cn("truncate flex items-center gap-2 min-w-0", !value && "text-muted-foreground")}
         >
-          <OptionColorMark option={selectedOption} />
+          {selectedOption?.icon}
           <span className="truncate">{selectedOption?.label || value || placeholder}</span>
         </span>
         <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
@@ -160,7 +155,7 @@ export function SelectWithSearch({
                           : "opacity-0"
                       )}
                     />
-                    <OptionColorMark option={option} />
+                    {option.icon}
                     <span className="flex-1 truncate">{option.label}</span>
                   </CommandItem>
                 ))}
@@ -171,56 +166,4 @@ export function SelectWithSearch({
       </PopoverContent>
     </Popover>
   )
-}
-
-// Kept in step with AppIdentityMark: same footprint and border for both variants,
-// so marks look identical whether they come from a list row or a dropdown option.
-const OPTION_MARK_BASE = "size-5 shrink-0 rounded-[4px] border border-black/10 dark:border-white/15"
-
-function OptionColorMark({ option }: { option?: Option }) {
-  if (option?.icon) {
-    return (
-      <span
-        aria-hidden
-        className={cn(OPTION_MARK_BASE, "inline-flex select-none items-center justify-center overflow-hidden bg-muted/40 text-[18px] leading-none")}
-      >
-        {option.icon}
-      </span>
-    )
-  }
-
-  const background = getOptionColorBackground(option)
-
-  if (!background) {
-    return null
-  }
-
-  return (
-    <span
-      aria-hidden
-      className={cn(OPTION_MARK_BASE, "inline-block shadow-[inset_0_0_0_1px_rgb(255_255_255_/_0.28)]")}
-      style={{ background }}
-    />
-  )
-}
-
-function getOptionColorBackground(option?: Option): string | undefined {
-  if (!option) {
-    return undefined
-  }
-
-  if (option.colorBackground) {
-    return option.colorBackground
-  }
-
-  const primaryColor = option.color ?? option.dotColor
-  if (!primaryColor) {
-    return undefined
-  }
-
-  if (!option.accentColor) {
-    return primaryColor
-  }
-
-  return `linear-gradient(135deg, ${primaryColor} 0 64%, ${option.accentColor} 64% 100%)`
 }

@@ -41,14 +41,18 @@ const ALLOWED_APP_ICONS: ReadonlySet<string> = new Set(
   APP_ICON_CATEGORIES.flatMap((category) => category.emojis)
 )
 
-// Icons round-trip through the API, where an older client or a direct OpenAPI
-// caller could have stored something outside the curated set. Render only what
-// we offer, so an unexpected value falls back to the derived color block rather
-// than putting arbitrary text where an icon belongs.
+// An older client or OpenAPI caller may have stored a value outside the picker.
 export function normalizeAppIcon(icon?: string | null): string | undefined {
   if (!icon) {
     return undefined
   }
   const trimmed = icon.trim()
   return ALLOWED_APP_ICONS.has(trimmed) ? trimmed : undefined
+}
+
+// user-service → US, auth-center-v2 → AC, nginx → NG
+export function appInitials(name: string): string {
+  const [first, second] = name.split(/[-_\s./]+/).filter(Boolean)
+  if (!first) return "?"
+  return (second ? first[0] + second[0] : first.slice(0, 2)).toUpperCase()
 }

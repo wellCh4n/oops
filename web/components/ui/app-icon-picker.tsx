@@ -9,13 +9,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { APP_ICON_CATEGORIES } from "@/lib/app-icons"
+import { APP_ICON_CATEGORIES, normalizeAppIcon } from "@/lib/app-icons"
 import { useLanguage } from "@/contexts/language-context"
 
 interface AppIconPickerProps {
   value?: string | null
   onValueChange: (icon: string | undefined) => void
-  // Rendered in the trigger when nothing is picked — usually the derived color block.
+  // Preview the application's initials when no emoji is selected.
   fallback?: React.ReactNode
   disabled?: boolean
   className?: string
@@ -30,9 +30,10 @@ export function AppIconPicker({
 }: AppIconPickerProps) {
   const [open, setOpen] = React.useState(false)
   const { t } = useLanguage()
+  const icon = normalizeAppIcon(value)
 
-  const select = (icon: string | undefined) => {
-    onValueChange(icon)
+  const select = (nextIcon: string | undefined) => {
+    onValueChange(nextIcon)
     setOpen(false)
   }
 
@@ -50,8 +51,8 @@ export function AppIconPicker({
             "size-9 shrink-0 justify-center p-0 bg-transparent hover:bg-accent/50 cursor-pointer disabled:cursor-not-allowed",
             className
           )} />}>
-        {value ? (
-          <span className="select-none text-xl leading-none">{value}</span>
+        {icon ? (
+          <span className="select-none text-xl leading-none">{icon}</span>
         ) : (
           fallback ?? <span className="text-xs text-muted-foreground">{t("apps.icon.none")}</span>
         )}
@@ -92,13 +93,13 @@ export function AppIconPicker({
                     type="button"
                     onClick={() => select(emoji)}
                     aria-label={emoji}
-                    aria-pressed={value === emoji}
+                    aria-pressed={icon === emoji}
                     className={cn(
                       "flex size-9 select-none items-center justify-center rounded-md text-xl leading-none transition-colors cursor-pointer hover:bg-accent",
                       // ring-inset keeps the selection outline inside the button box —
                       // an outward ring gets clipped by the scroll container and by the
                       // sticky header the button passes beneath.
-                      value === emoji && "bg-accent ring-1 ring-inset ring-primary"
+                      icon === emoji && "bg-accent ring-1 ring-inset ring-primary"
                     )}
                   >
                     {emoji}
