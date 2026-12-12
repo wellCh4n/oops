@@ -17,8 +17,7 @@ public class Application extends BaseAggregateRoot {
     private String description;
 
     /**
-     * An emoji standing in as the application's visual mark. When blank the UI falls back to the
-     * color block it derives from the application identity.
+     * Optional emoji. When blank the UI derives a mark from the application's name.
      */
     private String icon;
 

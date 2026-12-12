@@ -12,6 +12,7 @@ import { getPipelineColumns } from "./columns"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { RotateCcw, Layers, LayoutGrid, Server, User } from "lucide-react"
+import { AppIdentityMark } from "@/components/app-identity-mark"
 import { SelectWithSearch } from "@/components/ui/select-with-search"
 import { Pagination } from "@/components/ui/pagination"
 import { ContentPage } from "@/components/content-page"
@@ -28,7 +29,6 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useLanguage } from "@/contexts/language-context"
 import { ALL_NAMESPACES, useNamespaces } from "@/hooks/use-namespaces"
-import { appIdentityBackground } from "@/lib/app-color"
 
 // The application dropdown's "no filter" entry. Real options use application ids, so this
 // cannot collide with one.
@@ -283,8 +283,7 @@ function PipelinesContent() {
                     label: selectedNamespace === ALL_NAMESPACES ? `${app.name} (${app.namespace})` : app.name,
                     namespace: app.namespace,
                     name: app.name,
-                    icon: app.icon,
-                    colorBackground: appIdentityBackground(app),
+                    icon: <AppIdentityMark seed={app} />,
                   }))]}
                   // The dropdown re-runs this with an empty query as soon as it opens and shows
                   // the result in place of `options`, so the "all" entry has to be in it too or
@@ -296,8 +295,7 @@ function PipelinesContent() {
                       label: selectedNamespace === ALL_NAMESPACES ? `${app.name} (${app.namespace})` : app.name,
                       namespace: app.namespace,
                       name: app.name,
-                      icon: app.icon,
-                      colorBackground: appIdentityBackground(app),
+                      icon: <AppIdentityMark seed={app} />,
                     }))
                     return query ? found : [{ value: ALL_APPS, label: t("pipelines.allApps") }, ...found]
                   }}

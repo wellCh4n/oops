@@ -2,7 +2,7 @@
 
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { useForm } from "react-hook-form"
+import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { AppIconPicker } from "@/components/ui/app-icon-picker"
+import { AppIdentityMark } from "@/components/app-identity-mark"
 import { createApplication } from "@/lib/api/applications"
 import { getCreateApplicationSchema, CreateApplicationFormValues } from "../schema"
 import { useLanguage } from "@/contexts/language-context"
@@ -61,6 +62,8 @@ export function ApplicationCreateDialog({
       icon: "",
     },
   })
+
+  const namespace = useWatch({ control: form.control, name: "namespace" })
 
   useEffect(() => {
     if (!open) {
@@ -124,7 +127,11 @@ export function ApplicationCreateDialog({
                       control={form.control}
                       name="icon"
                       render={({ field: iconField }) => (
-                        <AppIconPicker value={iconField.value} onValueChange={iconField.onChange} />
+                        <AppIconPicker
+                          value={iconField.value}
+                          onValueChange={iconField.onChange}
+                          fallback={field.value.trim() ? <AppIdentityMark seed={{ name: field.value, namespace }} /> : undefined}
+                        />
                       )}
                     />
                     <FormControl>

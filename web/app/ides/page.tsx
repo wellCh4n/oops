@@ -14,6 +14,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import { LocalTime } from "@/components/ui/local-time"
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible"
+import { AppIdentityMark } from "@/components/app-identity-mark"
 import { SelectWithSearch } from "@/components/ui/select-with-search"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
@@ -31,7 +32,6 @@ import { usePolling } from "@/hooks/use-polling"
 import { ApplicationEnvironmentSelector } from "@/app/apps/components/application-environment-selector"
 import { listIDEs, createIDE, deleteIDE, getDefaultIDEConfig, IDEInstance } from "@/lib/api/ide"
 import { Application, ApplicationEnvironment, ApplicationSourceType } from "@/lib/api/types"
-import { appIdentityBackground } from "@/lib/app-color"
 
 export default function IDEPage() {
   return (
@@ -263,8 +263,7 @@ function IDEPageContent() {
                   label: selectedNamespace === ALL_NAMESPACES ? `${app.name} (${app.namespace})` : app.name,
                   namespace: app.namespace,
                   name: app.name,
-                  icon: app.icon,
-                  colorBackground: appIdentityBackground(app),
+                  icon: <AppIdentityMark seed={app} />,
                 }))}
                 onSearch={async (query) => {
                   const res = await getApplications(selectedNamespace, query || undefined, 1, 20)
@@ -273,8 +272,7 @@ function IDEPageContent() {
                     label: selectedNamespace === ALL_NAMESPACES ? `${app.name} (${app.namespace})` : app.name,
                     namespace: app.namespace,
                     name: app.name,
-                    icon: app.icon,
-                    colorBackground: appIdentityBackground(app),
+                    icon: <AppIdentityMark seed={app} />,
                   }))
                 }}
                 placeholder={t("ide.page.selectApp")}
