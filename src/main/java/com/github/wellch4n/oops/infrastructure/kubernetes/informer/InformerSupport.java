@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.infrastructure.kubernetes.informer;
 
+import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesNodeAffinities;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesRuntimeSpecs;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PipelineBuildPod;
 import io.fabric8.kubernetes.api.model.Container;
@@ -112,8 +113,15 @@ final class InformerSupport {
             StatefulSetSpec minimalSpec = new StatefulSetSpec();
             minimalSpec.setReplicas(spec.getReplicas());
             if (spec.getTemplate() != null && spec.getTemplate().getSpec() != null) {
+                PodSpec originalPodSpec = spec.getTemplate().getSpec();
                 PodSpec minimalPodSpec = new PodSpec();
-                List<Container> containers = spec.getTemplate().getSpec().getContainers();
+                String serviceAccountName = StringUtils.isNotBlank(originalPodSpec.getServiceAccountName())
+                        ? originalPodSpec.getServiceAccountName()
+                        : originalPodSpec.getServiceAccount();
+                minimalPodSpec.setServiceAccountName(serviceAccountName);
+                minimalPodSpec.setPriorityClassName(originalPodSpec.getPriorityClassName());
+                minimalPodSpec.setAffinity(KubernetesNodeAffinities.trimForCache(originalPodSpec.getAffinity()));
+                List<Container> containers = originalPodSpec.getContainers();
                 if (containers != null) {
                     minimalPodSpec.setContainers(containers.stream()
                             .filter(Objects::nonNull)

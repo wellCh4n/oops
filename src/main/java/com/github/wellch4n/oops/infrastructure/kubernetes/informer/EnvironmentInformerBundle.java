@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.infrastructure.kubernetes.informer;
 
+import com.github.wellch4n.oops.application.event.ApplicationExpertConfigChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationRuntimeSpecChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
 import com.github.wellch4n.oops.application.event.PipelineBuildJobEvent;
@@ -49,6 +50,8 @@ final class EnvironmentInformerBundle implements AutoCloseable {
         void onApplicationWorkloadEvent(ApplicationWorkloadEvent event);
 
         void onApplicationRuntimeSpecChanged(ApplicationRuntimeSpecChangedEvent event);
+
+        void onApplicationExpertConfigChanged(ApplicationExpertConfigChangedEvent event);
     }
 
     private final String environmentName;

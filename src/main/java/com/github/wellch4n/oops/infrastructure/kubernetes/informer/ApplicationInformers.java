@@ -1,8 +1,10 @@
 package com.github.wellch4n.oops.infrastructure.kubernetes.informer;
 
+import com.github.wellch4n.oops.application.event.ApplicationExpertConfigChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationRuntimeSpecChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
 import com.github.wellch4n.oops.domain.shared.OopsTypes;
+import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesExpertConfigs;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesRuntimeSpecs;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PodStates;
 import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.StatefulSetProcessor;
@@ -197,6 +199,9 @@ final class ApplicationInformers {
                 if (hasRuntimeSpecChanged(oldSts, newSts)) {
                     emitRuntimeSpecChangedEvent(newSts);
                 }
+                if (hasExpertConfigChanged(oldSts, newSts)) {
+                    emitExpertConfigChangedEvent(newSts);
+                }
             }
 
             @Override
@@ -275,6 +280,44 @@ final class ApplicationInformers {
         });
     }
 
+    private void emitExpertConfigChangedEvent(StatefulSet statefulSet) {
+        if (closed.get() || hooks == null || statefulSet == null || statefulSet.getMetadata() == null) {
+            return;
+        }
+        String namespace = statefulSet.getMetadata().getNamespace();
+        String name = statefulSet.getMetadata().getName();
+        if (StringUtils.isAnyBlank(namespace, name)) {
+            return;
+        }
+        String key = InformerSupport.appKey(namespace, name);
+        InformerSupport.dispatch(dispatchExecutor, () -> {
+            if (closed.get()) {
+                return;
+            }
+            StatefulSet cached = applicationStatefulSets != null && applicationStatefulSets.getStore() != null
+                    ? applicationStatefulSets.getStore().getByKey(key)
+                    : null;
+            StatefulSet source = pickNewerStatefulSet(cached, statefulSet);
+            KubernetesExpertConfigs.Snapshot snapshot = KubernetesExpertConfigs.extract(source);
+            if (snapshot == null || source.getMetadata() == null) {
+                return;
+            }
+            ApplicationExpertConfigChangedEvent event = new ApplicationExpertConfigChangedEvent(
+                    environmentName,
+                    namespace,
+                    name,
+                    source.getMetadata().getUid(),
+                    source.getMetadata().getGeneration(),
+                    snapshot.serviceAccountName(),
+                    snapshot.priorityManaged(),
+                    snapshot.priority(),
+                    snapshot.nodeNamesManaged(),
+                    snapshot.nodeNames()
+            );
+            hooks.onApplicationExpertConfigChanged(event);
+        });
+    }
+
     private void emitWorkloadEvent(Pod pod) {
         if (closed.get() || hooks == null || pod == null || pod.getMetadata() == null) {
             return;
@@ -304,6 +347,18 @@ final class ApplicationInformers {
         }
         KubernetesRuntimeSpecs.Snapshot oldSnapshot = KubernetesRuntimeSpecs.extract(oldSts);
         KubernetesRuntimeSpecs.Snapshot newSnapshot = KubernetesRuntimeSpecs.extract(newSts);
+        if (oldSnapshot == null || newSnapshot == null) {
+            return false;
+        }
+        return !oldSnapshot.equals(newSnapshot);
+    }
+
+    static boolean hasExpertConfigChanged(StatefulSet oldSts, StatefulSet newSts) {
+        if (oldSts == null || newSts == null) {
+            return false;
+        }
+        KubernetesExpertConfigs.Snapshot oldSnapshot = KubernetesExpertConfigs.extract(oldSts);
+        KubernetesExpertConfigs.Snapshot newSnapshot = KubernetesExpertConfigs.extract(newSts);
         if (oldSnapshot == null || newSnapshot == null) {
             return false;
         }

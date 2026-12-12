@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.application.service;
 
+import com.github.wellch4n.oops.application.event.ApplicationExpertConfigChangedEvent;
 import com.github.wellch4n.oops.application.event.ApplicationRuntimeSpecChangedEvent;
 import com.github.wellch4n.oops.application.port.ApplicationExpertConfigGateway;
 import com.github.wellch4n.oops.application.port.ApplicationMetricsGateway;
@@ -437,16 +438,60 @@ public class ApplicationService {
     }
 
     public Boolean updateApplicationExpertConfig(String namespace, String appName, ApplicationConfigDto.ExpertConfig request) {
-        Application application = requireAggregate(namespace, appName);
-        List<ApplicationExpertConfig.EnvironmentConfig> existingConfigs = application.expertEnvironmentConfigs();
         List<ApplicationExpertConfig.EnvironmentConfig> newConfigs = request.environmentConfigs() != null
                 ? request.environmentConfigs().stream().map(ApplicationConfigDto.ExpertEnvironmentConfig::toDomain).toList()
                 : Collections.emptyList();
         validateScheduledRestartCrons(newConfigs);
-        application.updateExpertEnvironmentConfigs(newConfigs);
-        applicationRepository.saveAggregate(application);
-        applyExpertConfigUpdates(namespace, appName, application.expertEnvironmentConfigs(), existingConfigs);
+
+        AtomicReference<List<ApplicationExpertConfig.EnvironmentConfig>> existingConfigsRef =
+                new AtomicReference<>(Collections.emptyList());
+        ApplicationRepository.ExpertConfigUpdateResult result = applicationRepository.updateExpertConfigLocked(
+                namespace,
+                appName,
+                current -> {
+                    existingConfigsRef.set(current != null ? current.copyEnvironmentConfigs() : Collections.emptyList());
+                    ApplicationExpertConfig target = current != null ? current : new ApplicationExpertConfig();
+                    target.setEnvironmentConfigs(newConfigs);
+                    return target;
+                });
+
+        if (!result.applicationFound()) {
+            throw new BizException("Application not found");
+        }
+
+        List<ApplicationExpertConfig.EnvironmentConfig> updatedConfigs = result.expertConfig() != null
+                && result.expertConfig().getEnvironmentConfigs() != null
+                ? result.expertConfig().getEnvironmentConfigs()
+                : Collections.emptyList();
+        applyExpertConfigUpdates(namespace, appName, updatedConfigs, existingConfigsRef.get());
         return true;
+    }
+
+    /**
+     * Reconciles a single environment's cluster-backed expert config ({@code serviceAccountName}, OOPS-managed
+     * {@code priority}, and OOPS-managed {@code nodeNames}) back into persistence when the live cluster StatefulSet
+     * changed out of band. Returns {@code true} when persisted values were updated, or {@code false} when the
+     * application does not exist or already matches the cluster values.
+     */
+    public boolean syncExpertConfigFromRuntime(ApplicationExpertConfigChangedEvent event) {
+        if (event == null || StringUtils.isAnyBlank(event.environment(), event.namespace(), event.applicationName())) {
+            return false;
+        }
+        ApplicationRepository.ExpertConfigUpdateResult result = applicationRepository.updateExpertConfigLocked(
+                event.namespace(),
+                event.applicationName(),
+                current -> {
+                    ApplicationExpertConfig target = current != null ? current : new ApplicationExpertConfig();
+                    boolean changed = target.syncEnvironmentConfig(
+                            event.environment(),
+                            event.serviceAccountName(),
+                            event.priorityManaged(),
+                            event.priority(),
+                            event.nodeNamesManaged(),
+                            event.nodeNames());
+                    return changed ? target : null;
+                });
+        return result.updated();
     }
 
     private void validateScheduledRestartCrons(List<ApplicationExpertConfig.EnvironmentConfig> configs) {
@@ -466,13 +511,14 @@ public class ApplicationService {
                     .filter(existingConfig -> existingConfig.getEnvironment().equals(config.getEnvironment()))
                     .findFirst().orElse(null);
 
-            boolean serviceAccountChanged = !StringUtils.equals(
-                    config.getServiceAccountName(), existing != null ? existing.getServiceAccountName() : null);
+            boolean serviceAccountChanged = !Objects.equals(
+                    ApplicationExpertConfig.normalizeServiceAccountName(config.getServiceAccountName()),
+                    ApplicationExpertConfig.normalizeServiceAccountName(existing != null ? existing.getServiceAccountName() : null));
             boolean priorityChanged = ApplicationPriority.fromValue(config.getPriority())
                     != ApplicationPriority.fromValue(existing != null ? existing.getPriority() : null);
             boolean nodeNamesChanged = !Objects.equals(
-                    normalizeNodeNames(config.getNodeNames()),
-                    normalizeNodeNames(existing != null ? existing.getNodeNames() : null));
+                    ApplicationExpertConfig.normalizeNodeNames(config.getNodeNames()),
+                    ApplicationExpertConfig.normalizeNodeNames(existing != null ? existing.getNodeNames() : null));
             if (!serviceAccountChanged && !priorityChanged && !nodeNamesChanged) continue;
 
             try {
@@ -483,22 +529,6 @@ public class ApplicationService {
                 log.warn("Failed to apply expert config for app={} env={}: {}", appName, config.getEnvironment(), exception.getMessage());
             }
         }
-    }
-
-    /**
-     * Normalizes a node-name list for change detection: null and empty both collapse to an empty list
-     * (both mean "no node constraint"), and ordering is ignored so reordering the same set of nodes
-     * is not treated as a change.
-     */
-    private List<String> normalizeNodeNames(List<String> nodeNames) {
-        if (nodeNames == null) {
-            return Collections.emptyList();
-        }
-        return nodeNames.stream()
-                .filter(StringUtils::isNotBlank)
-                .distinct()
-                .sorted()
-                .toList();
     }
 
     private ApplicationExpertConfig defaultExpertConfig(String namespace, String name) {
