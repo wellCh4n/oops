@@ -1,6 +1,7 @@
 const sidebar = {
   "sidebar.collapse": "Collapse",
   "sidebar.expand": "Expand Sidebar",
+  "sidebar.resize": "Drag to resize, double-click to reset",
   "sidebar.collapseGroup": "Collapse group",
   "sidebar.expandGroup": "Expand group",
   "sidebar.more": "More",

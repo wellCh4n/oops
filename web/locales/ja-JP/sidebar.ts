@@ -1,6 +1,7 @@
 const sidebar = {
   "sidebar.collapse": "折りたたむ",
   "sidebar.expand": "サイドバーを展開",
+  "sidebar.resize": "ドラッグして幅を調整、ダブルクリックでリセット",
   "sidebar.collapseGroup": "グループを折りたたむ",
   "sidebar.expandGroup": "グループを展開",
   "sidebar.more": "その他",
