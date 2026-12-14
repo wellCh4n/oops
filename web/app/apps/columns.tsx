@@ -1,5 +1,6 @@
 "use client"
 
+import { useRef } from "react"
 import Link from "next/link"
 import { ColumnDef } from "@tanstack/react-table"
 import { Pencil, Rocket, Activity, GitBranch, ArrowRight, Loader2 } from "lucide-react"
@@ -75,6 +76,37 @@ function DeployingMark({
   )
 }
 
+// Shows the full description in a tooltip only when the single-line cell actually truncates.
+function DescriptionCell({ description }: { description: string }) {
+  const textRef = useRef<HTMLSpanElement>(null)
+
+  return (
+    <Tooltip
+      onOpenChange={(nextOpen, eventDetails) => {
+        if (!nextOpen) return
+        const el = textRef.current
+        if (!el || el.scrollWidth <= el.clientWidth) {
+          eventDetails.cancel()
+        }
+      }}
+    >
+      <TooltipTrigger
+        render={
+          <span
+            ref={textRef}
+            className="inline-block max-w-48 truncate align-middle cursor-default"
+          />
+        }
+      >
+        {description}
+      </TooltipTrigger>
+      <TooltipContent>
+        <p className="max-w-sm whitespace-pre-wrap">{description}</p>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 export const getColumns = (t: (key: string) => string): ColumnDef<Application>[] => [
   {
     accessorKey: "name",
@@ -101,16 +133,7 @@ export const getColumns = (t: (key: string) => string): ColumnDef<Application>[]
     cell: ({ row }) => {
       const desc = row.original.description
       if (!desc) return null
-      return (
-        <Tooltip>
-          <TooltipTrigger render={<span className="inline-block max-w-48 truncate align-middle cursor-default" />}>
-            {desc}
-          </TooltipTrigger>
-          <TooltipContent>
-            <p className="max-w-sm whitespace-pre-wrap">{desc}</p>
-          </TooltipContent>
-        </Tooltip>
-      )
+      return <DescriptionCell description={desc} />
     },
   },
   {
