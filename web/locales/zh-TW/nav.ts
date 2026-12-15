@@ -3,6 +3,7 @@ const nav = {
   "nav.nodes": "節點",
   "nav.appManagement": "應用",
   "nav.apps": "應用",
+  "nav.resources": "資源用量",
   "nav.ide": "開發環境",
   "nav.pipelines": "流水線",
   "nav.sandboxes": "沙箱",

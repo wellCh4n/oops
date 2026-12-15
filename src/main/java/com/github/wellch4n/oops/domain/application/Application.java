@@ -206,6 +206,12 @@ public class Application extends BaseAggregateRoot {
                 .orElseGet(ApplicationRuntimeSpec.EnvironmentConfig::new);
     }
 
+    public ApplicationResourceAllocation resourceAllocationFor(String environmentName) {
+        return runtimeSpec != null
+                ? runtimeSpec.allocationFor(environmentName)
+                : ApplicationResourceAllocation.UNCONFIGURED;
+    }
+
     public ApplicationRuntimeSpec.HealthCheck healthCheckOrDefault() {
         return runtimeSpec != null && runtimeSpec.getHealthCheck() != null
                 ? runtimeSpec.getHealthCheck()

@@ -3,8 +3,12 @@ package com.github.wellch4n.oops.infrastructure.persistence.jpa;
 import com.github.wellch4n.oops.application.port.repository.PageResult;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
@@ -49,6 +53,49 @@ public class ApplicationPersistenceAdapter implements com.github.wellch4n.oops.a
         }
         hydrateAggregate(application);
         return application;
+    }
+
+    @Override
+    public List<com.github.wellch4n.oops.domain.application.Application> findByEnvironmentWithRuntimeSpec(String environment) {
+        List<ApplicationEnvironment> bindings = environmentRepository.findByEnvironment(environment);
+        if (bindings.isEmpty()) {
+            return List.of();
+        }
+
+        Set<String> namespaces = new LinkedHashSet<>();
+        Set<String> names = new LinkedHashSet<>();
+        Set<String> boundKeys = new LinkedHashSet<>();
+        for (ApplicationEnvironment binding : bindings) {
+            if (binding.getNamespace() == null || binding.getApplicationName() == null) {
+                continue;
+            }
+            namespaces.add(binding.getNamespace());
+            names.add(binding.getApplicationName());
+            boundKeys.add(binding.getNamespace() + "/" + binding.getApplicationName());
+        }
+        if (boundKeys.isEmpty()) {
+            return List.of();
+        }
+
+        Map<String, com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec> specsByKey = new HashMap<>();
+        for (ApplicationRuntimeSpec spec : runtimeSpecRepository.findByNamespaceInAndApplicationNameIn(namespaces, names)) {
+            String key = spec.getNamespace() + "/" + spec.getApplicationName();
+            if (boundKeys.contains(key)) {
+                specsByKey.put(key, PersistenceMapper.toDomain(spec));
+            }
+        }
+
+        List<com.github.wellch4n.oops.domain.application.Application> result = new ArrayList<>();
+        for (Application entity : applicationRepository.findByNamespaceInAndNameIn(namespaces, names)) {
+            String key = entity.getNamespace() + "/" + entity.getName();
+            if (!boundKeys.contains(key)) {
+                continue;
+            }
+            com.github.wellch4n.oops.domain.application.Application domain = PersistenceMapper.toDomain(entity);
+            domain.setRuntimeSpec(specsByKey.get(key));
+            result.add(domain);
+        }
+        return result;
     }
 
     @Override

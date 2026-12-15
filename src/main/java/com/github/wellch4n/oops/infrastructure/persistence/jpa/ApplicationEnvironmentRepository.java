@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface ApplicationEnvironmentRepository extends CrudRepository<ApplicationEnvironment, String> {
     List<ApplicationEnvironment> findByNamespaceAndApplicationName(String namespace, String applicationName);
+    List<ApplicationEnvironment> findByEnvironment(String environment);
     void deleteByNamespaceAndApplicationName(String namespace, String applicationName);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)

@@ -3,6 +3,7 @@ const nav = {
   "nav.nodes": "Nodes",
   "nav.appManagement": "Applications",
   "nav.apps": "Apps",
+  "nav.resources": "Resource Usage",
   "nav.ide": "IDEs",
   "nav.pipelines": "Pipelines",
   "nav.sandboxes": "Sandboxes",

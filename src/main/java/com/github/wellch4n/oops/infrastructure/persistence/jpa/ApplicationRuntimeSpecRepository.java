@@ -1,6 +1,8 @@
 package com.github.wellch4n.oops.infrastructure.persistence.jpa;
 
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -12,6 +14,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface ApplicationRuntimeSpecRepository extends CrudRepository<ApplicationRuntimeSpec, String> {
     Optional<ApplicationRuntimeSpec> findByNamespaceAndApplicationName(String namespace, String applicationName);
+
+    List<ApplicationRuntimeSpec> findByNamespaceInAndApplicationNameIn(Collection<String> namespaces, Collection<String> applicationNames);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from ApplicationRuntimeSpec s where s.namespace = :namespace and s.applicationName = :applicationName")

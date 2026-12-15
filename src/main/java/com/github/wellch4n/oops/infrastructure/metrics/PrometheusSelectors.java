@@ -1,11 +1,12 @@
 package com.github.wellch4n.oops.infrastructure.metrics;
 
 import com.github.wellch4n.oops.shared.exception.BizException;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Builds the PromQL label matcher that selects one application's containers, shared by the usage charts and the
- * resource alerts so both always read the same series.
+ * Builds and parses the Kubernetes StatefulSet pod naming convention ({@code {app}-{ordinal}}) shared across the
+ * usage charts, resource alerts, and environment resource usage aggregates.
  *
  * <p>Pods are selected by name rather than by the {@code oops.app.name} label the deploy path stamps on them: kubelet
  * and cAdvisor metrics carry no pod labels, and joining against {@code kube_pod_labels} would force every user to also
@@ -21,8 +22,29 @@ final class PrometheusSelectors {
      * read another namespace's series.
      */
     private static final Pattern SAFE_NAME = Pattern.compile("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$");
+    private static final Pattern STATEFULSET_POD = Pattern.compile("^(.+)-([0-9]+)$");
+
+    static final String CONTAINER_FILTER = "container!=\"\",container!=\"POD\"";
+
+    record StatefulSetPod(String applicationName, int ordinal) {
+    }
 
     private PrometheusSelectors() {
+    }
+
+    static StatefulSetPod parseStatefulSetPod(String podName) {
+        if (podName == null || podName.isBlank()) {
+            return null;
+        }
+        Matcher matcher = STATEFULSET_POD.matcher(podName);
+        if (!matcher.matches()) {
+            return null;
+        }
+        try {
+            return new StatefulSetPod(matcher.group(1), Integer.parseInt(matcher.group(2)));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     /**
@@ -38,7 +60,7 @@ final class PrometheusSelectors {
         requireSafeName(applicationName, "application name");
         return "namespace=\"" + namespace + "\","
                 + "pod=~\"" + applicationName + "-[0-9]+\","
-                + "container!=\"\",container!=\"POD\"";
+                + CONTAINER_FILTER;
     }
 
     static void requireSafeName(String value, String what) {

@@ -1,6 +1,7 @@
 "use client"
 
 import { forwardRef, useCallback, useEffect, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import {
   Form,
   FormControl,
@@ -78,10 +79,22 @@ export const ApplicationRuntimeSpec = forwardRef<ApplicationTabHandle, Applicati
     name: "environmentConfigs",
   })
 
+  const searchParams = useSearchParams()
+  const preferredEnvironment = searchParams.get("environment") ?? ""
   const [activeTab, setActiveTab] = useState<string | undefined>(undefined)
   const [isSaving, setIsSaving] = useState(false)
   const [envsLoading, setEnvsLoading] = useState(!!(namespace && applicationName))
   const { t } = useLanguage()
+
+  const resolvePreferredEnv = useCallback(
+    (items: Array<{ environment: string }>) => {
+      if (preferredEnvironment && items.some((item) => item.environment === preferredEnvironment)) {
+        return preferredEnvironment
+      }
+      return items[0]?.environment
+    },
+    [preferredEnvironment]
+  )
 
   const buildSnapshot = useCallback((values: ApplicationRuntimeSpecFormValues = form.getValues()) => JSON.stringify({
     environmentConfigs: (values.environmentConfigs ?? []).map((config) => ({
@@ -138,18 +151,18 @@ export const ApplicationRuntimeSpec = forwardRef<ApplicationTabHandle, Applicati
     form.reset(nextValues)
     captureBaseline()
 
-    // Set active tab if not set
+    // Set active tab if not set (prefer URL ?environment= when present)
     if (newConfigs.length > 0 && !activeTab) {
-      setActiveTab(newConfigs[0].environment)
+      setActiveTab(resolvePreferredEnv(newConfigs))
     }
   }
 
   // Initialize activeTab
   useEffect(() => {
     if (fields.length > 0 && !activeTab) {
-      setActiveTab(fields[0].environment)
+      setActiveTab(resolvePreferredEnv(fields))
     }
-  }, [fields, activeTab])
+  }, [fields, activeTab, resolvePreferredEnv])
 
   async function submitForm(data: ApplicationRuntimeSpecFormValues) {
     if (!applicationId || !applicationName || !namespace) {
