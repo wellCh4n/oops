@@ -13,6 +13,7 @@ import nodes from "./nodes"
 import ns from "./ns"
 import pipelines from "./pipelines"
 import profile from "./profile"
+import resources from "./resources"
 import sandbox from "./sandbox"
 import sidebar from "./sidebar"
 import users from "./users"
@@ -34,6 +35,7 @@ const translations: Record<string, string> = {
   ...ns,
   ...pipelines,
   ...profile,
+  ...resources,
   ...sandbox,
   ...sidebar,
   ...users,

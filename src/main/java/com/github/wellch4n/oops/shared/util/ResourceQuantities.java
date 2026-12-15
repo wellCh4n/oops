@@ -55,6 +55,19 @@ public final class ResourceQuantities {
     }
 
     /**
+     * Parses a memory quantity into bytes. Bare numbers ({@code 512}) are interpreted as MiB to match OOPS's stored
+     * runtime-spec convention; suffixed quantities ({@code 1Gi}, {@code 512Mi}) use their explicit unit.
+     */
+    public static Long toMemoryBytes(String quantity) {
+        String trimmed = trimToNull(quantity);
+        if (trimmed == null) {
+            return null;
+        }
+        String normalized = PLAIN_NUMBER.matcher(trimmed).matches() ? trimmed + "Mi" : trimmed;
+        return toBytes(normalized);
+    }
+
+    /**
      * Parses a memory quantity into whole MiB. Bare numbers ({@code 512}) are interpreted as MiB to match OOPS's
      * stored runtime-spec convention; suffixed quantities ({@code 1Gi}, {@code 512Mi}) are converted to MiB.
      */

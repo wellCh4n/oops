@@ -58,6 +58,9 @@ interface ApplicationMetricsDrawerProps {
   namespace: string
   applicationName: string
   environment: string
+  initialRange?: MetricHistoryRange
+  initialAggregation?: MetricAggregation
+  notice?: string
 }
 
 /**
@@ -128,16 +131,25 @@ export function ApplicationMetricsDrawer({
   namespace,
   applicationName,
   environment,
+  initialRange = "1h",
+  initialAggregation = "avg",
+  notice,
 }: ApplicationMetricsDrawerProps) {
   const { t } = useLanguage()
-  const [range, setRange] = useState<MetricHistoryRange>("1h")
-  const [aggregation, setAggregation] = useState<MetricAggregation>("avg")
+  const [range, setRange] = useState<MetricHistoryRange>(initialRange)
+  const [aggregation, setAggregation] = useState<MetricAggregation>(initialAggregation)
   const [history, setHistory] = useState<PodMetricHistory | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [environmentSpec, setEnvironmentSpec] = useState<
     ApplicationRuntimeSpecEnvironmentConfig | null
   >(null)
+
+  useEffect(() => {
+    if (!open) return
+    setRange(initialRange)
+    setAggregation(initialAggregation)
+  }, [open, namespace, applicationName, environment, initialRange, initialAggregation])
 
   const load = useCallback(
     async (showSpinner: boolean): Promise<boolean> => {
@@ -425,6 +437,10 @@ export function ApplicationMetricsDrawer({
                 </TabsTrigger>
               </TabsList>
             </Tabs>
+
+            {notice && (
+              <span className="text-xs text-muted-foreground">{notice}</span>
+            )}
           </div>
         </DrawerHeader>
 

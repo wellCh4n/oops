@@ -407,3 +407,44 @@ export interface ApplicationServiceEnvironmentConfig {
   // Read-only. Tells the UI a password is already stored — the hash itself is never returned.
   basicAuthPasswordSet?: boolean
 }
+
+export type ResourceUsageRange = "1h" | "6h" | "24h" | "7d"
+
+export interface ApplicationResourceUsage {
+  namespace: string
+  applicationName: string
+  description?: string | null
+  icon?: string | null
+  owner?: string | null
+  ownerName?: string | null
+  replicas?: number | null
+  reportedPods: number
+  cpuAllocatedMillis?: number | null
+  cpuRequestMillis?: number | null
+  cpuLimitMillis?: number | null
+  cpuAllocatedFromLimit: boolean
+  cpuAvgMillis?: number | null
+  cpuPeakMillis?: number | null
+  cpuAvgUtilizationPercent?: number | null
+  cpuPeakUtilizationPercent?: number | null
+  cpuAvgIdleMillis?: number | null
+  cpuPeakIdleMillis?: number | null
+  memoryAllocatedBytes?: number | null
+  memoryRequestBytes?: number | null
+  memoryLimitBytes?: number | null
+  memoryAllocatedFromLimit: boolean
+  memoryAvgBytes?: number | null
+  memoryPeakBytes?: number | null
+  memoryAvgUtilizationPercent?: number | null
+  memoryPeakUtilizationPercent?: number | null
+  memoryAvgIdleBytes?: number | null
+  memoryPeakIdleBytes?: number | null
+}
+
+export interface EnvironmentResourceUsageReport {
+  environment: string
+  range: string
+  clusterCpuAllocatableMillis?: number | null
+  clusterMemoryAllocatableBytes?: number | null
+  applications: ApplicationResourceUsage[]
+}

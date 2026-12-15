@@ -1,4 +1,4 @@
-import { LayoutGrid, Users, Server, Layers, GitBranch, HardDrive, SquareCode, Globe, Box, BookOpen, Image, Plug, type LucideIcon } from "lucide-react"
+import { LayoutGrid, Users, Server, Layers, GitBranch, HardDrive, SquareCode, Globe, Box, BookOpen, Image, Plug, Gauge, type LucideIcon } from "lucide-react"
 
 interface NavItem {
   title: string
@@ -52,6 +52,12 @@ export const navConfig: NavGroup[] = [
         url: "/pipelines",
         icon: GitBranch,
         match: (pathname) => pathname === "/pipelines" || pathname.startsWith("/pipelines/") || pathname.includes("/pipelines/"),
+      },
+      {
+        title: "nav.resources",
+        url: "/resources",
+        icon: Gauge,
+        match: (pathname) => pathname === "/resources" || pathname.startsWith("/resources/"),
       },
       {
         title: "nav.ide",

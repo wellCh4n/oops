@@ -12,6 +12,11 @@ import java.util.function.UnaryOperator;
 public interface ApplicationRepository {
     Application findAggregate(String namespace, String name);
 
+    /**
+     * Loads applications bound to {@code environment}, each hydrated with its {@link ApplicationRuntimeSpec}.
+     */
+    List<Application> findByEnvironmentWithRuntimeSpec(String environment);
+
     PageResult<Application> findPageByNamespaceAndKeywordOrderedByOwner(
             String namespace,
             String keyword,

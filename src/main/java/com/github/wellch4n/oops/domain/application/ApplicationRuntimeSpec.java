@@ -27,6 +27,20 @@ public class ApplicationRuntimeSpec extends BaseDomainObject {
                 .toList();
     }
 
+    public EnvironmentConfig findEnvironmentConfig(String environment) {
+        if (environment == null || environmentConfigs == null) {
+            return null;
+        }
+        return environmentConfigs.stream()
+                .filter(config -> config != null && Objects.equals(environment, config.getEnvironment()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    public ApplicationResourceAllocation allocationFor(String environment) {
+        return ApplicationResourceAllocation.from(findEnvironmentConfig(environment));
+    }
+
     /**
      * Reconciles one environment's live cluster values ({@code replicas} and CPU/memory requests/limits) into
      * {@link #environmentConfigs}, leaving every other environment and {@link #healthCheck} untouched.

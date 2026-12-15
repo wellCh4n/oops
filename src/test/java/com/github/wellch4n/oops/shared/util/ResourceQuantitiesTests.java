@@ -54,6 +54,9 @@ class ResourceQuantitiesTests {
 
         assertEquals(512L, ResourceQuantities.toMemoryMib("512"));
         assertEquals(1024L, ResourceQuantities.toMemoryMib("1Gi"));
+        assertEquals(536870912L, ResourceQuantities.toMemoryBytes("512"));
+        assertEquals(1073741824L, ResourceQuantities.toMemoryBytes("1Gi"));
+        assertNull(ResourceQuantities.toMemoryBytes(" "));
         assertTrue(ResourceQuantities.sameMemoryMib("1024", "1Gi"));
         assertTrue(ResourceQuantities.sameMemoryMib("512", "512Mi"));
         assertTrue(ResourceQuantities.sameMemoryMib(" ", null));
