@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -629,7 +630,7 @@ export default function PublishPage({ params }: PageProps) {
             {(["FULL", "CANARY"] as RolloutStrategy[]).map((strategyOption) => {
               const disabled = strategyOption === "CANARY" && !canUseCanary
               const selected = effectiveRolloutStrategy === strategyOption
-              return (
+              const card = (
                 <div
                   key={strategyOption}
                   role="button"
@@ -653,38 +654,31 @@ export default function PublishPage({ params }: PageProps) {
                         : "border-border hover:bg-accent/50 cursor-pointer"
                   )}
                 >
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium">
-                      {strategyOption === "CANARY"
-                        ? t("apps.publish.rolloutCanary")
-                        : t("apps.publish.rolloutFull")}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {strategyOption === "CANARY"
-                        ? t("apps.publish.rolloutCanaryDesc")
-                        : t("apps.publish.rolloutFullDesc")}
-                    </span>
-                  </div>
+                  <span className="text-sm font-medium">
+                    {strategyOption === "CANARY"
+                      ? t("apps.publish.rolloutCanary")
+                      : t("apps.publish.rolloutFull")}
+                  </span>
                   {selected ? (
-                    <div className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                    <div className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
                       <Check className="size-3" />
                     </div>
                   ) : (
-                    <div className="size-5 shrink-0 rounded-full border border-muted-foreground/30" />
+                    <div className="size-5 rounded-full border border-muted-foreground/30" />
                   )}
                 </div>
               )
+              if (!disabled) {
+                return card
+              }
+              return (
+                <Tooltip key={strategyOption}>
+                  <TooltipTrigger render={card} />
+                  <TooltipContent>{t("apps.publish.rolloutCanaryDisabledHint")}</TooltipContent>
+                </Tooltip>
+              )
             })}
           </div>
-          {selectedEnv && (
-            <p className="text-xs text-muted-foreground">
-              {canUseCanary
-                ? effectiveRolloutStrategy === "CANARY"
-                  ? t("apps.publish.rolloutCanaryHint").replace("{replicas}", String(selectedEnvReplicas))
-                  : t("apps.publish.rolloutFullHint").replace("{replicas}", String(selectedEnvReplicas))
-                : t("apps.publish.rolloutCanaryDisabledHint")}
-            </p>
-          )}
         </div>
 
         <div className="pt-2">
