@@ -1,13 +1,14 @@
 "use client"
 
 import { use, useState, useEffect, useRef, useMemo, useCallback, Fragment } from "react"
-import { getPipeline, deployPipeline, stopPipeline, watchPipelineSteps, streamPipelineStepLog } from "@/lib/api/pipelines"
+import { getPipeline, deployPipeline, stopPipeline, adjustPipelineRollout, watchPipelineSteps, streamPipelineStepLog } from "@/lib/api/pipelines"
 import { getApplicationStatus, getClusterDomain, watchApplicationStatus } from "@/lib/api/applications"
 import { Pipeline, ApplicationPodStatus, ClusterDomainInfo, PipelineStepStatus } from "@/lib/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConnectionLostBanner } from "@/components/connection-lost-banner"
 import { Copyable } from "@/components/ui/copyable"
+import { RolloutControlCard } from "@/components/rollout-control-card"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -168,9 +169,10 @@ export default function PipelineDetailPage({ params }: PageProps) {
   const pipelineEnvironment = pipeline?.environment
   const hasReachedDeploy =
     pipeline !== null &&
-    (pipeline.status === "DEPLOYING" || pipeline.status === "ROLLING_OUT" || pipeline.status === "SUCCEEDED")
+    (pipeline.status === "DEPLOYING" || pipeline.status === "ROLLING_OUT" || pipeline.status === "PAUSED" || pipeline.status === "SUCCEEDED")
   const shouldWatchPodStatus =
-    pipeline !== null && (pipeline.status === "DEPLOYING" || pipeline.status === "ROLLING_OUT")
+    pipeline !== null && (pipeline.status === "DEPLOYING" || pipeline.status === "ROLLING_OUT" || pipeline.status === "PAUSED")
+  const isCanaryActive = Boolean(pipeline?.rolloutActive)
 
   const fetchPipeline = useCallback(async (): Promise<boolean> => {
     try {
@@ -215,6 +217,24 @@ export default function PipelineDetailPage({ params }: PageProps) {
       toast.error(t("pipelines.stopError"))
     } finally {
       setStopping(false)
+    }
+  }
+
+  const handleAdjustRollout = async (targetReplicas: number) => {
+    try {
+      const res = await adjustPipelineRollout(namespace, name, pipelineId, targetReplicas)
+      if (res.data) {
+        setPipeline(res.data)
+      }
+      toast.success(
+        targetReplicas === 0
+          ? t("apps.pipeline.rollout.abortSubmitted")
+          : t("apps.pipeline.rollout.adjustSubmitted")
+      )
+      void fetchPipeline()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("apps.pipeline.rollout.adjustError"))
+      throw error
     }
   }
 
@@ -297,7 +317,8 @@ export default function PipelineDetailPage({ params }: PageProps) {
   // following the build or by clicking it, it shows the build summary instead of a log.
   const lastStep = stepStatuses[stepStatuses.length - 1]
   const showSummary =
-    lastStep !== undefined && viewedStep === lastStep.name && (lastStep.state === "RUNNING" || lastStep.state === "SUCCEEDED")
+    (lastStep !== undefined && viewedStep === lastStep.name && (lastStep.state === "RUNNING" || lastStep.state === "SUCCEEDED"))
+    || (stepStatuses.length === 0 && isCanaryActive && pinnedStep === null)
   const ranSteps = useMemo(() => stepStatuses.filter((step) => step.state === "SUCCEEDED" && stepDuration(step) !== ""), [stepStatuses])
   const logRows = stepLog?.step === viewedStep ? stepLog.rows : NO_ROWS
   const logError = stepLog?.step === viewedStep ? stepLog.error : null
@@ -364,7 +385,11 @@ export default function PipelineDetailPage({ params }: PageProps) {
   // is the right version, and comparing against this pipeline's own id would call it the wrong one.
   // Before a build produces an artifact the pipeline's own id is the tag it is going to get.
   const expectedTag = imageTag(pipeline?.artifact) || pipelineId
-  const statusColumns = useMemo(() => getPipelineStatusColumns(t, namespace, name, expectedTag), [t, namespace, name, expectedTag])
+  const previousRevision = pipeline?.rolloutState?.previousRevision
+  const statusColumns = useMemo(
+    () => getPipelineStatusColumns(t, namespace, name, expectedTag, isCanaryActive, previousRevision),
+    [t, namespace, name, expectedTag, isCanaryActive, previousRevision]
+  )
 
   const crashLoopPods = useMemo(
     () =>
@@ -430,6 +455,11 @@ export default function PipelineDetailPage({ params }: PageProps) {
   }
 
   const deployModeLabel = pipeline?.deployMode === "IMMEDIATE" ? t("apps.pipeline.modeImmediate") : pipeline?.deployMode === "MANUAL" ? t("apps.pipeline.modeManual") : null
+  const rolloutStrategyLabel = pipeline?.rolloutStrategy === "CANARY"
+    ? t("apps.publish.rolloutCanary")
+    : pipeline?.rolloutStrategy === "FULL"
+      ? t("apps.publish.rolloutFull")
+      : null
 
   const applicationEventSince = pipeline?.createdTime ? dayjs(pipeline.createdTime).toISOString() : undefined
 
@@ -444,7 +474,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
           />
         )}
 
-        {pipeline?.status === "ERROR" && pipeline.message && (
+        {(pipeline?.status === "ERROR" || pipeline?.status === "PAUSED") && pipeline.message && (
           <div
             role="alert"
             className="flex shrink-0 items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground"
@@ -544,6 +574,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
               )}
               {pipeline && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.createdAt")} <Badge variant="outline">{dayjs(pipeline.createdTime).format('YYYY-MM-DD HH:mm:ss')}</Badge></span>}
               {deployModeLabel && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.deployMode")} <Badge variant="outline">{deployModeLabel}</Badge></span>}
+              {rolloutStrategyLabel && !isRollback && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.rolloutStrategy")} <Badge variant="outline">{rolloutStrategyLabel}</Badge></span>}
               {pipeline?.operatorName && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.operator")} <Badge variant="outline">{pipeline.operatorName}</Badge></span>}
             </div>
           </div>
@@ -553,7 +584,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
             {pipeline?.status === "BUILD_SUCCEEDED" && !hasBuild && (
               <DeployDialog environment={pipeline.environment} onConfirm={handleDeploy} />
             )}
-            {(pipeline?.status === "RUNNING" || pipeline?.status === "DEPLOYING" || pipeline?.status === "BUILD_SUCCEEDED") && (
+            {pipeline?.canStop && (
               <AlertDialog>
                 <AlertDialogTrigger render={<Button variant="destructive" size="sm" disabled={stopping} />}>
                   <Ban className="size-4" />
@@ -563,7 +594,9 @@ export default function PipelineDetailPage({ params }: PageProps) {
                   <AlertDialogHeader>
                     <AlertDialogTitle>{t("pipelines.stopConfirmTitle")}</AlertDialogTitle>
                     <AlertDialogDescription>
-                      {t("pipelines.stopConfirmDesc")}
+                      {pipeline.status === "PAUSED"
+                        ? t("pipelines.stopPausedConfirmDesc")
+                        : t("pipelines.stopConfirmDesc")}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -675,37 +708,46 @@ export default function PipelineDetailPage({ params }: PageProps) {
                         )}
                         <div className="border-t border-console-border" />
                         {/* Where the release is now. The pipeline is polled, so this row moves on by itself. */}
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          {pipeline.status === "BUILD_SUCCEEDED" ? (
-                            <>
+                        {isCanaryActive ? (
+                          <RolloutControlCard pipeline={pipeline} onAdjust={handleAdjustRollout} />
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            {pipeline.status === "BUILD_SUCCEEDED" ? (
+                              <>
+                                <span className="flex items-center gap-2">
+                                  <Rocket className="size-4 text-console-muted" />
+                                  {t("apps.pipeline.summary.awaitingDeploy")}
+                                </span>
+                                <DeployDialog environment={pipeline.environment} onConfirm={handleDeploy} />
+                              </>
+                            ) : pipeline.status === "SUCCEEDED" ? (
                               <span className="flex items-center gap-2">
-                                <Rocket className="size-4 text-console-muted" />
-                                {t("apps.pipeline.summary.awaitingDeploy")}
+                                <CircleCheck className="size-4 text-primary" />
+                                {t("apps.pipeline.summary.released")}
                               </span>
-                              <DeployDialog environment={pipeline.environment} onConfirm={handleDeploy} />
-                            </>
-                          ) : pipeline.status === "SUCCEEDED" ? (
-                            <span className="flex items-center gap-2">
-                              <CircleCheck className="size-4 text-primary" />
-                              {t("apps.pipeline.summary.released")}
-                            </span>
-                          ) : pipeline.status === "ERROR" ? (
-                            <span className="flex items-center gap-2">
-                              <AlertTriangle className="size-4 text-destructive" />
-                              {t(statusLabel.ERROR)}
-                            </span>
-                          ) : pipeline.status === "STOPPED" ? (
-                            <span className="flex items-center gap-2">
-                              <Ban className="size-4 text-console-muted" />
-                              {t(statusLabel.STOPPED)}
-                            </span>
-                          ) : (
-                            <span className="flex items-center gap-2">
-                              <Loader2 className="size-4 animate-spin text-console-muted" />
-                              {t(statusLabel[pipeline.status] ?? pipeline.status)}
-                            </span>
-                          )}
-                        </div>
+                            ) : pipeline.status === "PAUSED" ? (
+                              <span className="flex items-center gap-2 text-warning">
+                                <Rocket className="size-4" />
+                                {t(statusLabel.PAUSED)}
+                              </span>
+                            ) : pipeline.status === "ERROR" ? (
+                              <span className="flex items-center gap-2">
+                                <AlertTriangle className="size-4 text-destructive" />
+                                {t(statusLabel.ERROR)}
+                              </span>
+                            ) : pipeline.status === "STOPPED" ? (
+                              <span className="flex items-center gap-2">
+                                <Ban className="size-4 text-console-muted" />
+                                {t(statusLabel.STOPPED)}
+                              </span>
+                            ) : (
+                              <span className="flex items-center gap-2">
+                                <Loader2 className="size-4 animate-spin text-console-muted" />
+                                {t(statusLabel[pipeline.status] ?? pipeline.status)}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -765,6 +807,11 @@ export default function PipelineDetailPage({ params }: PageProps) {
             )}
             {/* Application Status (right) */}
             <div className="flex-1 border rounded-md p-4 flex flex-col gap-3 overflow-y-auto">
+              {/* With a build, the canary rollout control lives inside the `done` step summary panel;
+                  only a pipeline without build steps (an image publish) places it here. */}
+              {pipeline && isCanaryActive && !hasBuild && (
+                <RolloutControlCard pipeline={pipeline} onAdjust={handleAdjustRollout} />
+              )}
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold">{t("apps.pipeline.runningStatus")}</h3>
                 {pipeline?.environment && (

@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.infrastructure.persistence.jpa;
 
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -50,6 +51,8 @@ public interface PipelineRepository extends JpaRepository<Pipeline, String>, Jpa
 
     boolean existsByNamespaceAndApplicationNameAndStatusIn(String namespace, String applicationName, List<PipelineStatus> statuses);
 
+    boolean existsByEnvironmentAndStatusIn(String environment, List<PipelineStatus> statuses);
+
     List<Pipeline> findByStatusIn(List<PipelineStatus> statuses);
 
     List<Pipeline> findByNamespaceAndStatusIn(String namespace, List<PipelineStatus> statuses);
@@ -60,6 +63,15 @@ public interface PipelineRepository extends JpaRepository<Pipeline, String>, Jpa
     int updateStatusIfMatch(@Param("id") String id,
                             @Param("expected") PipelineStatus expected,
                             @Param("target") PipelineStatus target);
+
+    @Modifying
+    @Transactional
+    @Query("update Pipeline p set p.status = :target where p.id = :id and p.status = :expected "
+            + "and p.rolloutState = :expectedRolloutState")
+    int updateStatusIfMatchAndRolloutState(@Param("id") String id,
+                                           @Param("expected") PipelineStatus expected,
+                                           @Param("expectedRolloutState") RolloutState expectedRolloutState,
+                                           @Param("target") PipelineStatus target);
 
     @Modifying
     @Transactional
@@ -83,6 +95,28 @@ public interface PipelineRepository extends JpaRepository<Pipeline, String>, Jpa
     int updateStatusMessageAndFinishedTimeIfMatch(@Param("id") String id,
                                                   @Param("expected") PipelineStatus expected,
                                                   @Param("target") PipelineStatus target,
+                                                  @Param("message") String message,
+                                                  @Param("finishedTime") LocalDateTime finishedTime);
+
+    @Modifying
+    @Transactional
+    @Query("update Pipeline p set p.status = :target, "
+            + "p.rolloutState = :rolloutState, p.message = :message where p.id = :id and p.status = :expected")
+    int updateStatusAndRolloutIfMatch(@Param("id") String id,
+                                      @Param("expected") PipelineStatus expected,
+                                      @Param("target") PipelineStatus target,
+                                      @Param("rolloutState") RolloutState rolloutState,
+                                      @Param("message") String message);
+
+    @Modifying
+    @Transactional
+    @Query("update Pipeline p set p.status = :target, "
+            + "p.rolloutState = :rolloutState, p.message = :message, p.finishedTime = :finishedTime "
+            + "where p.id = :id and p.status = :expected")
+    int updateStatusRolloutAndFinishedTimeIfMatch(@Param("id") String id,
+                                                  @Param("expected") PipelineStatus expected,
+                                                  @Param("target") PipelineStatus target,
+                                                  @Param("rolloutState") RolloutState rolloutState,
                                                   @Param("message") String message,
                                                   @Param("finishedTime") LocalDateTime finishedTime);
 

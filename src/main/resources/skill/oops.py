@@ -453,7 +453,7 @@ def cmd_app_config_set(client: Client, args: argparse.Namespace) -> None:
 
 # --- pipeline ---
 
-TERMINAL_STATUSES = {"SUCCEEDED", "ERROR", "STOPPED", "BUILD_SUCCEEDED"}
+TERMINAL_STATUSES = {"SUCCEEDED", "ERROR", "STOPPED", "BUILD_SUCCEEDED", "PAUSED"}
 
 
 def cmd_pipeline_ls(client: Client, args: argparse.Namespace) -> None:

@@ -28,6 +28,7 @@ const pipelines = {
   "pipelines.stopError": "Stop failed",
   "pipelines.stopConfirmTitle": "Confirm Stop Pipeline?",
   "pipelines.stopConfirmDesc": "The pipeline will be stopped and cannot be resumed. This action cannot be undone.",
+  "pipelines.stopPausedConfirmDesc": "This pipeline is paused in canary rollout. Stopping only ends the pipeline and unlocks deployments without reverting updated canary pods. To restore the previous version, use \"Revert to Previous\" in the canary control card.",
   "pipelines.stopConfirm": "Stop",
   "pipelines.stopping": "Stopping...",
   "pipelines.deploySuccess": "Deployment triggered",

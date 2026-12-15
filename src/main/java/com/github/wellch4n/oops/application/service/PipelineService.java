@@ -1,5 +1,6 @@
 package com.github.wellch4n.oops.application.service;
 
+import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
 import com.github.wellch4n.oops.application.port.PipelineJobGateway;
 import com.github.wellch4n.oops.application.port.EventStreamSink;
 import com.github.wellch4n.oops.application.port.PipelineLogStreamGateway;
@@ -10,6 +11,7 @@ import com.github.wellch4n.oops.domain.application.ApplicationAccessPolicy;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.delivery.DeploymentConcurrencyPolicy;
 import com.github.wellch4n.oops.domain.delivery.PipelineStateMachine;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.identity.User;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
@@ -47,6 +49,7 @@ public class PipelineService {
     private final PipelineStateMachine pipelineStateMachine;
     private final DeploymentConcurrencyPolicy deploymentConcurrencyPolicy;
     private final ApplicationAccessPolicy applicationAccessPolicy;
+    private final ApplicationRuntimeGateway applicationRuntimeGateway;
 
     public PipelineService(PipelineRepository pipelineRepository, EnvironmentService environmentService,
                            ApplicationRepository applicationRepository,
@@ -57,7 +60,8 @@ public class PipelineService {
                            PipelineLogStreamGateway pipelineLogStreamGateway,
                            PipelineStateMachine pipelineStateMachine,
                            DeploymentConcurrencyPolicy deploymentConcurrencyPolicy,
-                           ApplicationAccessPolicy applicationAccessPolicy) {
+                           ApplicationAccessPolicy applicationAccessPolicy,
+                           ApplicationRuntimeGateway applicationRuntimeGateway) {
         this.pipelineRepository = pipelineRepository;
         this.environmentService = environmentService;
         this.applicationRepository = applicationRepository;
@@ -69,6 +73,7 @@ public class PipelineService {
         this.pipelineStateMachine = pipelineStateMachine;
         this.deploymentConcurrencyPolicy = deploymentConcurrencyPolicy;
         this.applicationAccessPolicy = applicationAccessPolicy;
+        this.applicationRuntimeGateway = applicationRuntimeGateway;
     }
 
     /**
@@ -167,6 +172,7 @@ public class PipelineService {
         }
         return new LastSuccessfulPipelineDto(
                 lastSuccessfulPipeline.getDeployMode(),
+                lastSuccessfulPipeline.effectiveRolloutStrategy(),
                 lastSuccessfulPipeline.getPublishType(),
                 lastSuccessfulPipeline.getPublishConfig()
         );
@@ -214,6 +220,63 @@ public class PipelineService {
         return true;
     }
 
+    /**
+     * Adjusts a paused canary rollout forward ({@code targetReplicas > current}) or aborts back to {@code 0}.
+     * Only callable in {@link PipelineStatus#PAUSED}, so user adjustments and the {@code ROLLING_OUT} scan job
+     * never race on the same state.
+     */
+    public PipelineDto adjustRollout(String namespace,
+                                     String applicationName,
+                                     String id,
+                                     int targetReplicas,
+                                     String operatorUserId) {
+        Pipeline pipeline = requirePipeline(namespace, applicationName, id);
+        requireOperableApplication(namespace, applicationName, operatorUserId);
+
+        RolloutState currentState = pipeline.getRolloutState();
+        RolloutState nextState = pipeline.planRolloutAdjustment(targetReplicas);
+        if (nextState.targetReplicas() == currentState.targetReplicas()) {
+            return toPipelineResponse(pipeline);
+        }
+
+        Environment environment = requireEnvironment(pipeline.getEnvironment());
+        String previousMessage = pipeline.getMessage();
+        pipelineStateMachine.ensureCanTransition(PipelineStatus.PAUSED, PipelineStatus.DEPLOYING);
+        int claimed = pipelineRepository.updateStatusIfMatchAndRolloutState(
+                pipeline.getId(), PipelineStatus.PAUSED, currentState, PipelineStatus.DEPLOYING);
+        if (claimed == 0) {
+            throw new BizException("Pipeline state changed concurrently, please retry");
+        }
+        pipeline.markDeploying();
+
+        try {
+            applicationRuntimeGateway.applyRolloutStep(
+                    environment, namespace, applicationName, pipeline.getId(), nextState);
+        } catch (Exception exception) {
+            pipelineRepository.updateStatusAndMessageIfMatch(
+                    pipeline.getId(), PipelineStatus.DEPLOYING, PipelineStatus.PAUSED, previousMessage);
+            throw new BizException("Failed to adjust rollout: " + exception.getMessage(), exception);
+        }
+
+        pipelineStateMachine.ensureCanTransition(PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT);
+        int updated = pipelineRepository.updateStatusAndRolloutIfMatch(
+                pipeline.getId(), PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT, nextState, null);
+        if (updated == 0) {
+            throw new BizException("Pipeline state changed concurrently, please refresh");
+        }
+        pipeline.startRolloutStep(nextState);
+
+        String detail = nextState.isAborting()
+                ? "正在撤回至旧版本…"
+                : nextState.isFullRollout()
+                        ? "正在全量发布新版本（" + targetReplicas + "/" + nextState.totalReplicas() + "）…"
+                        : "正在调整灰度副本数至 " + targetReplicas + "/" + nextState.totalReplicas() + "…";
+        eventPublisher.publishEvent(PipelineNotificationEvent.of(
+                pipeline, PipelineNotificationType.ROLLING_OUT, detail
+        ));
+        return toPipelineResponse(pipeline);
+    }
+
     public String rollback(String namespace, String applicationName, String targetPipelineId, String operatorUserId) {
         Pipeline source = pipelineRepository.findByNamespaceAndApplicationNameAndId(namespace, applicationName, targetPipelineId);
         if (source == null) {
@@ -247,12 +310,15 @@ public class PipelineService {
             throw new BizException("Pipeline not found");
         }
         requireOperableApplication(namespace, applicationName, operatorUserId);
+        pipelineStateMachine.ensureCanUserStop(pipeline);
         PipelineStatus current = pipeline.getStatus();
-        pipelineStateMachine.ensureCanTransition(current, PipelineStatus.STOPPED);
 
         Environment environment = current != PipelineStatus.BUILD_SUCCEEDED
-                ? requireEnvironment(pipeline.getEnvironment())
+                ? environmentService.getEnvironment(pipeline.getEnvironment())
                 : null;
+        if (current != PipelineStatus.BUILD_SUCCEEDED && current != PipelineStatus.PAUSED && environment == null) {
+            throw new BizException("Environment not found: " + pipeline.getEnvironment());
+        }
 
         // The status read above can already be stale: the scan job may have carried a RUNNING pipeline into
         // DEPLOYING on any server since. Claim STOPPED in the database before terminating the build Job so
@@ -263,8 +329,10 @@ public class PipelineService {
             throw new BizException("Pipeline state changed concurrently, please refresh");
         }
 
-        // A built pipeline has no Job left to stop; every other stoppable status may still be building.
-        if (environment != null) {
+        // A built or paused pipeline has no build Job left to stop; every other stoppable status may still be building.
+        // For PAUSED we deliberately do NOT reset partition to 0 here — clearing partition on a healthy canary would
+        // silently promote the unconfirmed version to every replica; operators who want to revert use abort (0).
+        if (environment != null && current != PipelineStatus.PAUSED) {
             try {
                 pipelineJobGateway.stop(environment, pipeline.getName());
             } catch (Exception exception) {

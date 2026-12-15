@@ -184,7 +184,7 @@ public class NamespaceMigrationService {
         ApplicationExpertConfig.EnvironmentConfig expertConfig = application.expertEnvironmentConfigOrDefault(environmentName);
 
         artifactDeploymentExecutor.deploy(
-                pipeline, application, plan.environment(), runtimeSpec, healthCheck, serviceConfig, expertConfig);
+                pipeline, application, plan.environment(), runtimeSpec, healthCheck, serviceConfig, expertConfig, null);
 
         // Re-apply the config map now that the StatefulSet exists so it inherits the owner reference for cascade cleanup.
         if (!plan.configMaps().isEmpty()) {

@@ -8,6 +8,7 @@ import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.application.ApplicationServiceConfig;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import com.github.wellch4n.oops.domain.shared.OopsTypes;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesClients;
 import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.DeployContext;
@@ -21,11 +22,10 @@ import com.github.wellch4n.oops.infrastructure.kubernetes.task.processor.Statefu
 import io.fabric8.kubernetes.client.KubernetesClient;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-public class ArtifactDeployTask implements Callable<Boolean> {
+public class ArtifactDeployTask implements Runnable {
 
     private final Pipeline pipeline;
     private final Application application;
@@ -35,6 +35,7 @@ public class ArtifactDeployTask implements Callable<Boolean> {
     private final ApplicationServiceConfig applicationServiceConfig;
     private final ApplicationExpertConfig.EnvironmentConfig expertConfig;
     private final IngressProperties ingressConfig;
+    private final RolloutState rolloutState;
 
     private static final int SERVICE_PORT = 80;
 
@@ -44,7 +45,8 @@ public class ArtifactDeployTask implements Callable<Boolean> {
                               ApplicationRuntimeSpec.HealthCheck healthCheck,
                               ApplicationServiceConfig applicationServiceConfig,
                               ApplicationExpertConfig.EnvironmentConfig expertConfig,
-                              IngressProperties ingressConfig) {
+                              IngressProperties ingressConfig,
+                              RolloutState rolloutState) {
         this.pipeline = pipeline;
         this.application = application;
         this.environment = environment;
@@ -53,17 +55,19 @@ public class ArtifactDeployTask implements Callable<Boolean> {
         this.applicationServiceConfig = applicationServiceConfig;
         this.expertConfig = expertConfig;
         this.ingressConfig = ingressConfig;
+        this.rolloutState = rolloutState;
     }
 
     @Override
-    public Boolean call() {
+    public void run() {
         try (KubernetesClient client = KubernetesClients.from(environment.getKubernetesApiServer())) {
             DeployContext context = new DeployContext(
                     pipeline, application, environment, runtimeSpec, healthCheck,
                     applicationServiceConfig, expertConfig, ingressConfig, client, OopsConstants.PATCH_CONTEXT,
                     SERVICE_PORT, Map.of(
                             "oops.type", OopsTypes.APPLICATION.name(),
-                            "oops.app.name", application.getName())
+                            "oops.app.name", application.getName()),
+                    rolloutState
             );
 
             List<DeployProcessor> processors = List.of(
@@ -77,6 +81,5 @@ public class ArtifactDeployTask implements Callable<Boolean> {
 
             processors.forEach(processor -> processor.process(context));
         }
-        return true;
     }
 }

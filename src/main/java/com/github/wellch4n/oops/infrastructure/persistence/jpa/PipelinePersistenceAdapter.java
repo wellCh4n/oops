@@ -2,6 +2,7 @@ package com.github.wellch4n.oops.infrastructure.persistence.jpa;
 
 import com.github.wellch4n.oops.application.port.repository.PageResult;
 import com.github.wellch4n.oops.domain.delivery.PipelineStateMachine;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import io.micrometer.common.util.StringUtils;
 import java.time.LocalDateTime;
@@ -83,6 +84,11 @@ public class PipelinePersistenceAdapter implements com.github.wellch4n.oops.appl
     }
 
     @Override
+    public boolean existsByEnvironmentAndStatusIn(String environment, List<PipelineStatus> statuses) {
+        return pipelineRepository.existsByEnvironmentAndStatusIn(environment, statuses);
+    }
+
+    @Override
     public List<com.github.wellch4n.oops.domain.delivery.Pipeline> findByStatusIn(List<PipelineStatus> statuses) {
         if (statuses.isEmpty()) {
             return List.of();
@@ -114,12 +120,34 @@ public class PipelinePersistenceAdapter implements com.github.wellch4n.oops.appl
     }
 
     @Override
+    public int updateStatusIfMatchAndRolloutState(String id,
+                                                  PipelineStatus expected,
+                                                  RolloutState expectedRolloutState,
+                                                  PipelineStatus target) {
+        return pipelineRepository.updateStatusIfMatchAndRolloutState(id, expected, expectedRolloutState, target);
+    }
+
+    @Override
     public int updateStatusAndMessageIfMatch(String id, PipelineStatus expected, PipelineStatus target, String message) {
         if (PipelineStateMachine.getInstance().isTerminal(target)) {
             return pipelineRepository.updateStatusMessageAndFinishedTimeIfMatch(
                     id, expected, target, message, LocalDateTime.now());
         }
         return pipelineRepository.updateStatusAndMessageIfMatch(id, expected, target, message);
+    }
+
+    @Override
+    public int updateStatusAndRolloutIfMatch(String id,
+                                             PipelineStatus expected,
+                                             PipelineStatus target,
+                                             RolloutState rolloutState,
+                                             String message) {
+        if (PipelineStateMachine.getInstance().isTerminal(target)) {
+            return pipelineRepository.updateStatusRolloutAndFinishedTimeIfMatch(
+                    id, expected, target, rolloutState, message, LocalDateTime.now());
+        }
+        return pipelineRepository.updateStatusAndRolloutIfMatch(
+                id, expected, target, rolloutState, message);
     }
 
     @Override

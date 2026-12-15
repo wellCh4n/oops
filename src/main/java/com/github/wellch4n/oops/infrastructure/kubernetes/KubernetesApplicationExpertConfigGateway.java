@@ -55,6 +55,7 @@ public class KubernetesApplicationExpertConfigGateway implements ApplicationExpe
         var nodeAffinity = KubernetesNodeAffinities.requireNodes(expertConfig.getNodeNames());
         client.apps().statefulSets().inNamespace(namespace).withName(applicationName)
                 .edit(target -> {
+                    KubernetesRollouts.resetPartition(target);
                     target.getSpec().getTemplate().getSpec().setServiceAccountName(serviceAccountName);
                     target.getSpec().getTemplate().getSpec()
                             .setPriorityClassName(StringUtils.isNotBlank(priorityClassName) ? priorityClassName : null);

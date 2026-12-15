@@ -28,6 +28,7 @@ const pipelines = {
   "pipelines.stopError": "停止に失敗しました",
   "pipelines.stopConfirmTitle": "パイプラインを停止しますか？",
   "pipelines.stopConfirmDesc": "停止後、パイプラインは再開できません。この操作は取り消せません。",
+  "pipelines.stopPausedConfirmDesc": "このパイプラインはカナリア一時停止中です。停止するとパイプラインを終了してデプロイロックを解除しますが、更新済みのカナリアインスタンスは自動で切り戻されません。旧バージョンへ戻す場合は「旧バージョンへ戻す」を使用してください。",
   "pipelines.stopConfirm": "停止",
   "pipelines.stopping": "停止中...",
   "pipelines.deploySuccess": "公開を開始しました",

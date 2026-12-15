@@ -391,7 +391,9 @@ function PipelinesContent() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("pipelines.stopConfirmTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("pipelines.stopConfirmDesc")}
+              {stopTarget?.status === "PAUSED"
+                ? t("pipelines.stopPausedConfirmDesc")
+                : t("pipelines.stopConfirmDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

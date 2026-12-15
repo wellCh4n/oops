@@ -10,6 +10,8 @@ import com.github.wellch4n.oops.application.port.PodLogStreamGateway;
 import com.github.wellch4n.oops.application.port.repository.ApplicationRepository;
 import com.github.wellch4n.oops.application.port.repository.DomainRepository;
 import com.github.wellch4n.oops.application.port.repository.EnvironmentRepository;
+import com.github.wellch4n.oops.application.port.repository.PipelineRepository;
+import com.github.wellch4n.oops.domain.delivery.DeploymentConcurrencyPolicy;
 import com.github.wellch4n.oops.domain.application.Application;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig;
 import com.github.wellch4n.oops.domain.application.ApplicationEnvironment;
@@ -79,6 +81,8 @@ public class ApplicationService {
     private final DomainPolicy domainPolicy;
     private final DomainRepository domainRepository;
     private final PasswordEncoder passwordEncoder;
+    private final PipelineRepository pipelineRepository;
+    private final DeploymentConcurrencyPolicy deploymentConcurrencyPolicy;
 
     public ApplicationService(ApplicationRepository applicationRepository,
                               EnvironmentRepository environmentRepository,
@@ -91,7 +95,9 @@ public class ApplicationService {
                               HealthCheckPolicy healthCheckPolicy,
                               DomainPolicy domainPolicy,
                               DomainRepository domainRepository,
-                              PasswordEncoder passwordEncoder) {
+                              PasswordEncoder passwordEncoder,
+                              PipelineRepository pipelineRepository,
+                              DeploymentConcurrencyPolicy deploymentConcurrencyPolicy) {
         this.applicationRepository = applicationRepository;
         this.environmentRepository = environmentRepository;
         this.userService = userService;
@@ -104,6 +110,8 @@ public class ApplicationService {
         this.domainPolicy = domainPolicy;
         this.domainRepository = domainRepository;
         this.passwordEncoder = passwordEncoder;
+        this.pipelineRepository = pipelineRepository;
+        this.deploymentConcurrencyPolicy = deploymentConcurrencyPolicy;
     }
 
     public Application getApplication(String namespace, String name) {
@@ -185,6 +193,7 @@ public class ApplicationService {
         if (!isAdmin && !currentUserId.equals(exist.getOwner())) {
             throw new BizException("Permission denied");
         }
+        ensureNoActiveRollout(namespace, name, "Cannot delete application while a rollout is active");
 
         List<ApplicationEnvironment> environments = exist.getEnvironments() != null
                 ? exist.getEnvironments()
@@ -335,6 +344,7 @@ public class ApplicationService {
     }
 
     public Boolean updateApplicationRuntimeSpec(String namespace, String appName, ApplicationConfigDto.RuntimeSpec request) {
+        ensureNoActiveRollout(namespace, appName, "Cannot modify runtime spec while a rollout is active");
         ApplicationRuntimeSpec requested = request.toDomain();
         AtomicReference<List<ApplicationRuntimeSpec.EnvironmentConfig>> existingConfigsRef =
                 new AtomicReference<>(Collections.emptyList());
@@ -397,6 +407,13 @@ public class ApplicationService {
         return result.updated();
     }
 
+    private void ensureNoActiveRollout(String namespace, String appName, String message) {
+        deploymentConcurrencyPolicy.ensureNoActiveRollout(
+                pipelineRepository.existsByNamespaceAndApplicationNameAndStatusIn(
+                        namespace, appName, deploymentConcurrencyPolicy.rolloutLockedStatuses()),
+                message);
+    }
+
     private void applyRuntimeSpecEnvironmentConfigUpdates(String namespace,
                                                           String appName,
                                                           List<ApplicationRuntimeSpec.EnvironmentConfig> configs,
@@ -438,6 +455,7 @@ public class ApplicationService {
     }
 
     public Boolean updateApplicationExpertConfig(String namespace, String appName, ApplicationConfigDto.ExpertConfig request) {
+        ensureNoActiveRollout(namespace, appName, "Cannot modify expert config while a rollout is active");
         List<ApplicationExpertConfig.EnvironmentConfig> newConfigs = request.environmentConfigs() != null
                 ? request.environmentConfigs().stream().map(ApplicationConfigDto.ExpertEnvironmentConfig::toDomain).toList()
                 : Collections.emptyList();

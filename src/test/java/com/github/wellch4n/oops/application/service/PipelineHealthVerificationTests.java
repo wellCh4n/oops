@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
 import com.github.wellch4n.oops.application.port.ArtifactDeploymentExecutor;
 import com.github.wellch4n.oops.application.port.PipelineJobGateway;
 import com.github.wellch4n.oops.application.port.PipelineLogStreamGateway;
@@ -57,6 +58,8 @@ class PipelineHealthVerificationTests {
         PipelineJobGateway pipelineJobGateway = Mockito.mock(PipelineJobGateway.class);
         PipelineLogStreamGateway pipelineLogStreamGateway = Mockito.mock(PipelineLogStreamGateway.class);
 
+        ApplicationRuntimeGateway applicationRuntimeGateway = Mockito.mock(ApplicationRuntimeGateway.class);
+
         pipelineService = new PipelineService(
                 pipelineRepository,
                 environmentService,
@@ -64,12 +67,13 @@ class PipelineHealthVerificationTests {
                 userService,
                 eventPublisher,
                 new ArtifactDeployRunner(pipelineRepository, environmentService, eventPublisher,
-                        artifactDeploymentExecutor, PipelineStateMachine.getInstance()),
+                        artifactDeploymentExecutor, applicationRuntimeGateway, PipelineStateMachine.getInstance()),
                 pipelineJobGateway,
                 pipelineLogStreamGateway,
                 PipelineStateMachine.getInstance(),
                 new DeploymentConcurrencyPolicy(),
-                new ApplicationAccessPolicy()
+                new ApplicationAccessPolicy(),
+                applicationRuntimeGateway
         );
     }
 

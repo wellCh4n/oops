@@ -28,6 +28,7 @@ const pipelines = {
   "pipelines.stopError": "停止失败",
   "pipelines.stopConfirmTitle": "确认停止流水线？",
   "pipelines.stopConfirmDesc": "停止后流水线将无法继续执行，该操作不可撤销。",
+  "pipelines.stopPausedConfirmDesc": "当前流水线处于灰度暂停状态，停止仅会结束本次流水线并解除发布锁定，不会自动撤回已升级的灰度实例。如需还原旧版本，请使用灰度控制中的「撤回旧版本」。",
   "pipelines.stopConfirm": "确认停止",
   "pipelines.stopping": "停止中...",
   "pipelines.deploySuccess": "已触发发布",

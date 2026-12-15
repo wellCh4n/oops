@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Rocket, Upload, ExternalLink, Check } from "lucide-react"
 import { toast } from "sonner"
 import { createApplicationBuildSourceUpload, getApplication, getApplicationBuildConfig, getApplicationEnvironments, getApplicationRuntimeSpec, deployApplication, getLastSuccessfulPipeline } from "@/lib/api/applications"
-import { Application, ApplicationEnvironment, ApplicationRuntimeSpec, ApplicationSourceType, DeployMode, DeployStrategyParam, LastSuccessfulPipelineInfo } from "@/lib/api/types"
+import { Application, ApplicationEnvironment, ApplicationRuntimeSpec, ApplicationSourceType, DeployMode, DeployStrategyParam, LastSuccessfulPipelineInfo, RolloutStrategy } from "@/lib/api/types"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
@@ -65,6 +65,7 @@ export default function PublishPage({ params }: PageProps) {
   const [imageTag, setImageTag] = useState<string>("latest")
   const [lastSuccessfulPipeline, setLastSuccessfulPipeline] = useState<LastSuccessfulPipelineInfo | null>(null)
   const [deployMode, setDeployMode] = useState<DeployMode>("MANUAL")
+  const [rolloutStrategy, setRolloutStrategy] = useState<RolloutStrategy>("FULL")
   const [runtimeSpec, setRuntimeSpec] = useState<ApplicationRuntimeSpec | null>(null)
   const [showZeroReplicaConfirm, setShowZeroReplicaConfirm] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -131,6 +132,9 @@ export default function PublishPage({ params }: PageProps) {
         if (lastPipelineRes.data) {
           setLastSuccessfulPipeline(lastPipelineRes.data)
           setDeployMode(lastPipelineRes.data.deployMode)
+          if (lastPipelineRes.data.rolloutStrategy) {
+            setRolloutStrategy(lastPipelineRes.data.rolloutStrategy)
+          }
           const currentSourceType = buildConfigRes.data?.sourceType || "GIT"
           const lastPublishConfig = lastPipelineRes.data.publishConfig
           if (currentSourceType === "GIT" && lastPublishConfig?.type === "GIT") {
@@ -202,6 +206,12 @@ export default function PublishPage({ params }: PageProps) {
     void doPublish()
   }
 
+  const selectedEnvReplicas = runtimeSpec?.environmentConfigs?.find(
+    (config) => config.environment === selectedEnv
+  )?.replicas ?? 0
+  const canUseCanary = selectedEnvReplicas > 1
+  const effectiveRolloutStrategy: RolloutStrategy = canUseCanary ? rolloutStrategy : "FULL"
+
   const doPublish = async () => {
     setLoading(true)
     try {
@@ -219,6 +229,7 @@ export default function PublishPage({ params }: PageProps) {
         {
           environment: selectedEnv,
           deployMode,
+          rolloutStrategy: effectiveRolloutStrategy,
           strategy,
         }
       )
@@ -325,6 +336,13 @@ export default function PublishPage({ params }: PageProps) {
               <div className="flex flex-wrap gap-3">
                 <Skeleton className="h-12 w-[12rem] rounded-lg" />
                 <Skeleton className="h-12 w-[12rem] rounded-lg" />
+              </div>
+            </div>
+            <div className="grid gap-2">
+              <Skeleton className="h-4 w-20" />
+              <div className="flex flex-wrap gap-3">
+                <Skeleton className="h-14 w-[12rem] rounded-lg" />
+                <Skeleton className="h-14 w-[12rem] rounded-lg" />
               </div>
             </div>
             <div className="pt-2">
@@ -587,6 +605,86 @@ export default function PublishPage({ params }: PageProps) {
               )
             })}
           </div>
+        </div>
+
+        <div className="grid gap-2">
+          <Label>
+            {t("apps.publish.rolloutStrategy")}
+            {lastSuccessfulPipeline?.rolloutStrategy && canUseCanary && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRolloutStrategy(lastSuccessfulPipeline.rolloutStrategy!)
+                }}
+                className="ml-2 text-sm text-primary hover:text-primary/80 cursor-pointer"
+              >
+                {t("apps.publish.lastRolloutStrategy")}
+                {lastSuccessfulPipeline.rolloutStrategy === "CANARY"
+                  ? t("apps.publish.rolloutCanary")
+                  : t("apps.publish.rolloutFull")}
+              </button>
+            )}
+          </Label>
+          <div className="flex flex-wrap gap-3">
+            {(["FULL", "CANARY"] as RolloutStrategy[]).map((strategyOption) => {
+              const disabled = strategyOption === "CANARY" && !canUseCanary
+              const selected = effectiveRolloutStrategy === strategyOption
+              return (
+                <div
+                  key={strategyOption}
+                  role="button"
+                  tabIndex={disabled ? -1 : 0}
+                  aria-disabled={disabled}
+                  onClick={() => {
+                    if (!disabled) setRolloutStrategy(strategyOption)
+                  }}
+                  onKeyDown={(e) => {
+                    if (!disabled && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault()
+                      setRolloutStrategy(strategyOption)
+                    }
+                  }}
+                  className={cn(
+                    "rounded-lg border p-3 flex items-center justify-between transition-colors select-none gap-3 min-w-[12rem]",
+                    disabled
+                      ? "border-border bg-muted/40 text-muted-foreground cursor-not-allowed opacity-60"
+                      : selected
+                        ? "border-primary bg-primary/5 text-primary cursor-pointer"
+                        : "border-border hover:bg-accent/50 cursor-pointer"
+                  )}
+                >
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium">
+                      {strategyOption === "CANARY"
+                        ? t("apps.publish.rolloutCanary")
+                        : t("apps.publish.rolloutFull")}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {strategyOption === "CANARY"
+                        ? t("apps.publish.rolloutCanaryDesc")
+                        : t("apps.publish.rolloutFullDesc")}
+                    </span>
+                  </div>
+                  {selected ? (
+                    <div className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                      <Check className="size-3" />
+                    </div>
+                  ) : (
+                    <div className="size-5 shrink-0 rounded-full border border-muted-foreground/30" />
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          {selectedEnv && (
+            <p className="text-xs text-muted-foreground">
+              {canUseCanary
+                ? effectiveRolloutStrategy === "CANARY"
+                  ? t("apps.publish.rolloutCanaryHint").replace("{replicas}", String(selectedEnvReplicas))
+                  : t("apps.publish.rolloutFullHint").replace("{replicas}", String(selectedEnvReplicas))
+                : t("apps.publish.rolloutCanaryDisabledHint")}
+            </p>
+          )}
         </div>
 
         <div className="pt-2">

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import com.github.wellch4n.oops.application.event.PipelineNotificationEvent;
 import com.github.wellch4n.oops.application.event.PipelineNotificationType;
+import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
 import com.github.wellch4n.oops.application.port.ArtifactDeploymentExecutor;
 import com.github.wellch4n.oops.application.port.PipelineJobGateway;
 import com.github.wellch4n.oops.application.port.PipelineLogStreamGateway;
@@ -53,6 +54,7 @@ class PipelineStopTests {
 
     private PipelineRepository pipelineRepository;
     private PipelineJobGateway pipelineJobGateway;
+    private ApplicationRuntimeGateway runtimeGateway;
     private ApplicationEventPublisher eventPublisher;
     private PipelineService pipelineService;
 
@@ -60,6 +62,7 @@ class PipelineStopTests {
     void setUp() {
         pipelineRepository = mock(PipelineRepository.class);
         pipelineJobGateway = mock(PipelineJobGateway.class);
+        runtimeGateway = mock(ApplicationRuntimeGateway.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
         EnvironmentService environmentService = mock(EnvironmentService.class);
         ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
@@ -72,12 +75,13 @@ class PipelineStopTests {
                 userService,
                 eventPublisher,
                 new ArtifactDeployRunner(pipelineRepository, environmentService, eventPublisher,
-                        mock(ArtifactDeploymentExecutor.class), PipelineStateMachine.getInstance()),
+                        mock(ArtifactDeploymentExecutor.class), runtimeGateway, PipelineStateMachine.getInstance()),
                 pipelineJobGateway,
                 mock(PipelineLogStreamGateway.class),
                 PipelineStateMachine.getInstance(),
                 new DeploymentConcurrencyPolicy(),
-                new ApplicationAccessPolicy()
+                new ApplicationAccessPolicy(),
+                runtimeGateway
         );
 
         Environment environment = new Environment();
@@ -180,5 +184,18 @@ class PipelineStopTests {
         List<PipelineNotificationType> published = publishedTypes();
         assertTrue(published.contains(PipelineNotificationType.DEPLOYING));
         assertFalse(published.contains(PipelineNotificationType.ROLLING_OUT));
+    }
+
+    @Test
+    void stoppingAPausedCanaryEndsPipelineWithoutPromotingOrTouchingBuildJobs() {
+        Pipeline paused = pipelineIn(PipelineStatus.PAUSED);
+        paused.setRolloutState(new com.github.wellch4n.oops.domain.delivery.RolloutState(4, 1, "rev-1", "img:v1"));
+        when(pipelineRepository.updateStatusIfMatch(PIPELINE_ID, PipelineStatus.PAUSED, PipelineStatus.STOPPED)).thenReturn(1);
+
+        assertTrue(pipelineService.stopPipeline(NAMESPACE, APP_NAME, PIPELINE_ID, OPERATOR));
+
+        verify(runtimeGateway, never()).applyRolloutStep(any(), any(), any(), any(), any());
+        verify(pipelineJobGateway, never()).stop(any(), any());
+        assertTrue(publishedTypes().contains(PipelineNotificationType.STOPPED));
     }
 }

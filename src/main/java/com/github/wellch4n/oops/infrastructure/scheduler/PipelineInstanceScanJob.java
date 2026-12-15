@@ -1,16 +1,17 @@
 package com.github.wellch4n.oops.infrastructure.scheduler;
 
 import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
-import com.github.wellch4n.oops.application.port.ArtifactDeploymentExecutor;
 import com.github.wellch4n.oops.application.port.PipelineJobGateway;
 import com.github.wellch4n.oops.application.port.PipelineJobStatus;
 import com.github.wellch4n.oops.application.port.repository.ApplicationRepository;
 import com.github.wellch4n.oops.application.port.repository.PipelineRepository;
 import com.github.wellch4n.oops.application.dto.DeploymentHealth;
+import com.github.wellch4n.oops.application.service.ArtifactDeployRunner;
 import com.github.wellch4n.oops.domain.application.Application;
-import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.delivery.PipelineStateMachine;
+import com.github.wellch4n.oops.domain.delivery.RolloutObservation;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.application.event.ApplicationWorkloadEvent;
 import com.github.wellch4n.oops.application.event.PipelineBuildJobEvent;
@@ -20,6 +21,7 @@ import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import com.github.wellch4n.oops.infrastructure.lock.NamedLockRegistry;
 import com.github.wellch4n.oops.application.service.EnvironmentService;
+import com.github.wellch4n.oops.shared.exception.BizException;
 import com.github.wellch4n.oops.shared.exception.EnvironmentUnreachableException;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -85,7 +87,7 @@ public class PipelineInstanceScanJob {
     private final EnvironmentService environmentService;
     private final ApplicationEventPublisher eventPublisher;
     private final PipelineJobGateway pipelineJobGateway;
-    private final ArtifactDeploymentExecutor artifactDeploymentExecutor;
+    private final ArtifactDeployRunner artifactDeployRunner;
     private final PipelineStateMachine pipelineStateMachine;
     private final ApplicationRuntimeGateway applicationRuntimeGateway;
     private final NamedLockRegistry lockRegistry;
@@ -94,7 +96,7 @@ public class PipelineInstanceScanJob {
                                    PipelineRepository pipelineRepository, EnvironmentService environmentService,
                                    ApplicationEventPublisher eventPublisher,
                                    PipelineJobGateway pipelineJobGateway,
-                                   ArtifactDeploymentExecutor artifactDeploymentExecutor,
+                                   ArtifactDeployRunner artifactDeployRunner,
                                    PipelineStateMachine pipelineStateMachine,
                                    ApplicationRuntimeGateway applicationRuntimeGateway,
                                    NamedLockRegistry lockRegistry) {
@@ -103,7 +105,7 @@ public class PipelineInstanceScanJob {
         this.environmentService = environmentService;
         this.eventPublisher = eventPublisher;
         this.pipelineJobGateway = pipelineJobGateway;
-        this.artifactDeploymentExecutor = artifactDeploymentExecutor;
+        this.artifactDeployRunner = artifactDeployRunner;
         this.pipelineStateMachine = pipelineStateMachine;
         this.applicationRuntimeGateway = applicationRuntimeGateway;
         this.lockRegistry = lockRegistry;
@@ -261,36 +263,24 @@ public class PipelineInstanceScanJob {
                                 continue;
                             }
 
-                            pipelineStateMachine.ensureCanTransition(PipelineStatus.RUNNING, PipelineStatus.DEPLOYING);
-                            int claimed = pipelineRepository.updateStatusIfMatch(
-                                    pipeline.getId(), PipelineStatus.RUNNING, PipelineStatus.DEPLOYING
-                            );
-                            if (claimed == 0) {
-                                continue;
-                            }
-                            pipeline.markDeploying();
-                            eventPublisher.publishEvent(PipelineNotificationEvent.of(
-                                    pipeline, PipelineNotificationType.DEPLOYING, "发布任务已进入部署阶段。"
-                            ));
-
                             Application application = applicationRepository.findAggregate(pipeline.getNamespace(), pipeline.getApplicationName());
                             if (application == null) {
                                 throw new IllegalStateException("Application not found: "
                                         + pipeline.getNamespace() + "/" + pipeline.getApplicationName());
                             }
-                            ApplicationRuntimeSpec.EnvironmentConfig applicationRuntimeSpecEnvironmentConfig = resolveEnvironmentConfig(
-                                    application, pipeline.getEnvironment());
-                            ApplicationRuntimeSpec.HealthCheck healthCheck = application.healthCheckOrDefault();
-                            var applicationServiceConfig = application.serviceConfigOrDefault();
-                            var applicationExpertConfig = application.expertEnvironmentConfigOrDefault(pipeline.getEnvironment());
-
-                            artifactDeploymentExecutor.deploy(
-                                    pipeline, application, environment,
-                                    applicationRuntimeSpecEnvironmentConfig, healthCheck, applicationServiceConfig,
-                                    applicationExpertConfig
-                            );
-
-                            completeDeployPhase(pipeline);
+                            try {
+                                artifactDeployRunner.run(pipeline, application, PipelineStatus.RUNNING,
+                                        new ArtifactDeployRunner.Messages(
+                                                "发布任务已进入部署阶段。",
+                                                "正在等待新版本发布生效…",
+                                                "发布任务执行失败，请查看日志。",
+                                                "Deploy failed: "));
+                            } catch (BizException exception) {
+                                // ArtifactDeployRunner already transitioned DEPLOYING -> ERROR (and published FAILED)
+                                // on deploy failure, or lost the RUNNING -> DEPLOYING CAS claim.
+                                log.warn("Post-build deploy did not complete for pipeline {}: {}",
+                                        pipeline.getId(), exception.getMessage());
+                            }
                         } else if (jobStatus == PipelineJobStatus.FAILED) {
                             log.warn("Pipeline build failed: {}", pipeline.getId());
                             failBuild(pipeline, "镜像构建失败，请查看流水线日志。");
@@ -426,24 +416,42 @@ public class PipelineInstanceScanJob {
                     continue;
                 }
                 try {
+                    // Re-read after taking the per-pipeline lock: on a multi-server setup, another node
+                    // may have paused this pipeline and an operator may have adjusted or aborted it back
+                    // into ROLLING_OUT since the list query above, leaving the earlier rolloutState stale.
+                    Pipeline fresh = pipelineRepository.findByNamespaceAndApplicationNameAndId(
+                            pipeline.getNamespace(), pipeline.getApplicationName(), pipeline.getId());
+                    if (fresh == null || fresh.getStatus() != PipelineStatus.ROLLING_OUT) {
+                        lockRegistry.release(lockName(pipeline));
+                        continue;
+                    }
+                    pipeline = fresh;
+
                     Environment environment = environmentService.getEnvironment(pipeline.getEnvironment());
                     if (environment == null) {
                         throw new IllegalStateException("Environment not found: " + pipeline.getEnvironment());
                     }
 
+                    RolloutState rolloutState = pipeline.getRolloutState();
                     DeploymentHealth health = applicationRuntimeGateway.getDeploymentHealth(
-                            environment, pipeline.getNamespace(), pipeline.getApplicationName(), pipeline.getId());
+                            environment, pipeline.getNamespace(), pipeline.getApplicationName(),
+                            pipeline.getId(), rolloutState);
 
-                    if (health.workloadMissing()) {
-                        failRollout(pipeline, "新版本部署失败：StatefulSet 不存在。");
-                    } else if (health.hasFailure()) {
-                        failRollout(pipeline, "新版本部署失败：" + health.failureReason());
-                    } else if (health.rolloutComplete()) {
-                        succeedRollout(pipeline);
-                    } else if (health.notReadyLongerThan(Instant.now(), ROLLOUT_TIMEOUT)) {
-                        failRollout(pipeline, "发布生效超时，新版本未在规定时间内就绪。");
+                    RolloutObservation observation = health.toObservation(Instant.now(), ROLLOUT_TIMEOUT);
+                    switch (pipeline.evaluateRollout(observation)) {
+                        case WAIT -> { }
+                        case PAUSE -> pauseRollout(pipeline);
+                        case PAUSE_WITH_ERROR -> pauseRolloutWithFailure(pipeline, failureMessageOf(health));
+                        case SUCCEED -> succeedRollout(pipeline);
+                        case SUCCEED_NO_CHANGE -> {
+                            applicationRuntimeGateway.applyRolloutStep(
+                                    environment, pipeline.getNamespace(), pipeline.getApplicationName(),
+                                    pipeline.getId(), rolloutState.withFull());
+                            succeedNoChangeRollout(pipeline);
+                        }
+                        case ABORTED -> completeAbortRollout(pipeline);
+                        case FAIL -> failRollout(pipeline, failureMessageOf(health));
                     }
-                    // otherwise: still rolling out, leave ROLLING_OUT for the next tick
                 } catch (Exception exception) {
                     log.error("Error rolling out pipeline instance {}: {}", pipeline.getId(), exception.getMessage(), exception);
                 } finally {
@@ -470,6 +478,21 @@ public class PipelineInstanceScanJob {
             return;
         }
         try {
+            if (pipeline.isCanaryAdjustmentDeploying()) {
+                String message = "灰度调整过程中断，已退回暂停状态，请核对后继续放量或撤回旧版本。";
+                pipelineStateMachine.ensureCanTransition(PipelineStatus.DEPLOYING, PipelineStatus.PAUSED);
+                int updated = pipelineRepository.updateStatusAndMessageIfMatch(
+                        pipeline.getId(), PipelineStatus.DEPLOYING, PipelineStatus.PAUSED, message);
+                if (updated > 0) {
+                    log.warn("Canary adjustment for pipeline {} stayed DEPLOYING for over {}; returning to PAUSED",
+                            pipeline.getId(), DEPLOY_TIMEOUT);
+                    pipeline.markPaused(message);
+                    eventPublisher.publishEvent(PipelineNotificationEvent.of(
+                            pipeline, PipelineNotificationType.FAILED, message
+                    ));
+                }
+                return;
+            }
             String message = "部署过程中断，未能进入发布阶段。";
             pipelineStateMachine.ensureCanTransition(PipelineStatus.DEPLOYING, PipelineStatus.ERROR);
             int updated = pipelineRepository.updateStatusAndMessageIfMatch(
@@ -499,7 +522,7 @@ public class PipelineInstanceScanJob {
     }
 
     private void releaseWhenFinished(Pipeline pipeline) {
-        if (pipeline.finished()) {
+        if (pipeline.finished() || pipeline.getStatus() == PipelineStatus.PAUSED) {
             lockRegistry.release(lockName(pipeline));
         }
     }
@@ -524,6 +547,69 @@ public class PipelineInstanceScanJob {
         return PIPELINE_LOCK_PREFIX + pipeline.getId();
     }
 
+    private static String failureMessageOf(DeploymentHealth health) {
+        if (health.workloadMissing()) {
+            return "新版本部署失败：StatefulSet 不存在。";
+        }
+        if (health.hasFailure()) {
+            return "新版本部署失败：" + health.failureReason();
+        }
+        return "发布生效超时，新版本未在规定时间内就绪。";
+    }
+
+    private void pauseRollout(Pipeline pipeline) {
+        RolloutState rolloutState = pipeline.getRolloutState();
+        pipelineStateMachine.ensureCanTransition(PipelineStatus.ROLLING_OUT, PipelineStatus.PAUSED);
+        int updated = pipelineRepository.updateStatusAndMessageIfMatch(
+                pipeline.getId(), PipelineStatus.ROLLING_OUT, PipelineStatus.PAUSED, null);
+        if (updated > 0) {
+            pipeline.markPaused(null);
+            eventPublisher.publishEvent(PipelineNotificationEvent.of(
+                    pipeline,
+                    PipelineNotificationType.ROLLOUT_PAUSED,
+                    "灰度发布已就绪（" + rolloutState.targetReplicas() + "/" + rolloutState.totalReplicas()
+                            + " 副本），请验证后继续调整发布进度。"
+            ));
+        }
+    }
+
+    private void pauseRolloutWithFailure(Pipeline pipeline, String message) {
+        pipelineStateMachine.ensureCanTransition(PipelineStatus.ROLLING_OUT, PipelineStatus.PAUSED);
+        int updated = pipelineRepository.updateStatusAndMessageIfMatch(
+                pipeline.getId(), PipelineStatus.ROLLING_OUT, PipelineStatus.PAUSED, message);
+        if (updated > 0) {
+            pipeline.markPaused(message);
+            eventPublisher.publishEvent(PipelineNotificationEvent.of(
+                    pipeline, PipelineNotificationType.FAILED, message + " 灰度已暂停，可查看日志后撤回旧版本。"
+            ));
+        }
+    }
+
+    private void completeAbortRollout(Pipeline pipeline) {
+        String message = "已撤回至旧版本。";
+        pipelineStateMachine.ensureCanCompleteAbort(pipeline.getStatus(), pipeline.getRolloutState());
+        int updated = pipelineRepository.updateStatusAndMessageIfMatch(
+                pipeline.getId(), PipelineStatus.ROLLING_OUT, PipelineStatus.STOPPED, message);
+        if (updated > 0) {
+            pipeline.markAborted(message);
+            eventPublisher.publishEvent(PipelineNotificationEvent.of(
+                    pipeline, PipelineNotificationType.STOPPED, message
+            ));
+        }
+    }
+
+    private void succeedNoChangeRollout(Pipeline pipeline) {
+        pipelineStateMachine.ensureCanTransition(PipelineStatus.ROLLING_OUT, PipelineStatus.SUCCEEDED);
+        int updated = pipelineRepository.updateStatusAndRolloutIfMatch(
+                pipeline.getId(), PipelineStatus.ROLLING_OUT, PipelineStatus.SUCCEEDED, null, null);
+        if (updated > 0) {
+            pipeline.completeNoChangeRollout();
+            eventPublisher.publishEvent(PipelineNotificationEvent.of(
+                    pipeline, PipelineNotificationType.SUCCEEDED, "应用已经成功发布。"
+            ));
+        }
+    }
+
     private void succeedRollout(Pipeline pipeline) {
         pipelineStateMachine.ensureCanTransition(PipelineStatus.ROLLING_OUT, PipelineStatus.SUCCEEDED);
         int updated = pipelineRepository.updateStatusIfMatch(
@@ -546,29 +632,5 @@ public class PipelineInstanceScanJob {
                     pipeline, PipelineNotificationType.FAILED, message
             ));
         }
-    }
-
-    /**
-     * Completes the deploy phase after the artifact is applied: moves to ROLLING_OUT, then the
-     * scan job observes Kubernetes rollout state and decides SUCCEEDED/ERROR.
-     */
-    private void completeDeployPhase(Pipeline pipeline) {
-        pipelineStateMachine.ensureCanTransition(PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT);
-        int updated = pipelineRepository.updateStatusIfMatch(
-                pipeline.getId(), PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT);
-        if (updated == 0) {
-            // Stopped from some server while the artifact was being applied: the rollout is no longer this
-            // pipeline's to report on, though the workload is updated regardless.
-            log.info("Pipeline {} left DEPLOYING while its artifact was applied; not entering rollout", pipeline.getId());
-            return;
-        }
-        pipeline.markRollingOut();
-        eventPublisher.publishEvent(PipelineNotificationEvent.of(
-                pipeline, PipelineNotificationType.ROLLING_OUT, "正在等待新版本发布生效…"
-        ));
-    }
-
-    private ApplicationRuntimeSpec.EnvironmentConfig resolveEnvironmentConfig(Application application, String environmentName) {
-        return application.runtimeEnvironmentConfigOrDefault(environmentName);
     }
 }

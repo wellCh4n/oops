@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.github.wellch4n.oops.application.dto.DeployCommand;
 import com.github.wellch4n.oops.application.dto.GitDeployStrategyParam;
 import com.github.wellch4n.oops.application.dto.ImageDeployStrategyParam;
+import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
 import com.github.wellch4n.oops.application.port.ArtifactDeploymentExecutor;
 import com.github.wellch4n.oops.application.port.PipelineBuildExecutor;
 import com.github.wellch4n.oops.application.port.repository.ApplicationRepository;
@@ -74,7 +75,7 @@ class DeploymentServiceImagePublishTests {
                 new ApplicationAccessPolicy(),
                 userService,
                 new ArtifactDeployRunner(pipelineRepository, environmentService, eventPublisher,
-                        artifactDeploymentExecutor, PipelineStateMachine.getInstance()));
+                        artifactDeploymentExecutor, mock(ApplicationRuntimeGateway.class), PipelineStateMachine.getInstance()));
 
         Application application = new Application();
         application.setName(APP_NAME);
@@ -118,7 +119,7 @@ class DeploymentServiceImagePublishTests {
         assertEquals(PipelineTriggerType.RELEASE, pipeline.getTriggerType());
         assertEquals(new ImagePublishConfig("ghcr.io/org/demo", "1.2.3"), pipeline.getPublishConfig());
 
-        verify(artifactDeploymentExecutor).deploy(eq(pipeline), any(), any(), any(), any(), any(), any());
+        verify(artifactDeploymentExecutor).deploy(eq(pipeline), any(), any(), any(), any(), any(), any(), any());
         verify(pipelineRepository).updateStatusIfMatch(NEW_ID, PipelineStatus.INITIALIZED, PipelineStatus.DEPLOYING);
         verify(pipelineRepository).updateStatusIfMatch(NEW_ID, PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT);
         assertEquals(PipelineStatus.ROLLING_OUT, pipeline.getStatus());
@@ -130,7 +131,7 @@ class DeploymentServiceImagePublishTests {
                 new DeployCommand(ENV, DeployMode.MANUAL, new ImageDeployStrategyParam("1.2.3")), OPERATOR);
 
         verify(pipelineBuildExecutor, never()).submit(any(), any(), any(), any());
-        verify(artifactDeploymentExecutor, never()).deploy(any(), any(), any(), any(), any(), any(), any());
+        verify(artifactDeploymentExecutor, never()).deploy(any(), any(), any(), any(), any(), any(), any(), any());
         verify(pipelineRepository).updateStatusIfMatch(NEW_ID, PipelineStatus.INITIALIZED, PipelineStatus.BUILD_SUCCEEDED);
     }
 

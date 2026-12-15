@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
 import com.github.wellch4n.oops.application.port.ArtifactDeploymentExecutor;
 import com.github.wellch4n.oops.application.port.PipelineJobGateway;
 import com.github.wellch4n.oops.application.port.PipelineLogStreamGateway;
@@ -60,6 +61,8 @@ class PipelineRollbackTests {
         PipelineJobGateway pipelineJobGateway = org.mockito.Mockito.mock(PipelineJobGateway.class);
         PipelineLogStreamGateway pipelineLogStreamGateway = org.mockito.Mockito.mock(PipelineLogStreamGateway.class);
 
+        ApplicationRuntimeGateway runtimeGateway = org.mockito.Mockito.mock(ApplicationRuntimeGateway.class);
+
         pipelineService = new PipelineService(
                 pipelineRepository,
                 environmentService,
@@ -67,12 +70,13 @@ class PipelineRollbackTests {
                 userService,
                 eventPublisher,
                 new ArtifactDeployRunner(pipelineRepository, environmentService, eventPublisher,
-                        artifactDeploymentExecutor, PipelineStateMachine.getInstance()),
+                        artifactDeploymentExecutor, runtimeGateway, PipelineStateMachine.getInstance()),
                 pipelineJobGateway,
                 pipelineLogStreamGateway,
                 PipelineStateMachine.getInstance(),
                 new DeploymentConcurrencyPolicy(),
-                new ApplicationAccessPolicy()
+                new ApplicationAccessPolicy(),
+                runtimeGateway
         );
     }
 
@@ -134,7 +138,7 @@ class PipelineRollbackTests {
 
         verify(artifactDeploymentExecutor).deploy(any(Pipeline.class), any(Application.class), any(Environment.class),
                 any(ApplicationRuntimeSpec.EnvironmentConfig.class), any(ApplicationRuntimeSpec.HealthCheck.class),
-                any(ApplicationServiceConfig.class), any(ApplicationExpertConfig.EnvironmentConfig.class));
+                any(ApplicationServiceConfig.class), any(ApplicationExpertConfig.EnvironmentConfig.class), any());
         verify(pipelineRepository).updateStatusIfMatch(NEW_ID, PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT);
     }
 
@@ -196,7 +200,7 @@ class PipelineRollbackTests {
                 .thenReturn(succeededSource());
         stubHappyDependencies();
         org.mockito.Mockito.doThrow(new RuntimeException("boom"))
-                .when(artifactDeploymentExecutor).deploy(any(), any(), any(), any(), any(), any(), any());
+                .when(artifactDeploymentExecutor).deploy(any(), any(), any(), any(), any(), any(), any(), any());
 
         assertThrows(RuntimeException.class,
                 () -> pipelineService.rollback(NAMESPACE, APP_NAME, SOURCE_ID, "operator-1"));

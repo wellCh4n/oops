@@ -159,7 +159,11 @@ export const ApplicationRuntimeSpec = forwardRef<ApplicationTabHandle, Applicati
 
     setIsSaving(true)
     try {
-      await updateApplicationRuntimeSpec(namespace, applicationName, data)
+      const res = await updateApplicationRuntimeSpec(namespace, applicationName, data)
+      if (!res.success) {
+        toast.error(res.message || t("apps.runtimeSpec.saveError"))
+        return false
+      }
       toast.success(t("apps.runtimeSpec.saveSuccess"))
       onSaved?.({
         namespace,

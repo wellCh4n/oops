@@ -16,6 +16,7 @@ import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
+import com.github.wellch4n.oops.domain.shared.RolloutStrategy;
 import com.github.wellch4n.oops.application.event.PipelineNotificationEvent;
 import com.github.wellch4n.oops.application.event.PipelineNotificationType;
 import com.github.wellch4n.oops.shared.exception.BizException;
@@ -97,7 +98,8 @@ public class DeploymentService {
         deployStrategyPolicy.ensureStrategyMatches(sourceType, publishType);
 
         if (request.strategy() instanceof ImageDeployStrategyParam imageStrategy) {
-            return publishImage(application, buildConfig, environment, imageStrategy, request.deployMode(), operatorUserId);
+            return publishImage(application, buildConfig, environment, imageStrategy,
+                    request.deployMode(), request.rolloutStrategy(), operatorUserId);
         }
 
         Pipeline pipeline = Pipeline.initialize(
@@ -106,6 +108,7 @@ public class DeploymentService {
                 environment.getName(),
                 publishType,
                 request.deployMode(),
+                request.rolloutStrategy(),
                 operatorUserId);
         applyDeployStrategy(pipeline, request.strategy(), buildConfig);
         pipeline = pipelineRepository.save(pipeline);
@@ -149,6 +152,7 @@ public class DeploymentService {
                                 Environment environment,
                                 ImageDeployStrategyParam strategy,
                                 DeployMode deployMode,
+                                RolloutStrategy rolloutStrategy,
                                 String operatorUserId) {
         ImagePublishConfig publishConfig = deployStrategyPolicy.resolveImagePublishConfig(
                 buildConfig != null ? buildConfig.image() : null, strategy.tag());
@@ -158,6 +162,7 @@ public class DeploymentService {
                 environment.getName(),
                 publishConfig,
                 deployMode,
+                rolloutStrategy,
                 operatorUserId));
         eventPublisher.publishEvent(PipelineNotificationEvent.of(
                 pipeline, PipelineNotificationType.CREATED, "发布流程已经启动，镜像 " + pipeline.getArtifact() + "。"
