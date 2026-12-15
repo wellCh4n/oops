@@ -15,6 +15,7 @@ import com.github.wellch4n.oops.application.dto.DeployCommand;
 import com.github.wellch4n.oops.application.dto.GitDeployStrategyParam;
 import com.github.wellch4n.oops.application.event.PipelineNotificationEvent;
 import com.github.wellch4n.oops.application.event.PipelineNotificationType;
+import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
 import com.github.wellch4n.oops.application.port.ArtifactDeploymentExecutor;
 import com.github.wellch4n.oops.application.port.PipelineBuildExecutor;
 import com.github.wellch4n.oops.application.port.PipelineBuildSubmission;
@@ -75,7 +76,7 @@ class DeploymentServiceBuildSubmitTests {
                 new ApplicationAccessPolicy(),
                 userService,
                 new ArtifactDeployRunner(pipelineRepository, environmentService, eventPublisher,
-                        artifactDeploymentExecutor, PipelineStateMachine.getInstance()));
+                        artifactDeploymentExecutor, mock(ApplicationRuntimeGateway.class), PipelineStateMachine.getInstance()));
 
         Application application = new Application();
         application.setName(APP_NAME);

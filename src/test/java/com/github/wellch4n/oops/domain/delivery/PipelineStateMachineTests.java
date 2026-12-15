@@ -58,9 +58,10 @@ class PipelineStateMachineTests {
     }
 
     @Test
-    void rejectsRollingOutToStopped() {
-        assertThrows(BizException.class, () -> stateMachine.ensureCanTransition(
-                PipelineStatus.ROLLING_OUT, PipelineStatus.STOPPED));
+    void rejectsUserStopWhileRollingOut() {
+        Pipeline rollingOut = new Pipeline();
+        rollingOut.setStatus(PipelineStatus.ROLLING_OUT);
+        assertThrows(BizException.class, () -> stateMachine.ensureCanUserStop(rollingOut));
     }
 
     @Test
@@ -69,6 +70,40 @@ class PipelineStateMachineTests {
                 PipelineStatus.INITIALIZED, PipelineStatus.SUCCEEDED));
         assertThrows(BizException.class, () -> stateMachine.ensureCanTransition(
                 PipelineStatus.INITIALIZED, PipelineStatus.ROLLING_OUT));
+    }
+
+    @Test
+    void allowsCanaryPauseResumeEscapeStopAndAbortCompletion() {
+        assertDoesNotThrow(() -> stateMachine.ensureCanTransition(
+                PipelineStatus.ROLLING_OUT, PipelineStatus.PAUSED));
+        assertDoesNotThrow(() -> stateMachine.ensureCanTransition(
+                PipelineStatus.PAUSED, PipelineStatus.DEPLOYING));
+        assertDoesNotThrow(() -> stateMachine.ensureCanTransition(
+                PipelineStatus.DEPLOYING, PipelineStatus.PAUSED));
+        assertDoesNotThrow(() -> stateMachine.ensureCanTransition(
+                PipelineStatus.PAUSED, PipelineStatus.STOPPED));
+        assertThrows(BizException.class, () -> stateMachine.ensureCanTransition(
+                PipelineStatus.ROLLING_OUT, PipelineStatus.DEPLOYING));
+
+        Pipeline paused = new Pipeline();
+        paused.setStatus(PipelineStatus.PAUSED);
+        paused.setRolloutState(new RolloutState(4, 1, "app-rev1", "img:v1"));
+        assertDoesNotThrow(() -> stateMachine.ensureCanUserStop(paused));
+
+        Pipeline initialCanaryDeploying = new Pipeline();
+        initialCanaryDeploying.setStatus(PipelineStatus.DEPLOYING);
+        initialCanaryDeploying.setRolloutStrategy(com.github.wellch4n.oops.domain.shared.RolloutStrategy.CANARY);
+        assertThrows(BizException.class, () -> stateMachine.ensureCanUserStop(initialCanaryDeploying));
+
+        Pipeline adjusting = new Pipeline();
+        adjusting.setStatus(PipelineStatus.DEPLOYING);
+        adjusting.setRolloutState(new RolloutState(4, 1, "app-rev1", "img:v1"));
+        assertThrows(BizException.class, () -> stateMachine.ensureCanUserStop(adjusting));
+
+        RolloutState aborting = new RolloutState(4, 0, "app-rev1", "img:v1");
+        assertDoesNotThrow(() -> stateMachine.ensureCanCompleteAbort(PipelineStatus.ROLLING_OUT, aborting));
+        RolloutState nonAborting = new RolloutState(4, 1, "app-rev1", "img:v1");
+        assertThrows(BizException.class, () -> stateMachine.ensureCanCompleteAbort(PipelineStatus.ROLLING_OUT, nonAborting));
     }
 
     @Test

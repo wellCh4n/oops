@@ -3,6 +3,8 @@ package com.github.wellch4n.oops.application.service;
 import com.github.wellch4n.oops.application.event.EnvironmentConfigChangedEvent;
 import com.github.wellch4n.oops.application.port.EnvironmentGateway;
 import com.github.wellch4n.oops.application.port.repository.EnvironmentRepository;
+import com.github.wellch4n.oops.application.port.repository.PipelineRepository;
+import com.github.wellch4n.oops.domain.delivery.DeploymentConcurrencyPolicy;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.shared.exception.BizException;
 import com.github.wellch4n.oops.shared.util.ResourceNameChecker;
@@ -26,13 +28,19 @@ public class EnvironmentService {
     private final EnvironmentRepository environmentRepository;
     private final EnvironmentGateway environmentGateway;
     private final ApplicationEventPublisher eventPublisher;
+    private final PipelineRepository pipelineRepository;
+    private final DeploymentConcurrencyPolicy deploymentConcurrencyPolicy;
 
     public EnvironmentService(EnvironmentRepository environmentRepository,
                               EnvironmentGateway environmentGateway,
-                              ApplicationEventPublisher eventPublisher) {
+                              ApplicationEventPublisher eventPublisher,
+                              PipelineRepository pipelineRepository,
+                              DeploymentConcurrencyPolicy deploymentConcurrencyPolicy) {
         this.environmentRepository = environmentRepository;
         this.environmentGateway = environmentGateway;
         this.eventPublisher = eventPublisher;
+        this.pipelineRepository = pipelineRepository;
+        this.deploymentConcurrencyPolicy = deploymentConcurrencyPolicy;
     }
 
     public List<Environment> getEnvironments() {
@@ -172,6 +180,13 @@ public class EnvironmentService {
         String environmentName = environmentRepository.findById(id)
                 .map(Environment::getName)
                 .orElse(null);
+        if (environmentName != null) {
+            deploymentConcurrencyPolicy.ensureNoActiveRollout(
+                    pipelineRepository.existsByEnvironmentAndStatusIn(
+                            environmentName, deploymentConcurrencyPolicy.activePipelineStatuses()),
+                    "Cannot delete environment while an active deployment or canary rollout exists: "
+                            + environmentName);
+        }
         environmentRepository.deleteById(id);
         eventPublisher.publishEvent(new EnvironmentConfigChangedEvent(environmentName));
         return true;

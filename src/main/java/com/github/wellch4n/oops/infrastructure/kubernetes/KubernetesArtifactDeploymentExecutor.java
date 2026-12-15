@@ -8,6 +8,7 @@ import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.application.ApplicationServiceConfig;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import com.github.wellch4n.oops.infrastructure.kubernetes.task.ArtifactDeployTask;
 import io.fabric8.kubernetes.api.model.Status;
 import io.fabric8.kubernetes.client.KubernetesClientException;
@@ -30,7 +31,8 @@ public class KubernetesArtifactDeploymentExecutor implements ArtifactDeploymentE
                        ApplicationRuntimeSpec.EnvironmentConfig runtimeSpec,
                        ApplicationRuntimeSpec.HealthCheck healthCheck,
                        ApplicationServiceConfig serviceConfig,
-                       ApplicationExpertConfig.EnvironmentConfig expertConfig) {
+                       ApplicationExpertConfig.EnvironmentConfig expertConfig,
+                       RolloutState rolloutState) {
         try {
             new ArtifactDeployTask(
                     pipeline,
@@ -40,8 +42,9 @@ public class KubernetesArtifactDeploymentExecutor implements ArtifactDeploymentE
                     healthCheck,
                     serviceConfig,
                     expertConfig,
-                    ingressConfig
-            ).call();
+                    ingressConfig,
+                    rolloutState
+            ).run();
         } catch (KubernetesClientException e) {
             Status status = e.getStatus();
             String message = status == null ? e.getMessage() : status.getMessage();

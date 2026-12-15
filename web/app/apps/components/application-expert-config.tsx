@@ -111,9 +111,13 @@ export const ApplicationExpertConfig = forwardRef<ApplicationTabHandle, Applicat
 
     setIsSaving(true)
     try {
-      await updateApplicationExpertConfig(namespace, applicationName, {
+      const res = await updateApplicationExpertConfig(namespace, applicationName, {
         environmentConfigs: data.environmentConfigs,
       })
+      if (!res.success) {
+        toast.error(res.message || t("apps.expertConfig.saveError"))
+        return false
+      }
       toast.success(t("apps.expertConfig.saveSuccess"))
       onSaved?.({
         namespace,

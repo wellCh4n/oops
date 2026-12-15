@@ -172,6 +172,7 @@ export type DeployStrategyParam = GitDeployStrategyParam | ZipDeployStrategyPara
 export interface DeployRequest {
   environment: string
   deployMode?: DeployMode
+  rolloutStrategy?: RolloutStrategy
   strategy: DeployStrategyParam
 }
 
@@ -273,6 +274,7 @@ export interface ApplicationPodStatus {
   status: string
   podIP: string
   nodeName: string
+  revision?: string | null
   containers: ApplicationContainerStatus[]
 }
 
@@ -295,12 +297,22 @@ interface ApplicationContainerStatus {
   reason?: string | null
 }
 
-type PipelineStatus = 'INITIALIZED' | 'RUNNING' | 'BUILD_SUCCEEDED' | 'DEPLOYING' | 'ROLLING_OUT' | 'STOPPED' | 'SUCCEEDED' | 'ERROR'
+type PipelineStatus = 'INITIALIZED' | 'RUNNING' | 'BUILD_SUCCEEDED' | 'DEPLOYING' | 'ROLLING_OUT' | 'PAUSED' | 'STOPPED' | 'SUCCEEDED' | 'ERROR'
 
 export type DeployMode = 'IMMEDIATE' | 'MANUAL'
 
+export type RolloutStrategy = 'FULL' | 'CANARY'
+
+export interface RolloutState {
+  totalReplicas: number
+  targetReplicas: number
+  previousRevision?: string | null
+  previousArtifact?: string | null
+}
+
 export interface LastSuccessfulPipelineInfo {
   deployMode: DeployMode
+  rolloutStrategy?: RolloutStrategy | null
   publishType?: ApplicationSourceType | null
   publishConfig?: PublishConfig | null
 }
@@ -319,12 +331,17 @@ export interface Pipeline {
   createdTime: string
   finishedTime?: string | null
   deployMode?: DeployMode
+  rolloutStrategy?: RolloutStrategy
+  rolloutState?: RolloutState | null
   operatorId?: string
   operatorName?: string
   message?: string | null
   triggerType?: PipelineTriggerType
   rollbackFromPipelineId?: string | null
   applicationIcon?: string | null
+  canStop?: boolean
+  canAdjustRollout?: boolean
+  rolloutActive?: boolean
 }
 
 // One build step as its container reports it. Times are the RFC3339 strings Kubernetes recorded.

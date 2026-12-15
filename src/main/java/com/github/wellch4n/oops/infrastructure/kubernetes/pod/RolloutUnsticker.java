@@ -27,6 +27,13 @@ public final class RolloutUnsticker {
     private RolloutUnsticker() {}
 
     public static void deleteRolloutBlockingPods(KubernetesClient client, String namespace, Map<String, String> podLabels) {
+        deleteRolloutBlockingPods(client, namespace, podLabels, 0);
+    }
+
+    public static void deleteRolloutBlockingPods(KubernetesClient client,
+                                                 String namespace,
+                                                 Map<String, String> podLabels,
+                                                 int minOrdinal) {
         List<Pod> pods;
         try {
             pods = client.pods().inNamespace(namespace).withLabels(podLabels).list().getItems();
@@ -40,6 +47,10 @@ public final class RolloutUnsticker {
                 continue;
             }
             String podName = pod.getMetadata().getName();
+            int ordinal = parsePodOrdinal(podName);
+            if (minOrdinal > 0 && ordinal >= 0 && ordinal < minOrdinal) {
+                continue;
+            }
             try {
                 log.info("Deleting not-ready pod {}/{} so the StatefulSet controller can replace it with the updated template",
                         namespace, podName);
@@ -48,6 +59,21 @@ public final class RolloutUnsticker {
                 log.warn("Failed to delete not-ready pod {}/{}; the rollout may stay blocked until it is deleted manually: {}",
                         namespace, podName, exception.getMessage());
             }
+        }
+    }
+
+    public static int parsePodOrdinal(String podName) {
+        if (podName == null) {
+            return -1;
+        }
+        int dash = podName.lastIndexOf('-');
+        if (dash < 0 || dash == podName.length() - 1) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(podName.substring(dash + 1));
+        } catch (NumberFormatException _) {
+            return -1;
         }
     }
 }

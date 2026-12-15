@@ -163,7 +163,7 @@ const doc = {
   "doc.pipelines.list.item.message": "失败原因或状态备注。",
   "doc.pipelines.list.item.triggerType": "取值 RELEASE 或 ROLLBACK。",
   "doc.pipelines.list.item.rollbackFrom": "回滚来源流水线 ID，仅回滚流水线有值。",
-  "doc.pipelines.list.item.statuses": "`status` 取值：`INITIALIZED`、`RUNNING`、`BUILD_SUCCEEDED`、`DEPLOYING`、`ROLLING_OUT`、`SUCCEEDED`、`ERROR`、`STOPPED`。",
+  "doc.pipelines.list.item.statuses": "`status` 取值：`INITIALIZED`、`RUNNING`、`BUILD_SUCCEEDED`、`DEPLOYING`、`ROLLING_OUT`、`PAUSED`、`SUCCEEDED`、`ERROR`、`STOPPED`。",
   "doc.pipelines.get.title": "获取单条流水线",
   "doc.pipelines.get.summary": "按 id 获取流水线详情。",
   "doc.pipelines.stop.title": "停止流水线",

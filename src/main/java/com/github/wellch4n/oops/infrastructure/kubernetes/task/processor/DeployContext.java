@@ -7,6 +7,7 @@ import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.application.ApplicationServiceConfig;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.dsl.base.PatchContext;
@@ -27,6 +28,7 @@ public class DeployContext {
     private final PatchContext patchContext;
     private final int servicePort;
     private final Map<String, String> labels;
+    private final RolloutState rolloutState;
     private OwnerReference ownerRef;
 
     public void setOwnerReference(OwnerReference ownerRef) {

@@ -5,6 +5,7 @@ import com.github.wellch4n.oops.domain.application.ApplicationPriority;
 import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesConfigMapGateway;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesNodeAffinities;
+import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesRollouts;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesRuntimeSpecs;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.RolloutUnsticker;
 import io.fabric8.kubernetes.api.model.ConfigMap;
@@ -103,6 +104,9 @@ public class StatefulSetProcessor implements DeployProcessor {
             annotations.put(PIPELINE_ID_ANNOTATION, ctx.getPipeline().getId());
         }
 
+        int desiredReplicas = runtimeSpec.getReplicas() == null ? 0 : runtimeSpec.getReplicas();
+        int partition = KubernetesRollouts.partitionOf(ctx.getRolloutState());
+
         StatefulSet statefulSet = new StatefulSetBuilder()
                 .withNewMetadata()
                     .withName(applicationName)
@@ -110,8 +114,14 @@ public class StatefulSetProcessor implements DeployProcessor {
                     .withAnnotations(annotations)
                 .endMetadata()
                 .withNewSpec()
-                    .withReplicas(runtimeSpec.getReplicas() == null ? 0 : runtimeSpec.getReplicas())
+                    .withReplicas(desiredReplicas)
                     .withServiceName(applicationName)
+                    .withNewUpdateStrategy()
+                        .withType("RollingUpdate")
+                        .withNewRollingUpdate()
+                            .withPartition(partition)
+                        .endRollingUpdate()
+                    .endUpdateStrategy()
                     .withNewSelector().withMatchLabels(ctx.getLabels()).endSelector()
                     .withNewTemplate()
                         .withNewMetadata().withLabels(ctx.getLabels()).endMetadata()
@@ -162,7 +172,7 @@ public class StatefulSetProcessor implements DeployProcessor {
 
         // A pod a previous release left broken would block this rollout forever under OrderedReady;
         // must run after the patch so replacements are built from the template just applied.
-        RolloutUnsticker.deleteRolloutBlockingPods(ctx.getClient(), namespace, ctx.getLabels());
+        RolloutUnsticker.deleteRolloutBlockingPods(ctx.getClient(), namespace, ctx.getLabels(), partition);
     }
 
     /**

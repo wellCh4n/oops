@@ -88,6 +88,26 @@ export const rollbackPipeline = async (namespace: string, name: string, id: stri
   return response.json() as Promise<ApiResponse<string>>
 }
 
+export const adjustPipelineRollout = async (
+  namespace: string,
+  name: string,
+  id: string,
+  targetReplicas: number
+): Promise<ApiResponse<Pipeline>> => {
+  const response = await apiFetch(`/api/namespaces/${namespace}/applications/${name}/pipelines/${id}/rollout`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ targetReplicas }),
+  })
+  const payload = await response.json().catch(() => null) as ApiResponse<Pipeline> | null
+  if (!response.ok || !payload || !payload.success) {
+    throw new Error(payload?.message || "Failed to adjust rollout")
+  }
+  return payload
+}
+
 // Returns the container image currently running on the application's StatefulSet for the given environment.
 export const getCurrentImage = async (namespace: string, name: string, environment: string): Promise<ApiResponse<string>> => {
   const response = await apiFetch(`/api/namespaces/${namespace}/applications/${name}/current-image?environment=${encodeURIComponent(environment)}`)

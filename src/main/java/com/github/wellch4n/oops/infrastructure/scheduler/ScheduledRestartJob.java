@@ -1,7 +1,9 @@
 package com.github.wellch4n.oops.infrastructure.scheduler;
 
 import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
+import com.github.wellch4n.oops.application.port.repository.PipelineRepository;
 import com.github.wellch4n.oops.application.service.EnvironmentService;
+import com.github.wellch4n.oops.domain.delivery.DeploymentConcurrencyPolicy;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.infrastructure.persistence.jpa.ApplicationExpertConfig;
 import com.github.wellch4n.oops.infrastructure.lock.NamedLockRegistry;
@@ -11,6 +13,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -42,6 +45,9 @@ public class ScheduledRestartJob {
     private record DueRestart(String namespace, String applicationName, Environment environment) {
     }
 
+    private record RolloutLockKey(String namespace, String applicationName, String environment) {
+    }
+
     static final String LOCK_NAME = "oops:job:scheduled-restart";
 
     private final AtomicBoolean scanInProgress = new AtomicBoolean(false);
@@ -49,15 +55,21 @@ public class ScheduledRestartJob {
     private final EnvironmentService environmentService;
     private final ApplicationRuntimeGateway applicationRuntimeGateway;
     private final NamedLockRegistry lockRegistry;
+    private final PipelineRepository pipelineRepository;
+    private final DeploymentConcurrencyPolicy deploymentConcurrencyPolicy;
 
     public ScheduledRestartJob(ApplicationExpertConfigRepository expertConfigRepository,
                                EnvironmentService environmentService,
                                ApplicationRuntimeGateway applicationRuntimeGateway,
-                               NamedLockRegistry lockRegistry) {
+                               NamedLockRegistry lockRegistry,
+                               PipelineRepository pipelineRepository,
+                               DeploymentConcurrencyPolicy deploymentConcurrencyPolicy) {
         this.expertConfigRepository = expertConfigRepository;
         this.environmentService = environmentService;
         this.applicationRuntimeGateway = applicationRuntimeGateway;
         this.lockRegistry = lockRegistry;
+        this.pipelineRepository = pipelineRepository;
+        this.deploymentConcurrencyPolicy = deploymentConcurrencyPolicy;
     }
 
     @Scheduled(cron = "0 * * * * *")
@@ -81,14 +93,19 @@ public class ScheduledRestartJob {
     }
 
     private List<DueRestart> collectDueRestarts(ZonedDateTime now) {
-        // Resolve environments once here in the scan thread. The fan-out below must not touch the database: an
-        // unbounded burst of due restarts (e.g. many apps sharing a "daily at 03:00" schedule) would otherwise issue
-        // one concurrent getEnvironment() per virtual thread and exhaust the connection pool.
+        // Resolve environments and active rollouts once here in the scan thread. The fan-out below must not touch
+        // the database: an unbounded burst of due restarts (e.g. many apps sharing a "daily at 03:00" schedule)
+        // would otherwise issue concurrent queries per virtual thread and exhaust the connection pool.
         Map<String, Environment> environmentsByName = environmentService.getEnvironments().stream()
                 .collect(Collectors.toMap(
                         environment -> environment.getName(),
                         environment -> environment,
                         (first, second) -> first));
+        Set<RolloutLockKey> lockedRollouts = pipelineRepository
+                .findByStatusIn(deploymentConcurrencyPolicy.rolloutLockedStatuses()).stream()
+                .map(pipeline -> new RolloutLockKey(
+                        pipeline.getNamespace(), pipeline.getApplicationName(), pipeline.getEnvironment()))
+                .collect(Collectors.toSet());
         List<DueRestart> dueRestarts = new ArrayList<>();
         for (ApplicationExpertConfig expertConfig : expertConfigRepository.findAll()) {
             List<ApplicationExpertConfig.EnvironmentConfig> environmentConfigs = expertConfig.getEnvironmentConfigs();
@@ -103,6 +120,12 @@ public class ScheduledRestartJob {
                 if (environment == null) {
                     log.warn("Scheduled restart skipped, environment not found: {}",
                             environmentConfig.getEnvironment());
+                    continue;
+                }
+                if (lockedRollouts.contains(new RolloutLockKey(
+                        expertConfig.getNamespace(), expertConfig.getApplicationName(), environment.getName()))) {
+                    log.info("Scheduled restart skipped for {}/{} on {} because a rollout is active",
+                            expertConfig.getNamespace(), expertConfig.getApplicationName(), environment.getName());
                     continue;
                 }
                 dueRestarts.add(new DueRestart(

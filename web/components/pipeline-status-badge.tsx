@@ -13,6 +13,7 @@ export const PIPELINE_STATUS_LABEL_KEYS: Record<string, string> = {
   RUNNING: "apps.pipeline.status.RUNNING",
   DEPLOYING: "apps.pipeline.status.DEPLOYING",
   ROLLING_OUT: "apps.pipeline.status.ROLLING_OUT",
+  PAUSED: "apps.pipeline.status.PAUSED",
   SUCCEEDED: "apps.pipeline.status.SUCCEEDED",
   ERROR: "apps.pipeline.status.ERROR",
   STOPPED: "apps.pipeline.status.STOPPED",
@@ -20,8 +21,9 @@ export const PIPELINE_STATUS_LABEL_KEYS: Record<string, string> = {
 
 function getPipelineStatusVariant(
   status: string
-): "default" | "success" | "destructive" | "outline" {
+): "default" | "warning" | "success" | "destructive" | "outline" {
   if (status === "RUNNING" || status === "DEPLOYING" || status === "ROLLING_OUT") return "default"
+  if (status === "PAUSED") return "warning"
   if (status === "SUCCEEDED") return "success"
   if (status === "ERROR" || status === "STOPPED") return "destructive"
   return "outline"

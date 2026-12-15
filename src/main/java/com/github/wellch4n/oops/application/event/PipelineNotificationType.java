@@ -5,6 +5,7 @@ public enum PipelineNotificationType {
     BUILD_SUCCEEDED,
     DEPLOYING,
     ROLLING_OUT,
+    ROLLOUT_PAUSED,
     SUCCEEDED,
     FAILED,
     STOPPED

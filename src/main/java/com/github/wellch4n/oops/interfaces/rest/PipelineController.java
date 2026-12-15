@@ -6,6 +6,7 @@ import com.github.wellch4n.oops.interfaces.dto.AuthUserPrincipal;
 import com.github.wellch4n.oops.interfaces.dto.Result;
 import com.github.wellch4n.oops.application.service.PipelineService;
 import com.github.wellch4n.oops.interfaces.sse.SseEventStream;
+import com.github.wellch4n.oops.shared.exception.BizException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -112,5 +113,23 @@ public class PipelineController {
                                            Authentication authentication) {
         AuthUserPrincipal principal = (AuthUserPrincipal) authentication.getPrincipal();
         return Result.success(pipelineService.rollback(namespace, name, id, principal.userId()));
+    }
+
+    public record RolloutAdjustRequest(Integer targetReplicas) {
+    }
+
+    @PostMapping("/{id}/rollout")
+    @PreAuthorize("isAuthenticated()")
+    public Result<PipelineDto> adjustRollout(@PathVariable String namespace,
+                                             @PathVariable String name,
+                                             @PathVariable String id,
+                                             @RequestBody RolloutAdjustRequest request,
+                                             Authentication authentication) {
+        if (request == null || request.targetReplicas() == null) {
+            throw new BizException("targetReplicas is required");
+        }
+        AuthUserPrincipal principal = (AuthUserPrincipal) authentication.getPrincipal();
+        return Result.success(pipelineService.adjustRollout(
+                namespace, name, id, request.targetReplicas(), principal.userId()));
     }
 }

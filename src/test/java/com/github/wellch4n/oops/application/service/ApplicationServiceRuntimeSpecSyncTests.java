@@ -19,9 +19,11 @@ import com.github.wellch4n.oops.application.port.PodLogStreamGateway;
 import com.github.wellch4n.oops.application.port.repository.ApplicationRepository;
 import com.github.wellch4n.oops.application.port.repository.DomainRepository;
 import com.github.wellch4n.oops.application.port.repository.EnvironmentRepository;
+import com.github.wellch4n.oops.application.port.repository.PipelineRepository;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfigPolicy;
 import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
 import com.github.wellch4n.oops.domain.application.HealthCheckPolicy;
+import com.github.wellch4n.oops.domain.delivery.DeploymentConcurrencyPolicy;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.routing.DomainPolicy;
 import com.github.wellch4n.oops.shared.exception.BizException;
@@ -37,6 +39,7 @@ class ApplicationServiceRuntimeSpecSyncTests {
     private ApplicationRepository applicationRepository;
     private EnvironmentRepository environmentRepository;
     private ApplicationRuntimeGateway applicationRuntimeGateway;
+    private PipelineRepository pipelineRepository;
     private ApplicationService applicationService;
 
     @BeforeEach
@@ -44,6 +47,7 @@ class ApplicationServiceRuntimeSpecSyncTests {
         applicationRepository = mock(ApplicationRepository.class);
         environmentRepository = mock(EnvironmentRepository.class);
         applicationRuntimeGateway = mock(ApplicationRuntimeGateway.class);
+        pipelineRepository = mock(PipelineRepository.class);
         applicationService = new ApplicationService(
                 applicationRepository,
                 environmentRepository,
@@ -56,7 +60,9 @@ class ApplicationServiceRuntimeSpecSyncTests {
                 new HealthCheckPolicy(),
                 new DomainPolicy(),
                 mock(DomainRepository.class),
-                mock(PasswordEncoder.class)
+                mock(PasswordEncoder.class),
+                pipelineRepository,
+                new DeploymentConcurrencyPolicy()
         );
     }
 
@@ -183,6 +189,20 @@ class ApplicationServiceRuntimeSpecSyncTests {
         assertThatThrownBy(() -> applicationService.updateApplicationRuntimeSpec("team", "missing", request))
                 .isInstanceOf(BizException.class)
                 .hasMessage("Application not found");
+    }
+
+    @Test
+    void activeRolloutBlocksRuntimeSpecUpdateForApplication() {
+        when(pipelineRepository.existsByNamespaceAndApplicationNameAndStatusIn(
+                eq("team"), eq("shop"), any())).thenReturn(true);
+
+        ApplicationConfigDto.RuntimeSpec request = new ApplicationConfigDto.RuntimeSpec(
+                null, null, "team", "shop",
+                List.of(new ApplicationConfigDto.RuntimeEnvironmentConfig("dev", "", "", "", "", 2)),
+                null);
+        assertThatThrownBy(() -> applicationService.updateApplicationRuntimeSpec("team", "shop", request))
+                .isInstanceOf(BizException.class)
+                .hasMessage("Cannot modify runtime spec while a rollout is active");
     }
 
     @SuppressWarnings("unchecked")

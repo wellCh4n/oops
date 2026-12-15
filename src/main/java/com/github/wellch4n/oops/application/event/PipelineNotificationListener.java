@@ -83,6 +83,7 @@ public class PipelineNotificationListener {
             case BUILD_SUCCEEDED -> "构建成功";
             case DEPLOYING -> "开始部署";
             case ROLLING_OUT -> "发布生效中";
+            case ROLLOUT_PAUSED -> "灰度已就绪";
             case SUCCEEDED -> "发布成功";
             case FAILED -> "发布失败";
             case STOPPED -> "发布已停止";
@@ -93,7 +94,7 @@ public class PipelineNotificationListener {
         return switch (type) {
             case SUCCEEDED -> ExternalMessageLevel.SUCCESS;
             case FAILED -> ExternalMessageLevel.ERROR;
-            case BUILD_SUCCEEDED -> ExternalMessageLevel.WARNING;
+            case BUILD_SUCCEEDED, ROLLOUT_PAUSED -> ExternalMessageLevel.WARNING;
             case STOPPED -> ExternalMessageLevel.NEUTRAL;
             case CREATED, DEPLOYING, ROLLING_OUT -> ExternalMessageLevel.INFO;
         };

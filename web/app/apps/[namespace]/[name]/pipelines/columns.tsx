@@ -20,17 +20,42 @@ export function imageTag(image?: string | null): string {
 }
 
 interface DeployStatusCellProps {
-  images: string[]
+  containers: ApplicationPodStatus["containers"]
+  podRevision?: string | null
   namespace: string
   appName: string
   expectedTag: string
+  isCanaryActive?: boolean
+  previousRevision?: string | null
+  newVersionLabel?: string
+  oldVersionLabel?: string
 }
 
-const DeployStatusCell = memo(({ images, namespace, appName, expectedTag }: DeployStatusCellProps) => {
-  const firstImage = images.length > 0 ? images[0] : ""
+const DeployStatusCell = memo(({
+  containers,
+  podRevision,
+  namespace,
+  appName,
+  expectedTag,
+  isCanaryActive,
+  previousRevision,
+  newVersionLabel,
+  oldVersionLabel,
+}: DeployStatusCellProps) => {
+  const primaryContainer = containers.find((c) => c.name === appName) ?? containers[0]
+  const firstImage = primaryContainer?.image ?? ""
+  const images = containers.map((c) => c.image)
   const tag = imageTag(firstImage)
-  const versionMached = !!tag && tag === expectedTag
-  const icon = !tag ? null : versionMached ? (
+  const versionMatched = isCanaryActive && previousRevision && podRevision
+    ? podRevision !== previousRevision
+    : !!tag && tag === expectedTag
+  const indicator = !tag ? null : isCanaryActive ? (
+    podRevision || !previousRevision ? (
+      <Badge variant={versionMatched ? "success" : "outline"} className="text-[11px]">
+        {versionMatched ? newVersionLabel : oldVersionLabel}
+      </Badge>
+    ) : null
+  ) : versionMatched ? (
     <Check className="size-4 text-success" />
   ) : (
     <Link href={`/apps/${namespace}/${appName}/pipelines/${tag}`}>
@@ -53,7 +78,7 @@ const DeployStatusCell = memo(({ images, namespace, appName, expectedTag }: Depl
           </TooltipContent>
         </Tooltip>
       )}
-      {icon}
+      {indicator}
     </div>
   )
 })
@@ -66,7 +91,9 @@ export const getPipelineStatusColumns = (
   // The tag this pipeline put in the cluster, not its id: an image is tagged with the id of the
   // pipeline that BUILT it, and a rollback redeploys its source's image untouched. Comparing the
   // pod against the id would mark every rollback as running the wrong version.
-  expectedTag: string
+  expectedTag: string,
+  isCanaryActive = false,
+  previousRevision?: string | null
 ): ColumnDef<ApplicationPodStatus>[] => [
   {
     accessorKey: "name",
@@ -92,13 +119,17 @@ export const getPipelineStatusColumns = (
     id: "deployStatus",
     header: t("apps.pipeline.col.currentVersion"),
     cell: ({ row }) => {
-      const images = (row.original.containers ?? []).map((c) => c.image)
       return (
         <DeployStatusCell
-          images={images}
+          containers={row.original.containers ?? []}
+          podRevision={row.original.revision}
           namespace={namespace}
           appName={appName}
           expectedTag={expectedTag}
+          isCanaryActive={isCanaryActive}
+          previousRevision={previousRevision}
+          newVersionLabel={t("apps.pipeline.rollout.versionNew")}
+          oldVersionLabel={t("apps.pipeline.rollout.versionOld")}
         />
       )
     },

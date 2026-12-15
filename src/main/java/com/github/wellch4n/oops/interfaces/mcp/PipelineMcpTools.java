@@ -133,6 +133,34 @@ public class PipelineMcpTools {
     }
 
     @McpTool(
+            name = "adjust_pipeline_rollout",
+            description = "Adjust a canary pipeline's target new-version replica count (0..totalReplicas). Pass 0 to "
+                    + "abort and restore the previous version, or totalReplicas to promote to full rollout.",
+            annotations = @McpTool.McpAnnotations(
+                    title = "Adjust Canary Rollout",
+                    readOnlyHint = false,
+                    destructiveHint = false,
+                    idempotentHint = false,
+                    openWorldHint = false
+            )
+    )
+    public PipelineDto adjustPipelineRollout(
+            @McpToolParam(description = "Application namespace") String namespace,
+            @McpToolParam(description = "Application name") String applicationName,
+            @McpToolParam(description = "Pipeline ID") String pipelineId,
+            @McpToolParam(description = "Target number of replicas running the new version (0..totalReplicas)")
+            int targetReplicas
+    ) {
+        return pipelineService.adjustRollout(
+                McpToolContext.requireNonBlank(namespace, FIELD_NAMESPACE),
+                McpToolContext.requireNonBlank(applicationName, FIELD_APPLICATION_NAME),
+                McpToolContext.requireNonBlank(pipelineId, FIELD_PIPELINE_ID),
+                targetReplicas,
+                McpToolContext.currentUserId()
+        );
+    }
+
+    @McpTool(
             name = "stop_pipeline",
             description = "Stop an active pipeline that is currently running, deploying, or rolling out.",
             annotations = @McpTool.McpAnnotations(

@@ -22,6 +22,7 @@ import com.github.wellch4n.oops.application.port.repository.EnvironmentRepositor
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfigPolicy;
 import com.github.wellch4n.oops.domain.application.ApplicationExpertConfig;
 import com.github.wellch4n.oops.domain.application.HealthCheckPolicy;
+import com.github.wellch4n.oops.domain.delivery.DeploymentConcurrencyPolicy;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.routing.DomainPolicy;
 import com.github.wellch4n.oops.shared.exception.BizException;
@@ -56,7 +57,9 @@ class ApplicationServiceExpertConfigSyncTests {
                 new HealthCheckPolicy(),
                 new DomainPolicy(),
                 mock(DomainRepository.class),
-                mock(PasswordEncoder.class)
+                mock(PasswordEncoder.class),
+                mock(com.github.wellch4n.oops.application.port.repository.PipelineRepository.class),
+                new DeploymentConcurrencyPolicy()
         );
     }
 

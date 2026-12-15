@@ -1,6 +1,8 @@
 package com.github.wellch4n.oops.application.port;
 
 import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
+import com.github.wellch4n.oops.domain.delivery.WorkloadBaseline;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.application.dto.ApplicationEventView;
 import com.github.wellch4n.oops.application.dto.ApplicationPodStatusView;
@@ -53,12 +55,30 @@ public interface ApplicationRuntimeGateway {
     }
 
     /**
+     * Reads the live workload baseline directly from the cluster so the domain can plan whether a
+     * canary rollout is safe to start. Returns {@code null} when no workload exists yet.
+     */
+    WorkloadBaseline getWorkloadBaseline(Environment environment, String namespace, String applicationName);
+
+    /**
      * Post-deploy health snapshot for a specific pipeline release: whether the workload rollout for
      * {@code pipelineId} has converged onto the target revision and whether any pod of that revision is in a fatal
-     * waiting state. Used by the scan job to drive {@code ROLLING_OUT} to {@code SUCCEEDED} or {@code ERROR}.
+     * waiting state. Pass {@code null} for {@code rolloutState} on a standard full rollout.
      */
     DeploymentHealth getDeploymentHealth(Environment environment,
                                          String namespace,
                                          String applicationName,
-                                         String pipelineId);
+                                         String pipelineId,
+                                         RolloutState rolloutState);
+
+    /**
+     * Applies the next canary rollout step expressed by {@code nextState}: scaling forward lowers the
+     * workload partition, while an aborting state ({@code nextState.isAborting()}) restores the baseline
+     * pod template with full rollout partition.
+     */
+    void applyRolloutStep(Environment environment,
+                          String namespace,
+                          String applicationName,
+                          String pipelineId,
+                          RolloutState nextState);
 }

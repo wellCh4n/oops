@@ -13,9 +13,9 @@ class DeploymentConcurrencyPolicyTests {
     private final DeploymentConcurrencyPolicy policy = new DeploymentConcurrencyPolicy();
 
     @Test
-    void activeStatusesIncludeRollingOut() {
+    void activeStatusesIncludeRollingOutAndPaused() {
         assertIterableEquals(
-                List.of(PipelineStatus.RUNNING, PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT),
+                List.of(PipelineStatus.RUNNING, PipelineStatus.DEPLOYING, PipelineStatus.ROLLING_OUT, PipelineStatus.PAUSED),
                 policy.activePipelineStatuses());
     }
 

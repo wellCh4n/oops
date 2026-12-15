@@ -17,6 +17,7 @@ public class ApplicationPodStatusView {
     private String status;
     private String podIP;
     private String nodeName;
+    private String revision;
     private List<ContainerStatus> containers;
 
     @Data

@@ -163,7 +163,7 @@ const doc = {
   "doc.pipelines.list.item.message": "Failure reason or status note.",
   "doc.pipelines.list.item.triggerType": "Either RELEASE or ROLLBACK.",
   "doc.pipelines.list.item.rollbackFrom": "ID of the pipeline being rolled back to; set on rollback pipelines only.",
-  "doc.pipelines.list.item.statuses": "`status` values: `INITIALIZED`, `RUNNING`, `BUILD_SUCCEEDED`, `DEPLOYING`, `ROLLING_OUT`, `SUCCEEDED`, `ERROR`, `STOPPED`.",
+  "doc.pipelines.list.item.statuses": "`status` values: `INITIALIZED`, `RUNNING`, `BUILD_SUCCEEDED`, `DEPLOYING`, `ROLLING_OUT`, `PAUSED`, `SUCCEEDED`, `ERROR`, `STOPPED`.",
   "doc.pipelines.get.title": "Get one pipeline",
   "doc.pipelines.get.summary": "Fetch pipeline details by id.",
   "doc.pipelines.stop.title": "Stop a pipeline",

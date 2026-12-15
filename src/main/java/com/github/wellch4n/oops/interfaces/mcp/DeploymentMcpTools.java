@@ -11,6 +11,7 @@ import com.github.wellch4n.oops.application.port.ObjectStorage;
 import com.github.wellch4n.oops.application.service.DeploymentService;
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
+import com.github.wellch4n.oops.domain.shared.RolloutStrategy;
 import com.github.wellch4n.oops.shared.exception.BizException;
 import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
@@ -48,7 +49,8 @@ public class DeploymentMcpTools {
             String applicationName,
             String environment,
             String sourceType,
-            String deployMode
+            String deployMode,
+            String rolloutStrategy
     ) {
     }
 
@@ -111,6 +113,8 @@ public class DeploymentMcpTools {
             String sourceType,
             @McpToolParam(description = "IMMEDIATE deploys automatically; MANUAL stops at BUILD_SUCCEEDED (default IMMEDIATE)", required = false)
             String deployMode,
+            @McpToolParam(description = "FULL rolls out all replicas at once; CANARY updates 1 replica first and pauses (default FULL)", required = false)
+            String rolloutStrategy,
             @McpToolParam(description = "Git branch name (optional for GIT)", required = false)
             String branch,
             @McpToolParam(description = "Uploaded objectKey from prepare_zip_upload (for ZIP)", required = false)
@@ -128,17 +132,19 @@ public class DeploymentMcpTools {
                         ApplicationSourceType.class, "sourceType");
         DeployMode parsedDeployMode = McpToolContext.parseEnum(deployMode, DeployMode.class, "deployMode");
         DeployMode resolvedDeployMode = parsedDeployMode != null ? parsedDeployMode : DeployMode.IMMEDIATE;
+        RolloutStrategy parsedRolloutStrategy = McpToolContext.parseEnum(rolloutStrategy, RolloutStrategy.class, "rolloutStrategy");
+        RolloutStrategy resolvedRolloutStrategy = parsedRolloutStrategy != null ? parsedRolloutStrategy : RolloutStrategy.FULL;
         DeployStrategyParam strategy = buildDeployStrategy(resolvedSourceType, branch, objectKey, url, tag);
 
         String pipelineId = deploymentService.deployApplication(
                 validNamespace,
                 validAppName,
-                new DeployCommand(validEnv, resolvedDeployMode, strategy),
+                new DeployCommand(validEnv, resolvedDeployMode, strategy, resolvedRolloutStrategy),
                 McpToolContext.currentUserId()
         );
         return new DeployApplicationResult(
                 pipelineId, validNamespace, validAppName, validEnv,
-                resolvedSourceType.name(), resolvedDeployMode.name()
+                resolvedSourceType.name(), resolvedDeployMode.name(), resolvedRolloutStrategy.name()
         );
     }
 

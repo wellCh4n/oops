@@ -1,6 +1,7 @@
 package com.github.wellch4n.oops.application.port.repository;
 
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import java.util.List;
 
@@ -32,6 +33,8 @@ public interface PipelineRepository {
             String applicationName,
             List<PipelineStatus> statuses);
 
+    boolean existsByEnvironmentAndStatusIn(String environment, List<PipelineStatus> statuses);
+
     List<Pipeline> findByStatusIn(List<PipelineStatus> statuses);
 
     List<Pipeline> findByNamespaceAndStatusIn(String namespace, List<PipelineStatus> statuses);
@@ -40,7 +43,18 @@ public interface PipelineRepository {
 
     int updateStatusIfMatch(String id, PipelineStatus expected, PipelineStatus target);
 
+    int updateStatusIfMatchAndRolloutState(String id,
+                                           PipelineStatus expected,
+                                           RolloutState expectedRolloutState,
+                                           PipelineStatus target);
+
     int updateStatusAndMessageIfMatch(String id, PipelineStatus expected, PipelineStatus target, String message);
+
+    int updateStatusAndRolloutIfMatch(String id,
+                                      PipelineStatus expected,
+                                      PipelineStatus target,
+                                      RolloutState rolloutState,
+                                      String message);
 
     int migrateNamespace(String fromNamespace, String toNamespace, String applicationName);
 

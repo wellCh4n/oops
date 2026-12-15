@@ -1,11 +1,14 @@
 package com.github.wellch4n.oops.infrastructure.persistence.jpa;
 
 import com.github.wellch4n.oops.domain.delivery.PublishConfig;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import com.github.wellch4n.oops.domain.shared.PipelineTriggerType;
+import com.github.wellch4n.oops.domain.shared.RolloutStrategy;
 import com.github.wellch4n.oops.infrastructure.persistence.jpa.converter.PublishConfigConverter;
+import com.github.wellch4n.oops.infrastructure.persistence.jpa.converter.RolloutStateConverter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
@@ -43,6 +46,13 @@ public class Pipeline extends BaseDataObject {
     private PublishConfig publishConfig;
 
     private DeployMode deployMode;
+
+    @Enumerated(EnumType.STRING)
+    private RolloutStrategy rolloutStrategy;
+
+    @Column(name = "rollout_state", columnDefinition = "TEXT")
+    @Convert(converter = RolloutStateConverter.class)
+    private RolloutState rolloutState;
 
     private String operatorId;
 

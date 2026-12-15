@@ -80,7 +80,7 @@ class KubernetesInformerGatewaysTests {
         when(informerManager.listApplicationPods(env, "team", "shop"))
                 .thenReturn(Optional.of(List.of(crashingPod("shop-0", "shop-rev-6", "CrashLoopBackOff"))));
 
-        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-new");
+        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-new", null);
 
         assertThat(health.rolloutComplete()).isFalse();
         assertThat(health.workloadMissing()).isFalse();
@@ -102,7 +102,7 @@ class KubernetesInformerGatewaysTests {
                 .thenReturn(CacheLookup.hit(freshCached));
         when(informerManager.listApplicationPods(env, "team", "shop")).thenReturn(Optional.of(List.of()));
 
-        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-new");
+        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-new", null);
 
         assertThat(health.rolloutComplete()).isTrue();
         verifyNoInteractions(clientPool);
@@ -121,7 +121,7 @@ class KubernetesInformerGatewaysTests {
         StatefulSet createdOnPeer = statefulSet(1L, 0L, 1, 0, 0, "p-first");
         mockStatefulSetAndPodsGet(clientPool, env, "team", "shop", createdOnPeer, List.of());
 
-        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-first");
+        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-first", null);
 
         assertThat(health.workloadMissing()).isFalse();
         assertThat(health.rolloutComplete()).isFalse();
@@ -141,7 +141,7 @@ class KubernetesInformerGatewaysTests {
         when(informerManager.listApplicationPods(env, "team", "shop"))
                 .thenReturn(Optional.of(List.of(crashingPod("shop-0", "shop-rev-6", "ErrImagePull"))));
 
-        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-new");
+        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-new", null);
 
         assertThat(health.rolloutComplete()).isTrue();
         assertThat(health.hasFailure()).isFalse();
@@ -172,7 +172,7 @@ class KubernetesInformerGatewaysTests {
                 .build();
         mockStatefulSetAndPodsGet(clientPool, env, "team", "shop", rollingSameTemplate, List.of(replacementPod));
 
-        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-redeploy");
+        DeploymentHealth health = gateway.getDeploymentHealth(env, "team", "shop", "p-redeploy", null);
 
         assertThat(health.hasFailure()).isFalse();
         assertThat(health.rolloutComplete()).isFalse();

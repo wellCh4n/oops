@@ -163,7 +163,7 @@ const doc = {
   "doc.pipelines.list.item.message": "失敗理由または状態に関する備考。",
   "doc.pipelines.list.item.triggerType": "RELEASE または ROLLBACK。",
   "doc.pipelines.list.item.rollbackFrom": "ロールバック元のパイプライン ID。ロールバックパイプラインのみ値を持ちます。",
-  "doc.pipelines.list.item.statuses": "`status` の値: `INITIALIZED`、`RUNNING`、`BUILD_SUCCEEDED`、`DEPLOYING`、`ROLLING_OUT`、`SUCCEEDED`、`ERROR`、`STOPPED`。",
+  "doc.pipelines.list.item.statuses": "`status` の値: `INITIALIZED`、`RUNNING`、`BUILD_SUCCEEDED`、`DEPLOYING`、`ROLLING_OUT`、`PAUSED`、`SUCCEEDED`、`ERROR`、`STOPPED`。",
   "doc.pipelines.get.title": "パイプラインを 1 件取得",
   "doc.pipelines.get.summary": "id を指定してパイプラインの詳細を取得します。",
   "doc.pipelines.stop.title": "パイプラインの停止",

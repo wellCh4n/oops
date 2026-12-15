@@ -2,10 +2,12 @@ package com.github.wellch4n.oops.application.dto;
 
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.delivery.PublishConfig;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import com.github.wellch4n.oops.domain.shared.PipelineTriggerType;
+import com.github.wellch4n.oops.domain.shared.RolloutStrategy;
 import java.time.LocalDateTime;
 
 public record PipelineDto(
@@ -21,13 +23,18 @@ public record PipelineDto(
         ApplicationSourceType publishType,
         PublishConfig publishConfig,
         DeployMode deployMode,
+        RolloutStrategy rolloutStrategy,
+        RolloutState rolloutState,
         String operatorId,
         String operatorName,
         String message,
         PipelineTriggerType triggerType,
         String rollbackFromPipelineId,
         /** The application's emoji, so a list spanning applications can draw the same mark as the application list. */
-        String applicationIcon
+        String applicationIcon,
+        boolean canStop,
+        boolean canAdjustRollout,
+        boolean rolloutActive
 ) {
     public static PipelineDto from(Pipeline pipeline, String operatorName, String applicationIcon) {
         return new PipelineDto(
@@ -43,12 +50,17 @@ public record PipelineDto(
                 pipeline.getPublishType(),
                 pipeline.getPublishConfig(),
                 pipeline.getDeployMode(),
+                pipeline.effectiveRolloutStrategy(),
+                pipeline.getRolloutState(),
                 pipeline.getOperatorId(),
                 operatorName,
                 pipeline.getMessage(),
                 pipeline.getTriggerType(),
                 pipeline.getRollbackFromPipelineId(),
-                applicationIcon
+                applicationIcon,
+                pipeline.canUserStop(),
+                pipeline.canAdjustRollout(),
+                pipeline.isRolloutActive()
         );
     }
 }

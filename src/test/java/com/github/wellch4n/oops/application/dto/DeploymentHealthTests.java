@@ -3,6 +3,7 @@ package com.github.wellch4n.oops.application.dto;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.wellch4n.oops.domain.delivery.RolloutProgress;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -10,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class DeploymentHealthTests {
 
     private DeploymentHealth health(String failureReason, Instant notReadySince) {
-        return new DeploymentHealth(false, false, 3, 1, failureReason, notReadySince);
+        return new DeploymentHealth(false, RolloutProgress.IN_PROGRESS, 3, 1, failureReason, notReadySince);
     }
 
     @Test

@@ -7,6 +7,9 @@ import com.github.wellch4n.oops.application.dto.DeploymentHealth;
 import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
 import com.github.wellch4n.oops.application.port.EventStreamSink;
 import com.github.wellch4n.oops.domain.application.ApplicationRuntimeSpec;
+import com.github.wellch4n.oops.domain.delivery.RolloutProgress;
+import com.github.wellch4n.oops.domain.delivery.RolloutState;
+import com.github.wellch4n.oops.domain.delivery.WorkloadBaseline;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.OopsTypes;
 import com.github.wellch4n.oops.infrastructure.kubernetes.informer.CacheLookup;
@@ -24,13 +27,17 @@ import io.fabric8.kubernetes.api.model.ObjectReference;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodCondition;
 import io.fabric8.kubernetes.api.model.PodList;
+import io.fabric8.kubernetes.api.model.PodTemplateSpec;
 import io.fabric8.kubernetes.api.model.ResourceRequirements;
+import io.fabric8.kubernetes.api.model.apps.ControllerRevision;
 import io.fabric8.kubernetes.api.model.apps.StatefulSet;
 import io.fabric8.kubernetes.api.model.events.v1.Event;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.Watch;
 import io.fabric8.kubernetes.client.Watcher;
 import io.fabric8.kubernetes.client.WatcherException;
+import io.fabric8.kubernetes.client.utils.Serialization;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -123,6 +130,7 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
                     if (existing.getSpec() == null) {
                         return existing;
                     }
+                    KubernetesRollouts.resetPartition(existing);
                     if (runtimeSpec.getReplicas() != null) {
                         existing.getSpec().setReplicas(runtimeSpec.getReplicas());
                     }
@@ -329,6 +337,9 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
         view.setPodIP(pod.getStatus() != null ? pod.getStatus().getPodIP() : null);
         view.setStatus(pod.getStatus() != null ? pod.getStatus().getPhase() : null);
         view.setNodeName(pod.getSpec() != null ? pod.getSpec().getNodeName() : null);
+        view.setRevision(pod.getMetadata() != null && pod.getMetadata().getLabels() != null
+                ? pod.getMetadata().getLabels().get("controller-revision-hash")
+                : null);
         List<ApplicationPodStatusView.ContainerStatus> containers = new ArrayList<>();
         var containerStatuses = pod.getStatus() != null ? pod.getStatus().getContainerStatuses() : null;
         if (containerStatuses != null) {
@@ -453,6 +464,7 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
         String restartedAt = Instant.now().truncatedTo(ChronoUnit.MINUTES).toString();
         client.apps().statefulSets().inNamespace(namespace).withName(applicationName)
                 .edit(target -> {
+                    KubernetesRollouts.resetPartition(target);
                     var template = target.getSpec().getTemplate();
                     if (template.getMetadata() == null) {
                         template.setMetadata(new ObjectMeta());
@@ -531,15 +543,32 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
     }
 
     @Override
+    public WorkloadBaseline getWorkloadBaseline(Environment environment, String namespace, String applicationName) {
+        StatefulSet existing = fetchStatefulSetDirect(environment, namespace, applicationName);
+        if (existing == null || existing.getSpec() == null || existing.getStatus() == null) {
+            return null;
+        }
+        int specReplicas = existing.getSpec().getReplicas() == null ? 0 : existing.getSpec().getReplicas();
+        int readyReplicas = existing.getStatus().getReadyReplicas() == null ? 0 : existing.getStatus().getReadyReplicas();
+        return new WorkloadBaseline(
+                specReplicas,
+                readyReplicas,
+                existing.getStatus().getCurrentRevision(),
+                existing.getStatus().getUpdateRevision(),
+                extractContainerImage(existing, applicationName));
+    }
+
+    @Override
     public DeploymentHealth getDeploymentHealth(Environment environment,
                                                 String namespace,
                                                 String applicationName,
-                                                String pipelineId) {
+                                                String pipelineId,
+                                                RolloutState rolloutState) {
         ResolvedStatefulSet resolved = resolveStatefulSetForHealth(
-                environment, namespace, applicationName, pipelineId);
+                environment, namespace, applicationName, pipelineId, rolloutState);
         StatefulSet statefulSet = resolved.statefulSet();
         if (statefulSet == null) {
-            return new DeploymentHealth(true, false, null, null, null, null);
+            return new DeploymentHealth(true, RolloutProgress.IN_PROGRESS, null, null, null, null);
         }
 
         Integer desiredReplicas = statefulSet.getSpec() != null ? statefulSet.getSpec().getReplicas() : null;
@@ -548,18 +577,40 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
         Integer updatedReplicas = status != null ? status.getUpdatedReplicas() : null;
         Long generation = statefulSet.getMetadata() != null ? statefulSet.getMetadata().getGeneration() : null;
         Long observedGeneration = status != null ? status.getObservedGeneration() : null;
+        String currentRevision = status != null ? status.getCurrentRevision() : null;
+        String updateRevision = status != null ? status.getUpdateRevision() : null;
 
         int desired = desiredReplicas == null ? 0 : desiredReplicas;
         int ready = readyReplicas == null ? 0 : readyReplicas;
         int updated = updatedReplicas == null ? 0 : updatedReplicas;
         boolean generationObserved = generation == null
                 || (observedGeneration != null && observedGeneration >= generation);
-        boolean rolloutComplete = generationObserved && updated == desired && ready == desired;
-        if (rolloutComplete) {
-            // Once the controller reports all updated replicas ready at the target generation, do not consult the
-            // separate Pod watch stream — an out-of-order Pod cache snapshot still carrying an earlier recovered
-            // waiting reason (e.g. transient ErrImagePull) would otherwise falsely condemn a converged rollout.
-            return new DeploymentHealth(false, true, desiredReplicas, readyReplicas, null, null);
+
+        if (rolloutState == null || rolloutState.isFullRollout()) {
+            if (generationObserved && updated == desired && ready == desired) {
+                return new DeploymentHealth(false, RolloutProgress.CONVERGED, desiredReplicas, readyReplicas, null, null);
+            }
+        } else if (rolloutState.isAborting()) {
+            boolean revisionRestored = StringUtils.isNotBlank(rolloutState.previousRevision())
+                    && rolloutState.previousRevision().equals(currentRevision)
+                    && rolloutState.previousRevision().equals(updateRevision);
+            boolean imageRestored = StringUtils.isNotBlank(rolloutState.previousArtifact())
+                    && rolloutState.previousArtifact().equals(extractContainerImage(statefulSet, applicationName))
+                    && (StringUtils.isBlank(updateRevision) || updateRevision.equals(currentRevision));
+            boolean abortComplete = generationObserved && statefulSetPartition(statefulSet) == 0
+                    && updated == desired && ready == desired
+                    && (revisionRestored || imageRestored);
+            if (abortComplete) {
+                return new DeploymentHealth(false, RolloutProgress.CONVERGED, desiredReplicas, readyReplicas, null, null);
+            }
+        } else if (rolloutState.isCanaryStep()) {
+            boolean noRevisionDiff = generationObserved && desired > 0
+                    && StringUtils.isNotBlank(currentRevision)
+                    && currentRevision.equals(updateRevision)
+                    && updated == desired && ready == desired;
+            if (noRevisionDiff) {
+                return new DeploymentHealth(false, RolloutProgress.NO_CHANGE, desiredReplicas, readyReplicas, null, null);
+            }
         }
 
         Instant annotatedRolloutStartedAt = annotatedRolloutStartedAt(statefulSet);
@@ -576,54 +627,277 @@ public class KubernetesApplicationRuntimeGateway implements ApplicationRuntimeGa
                     pods = fetchApplicationPodsDirect(environment, namespace, applicationName);
                 }
             } else {
-                // StatefulSet bypassed the local informer (unavailable, absent, or lagging behind a peer node's
-                // deploy), so never pair it with a stale local Pod cache snapshot.
                 pods = fetchApplicationPodsDirect(environment, namespace, applicationName);
             }
         }
 
-        String updateRevision = status != null ? status.getUpdateRevision() : null;
-        // Before the controller observes the patched generation, status.updateRevision still names the
-        // previous revision, so a crashing leftover pod would be misattributed to the new rollout —
-        // only report a failure once the revision attribution is trustworthy.
         String failureReason = generationObserved
                 ? findFatalPodWaitingReason(pods, updateRevision)
                 : null;
         if (failureReason != null && podsFromCache) {
-            // Double-check fatal pod state against the API server before failing the rollout: on a same-template
-            // redeploy, the StatefulSet watch stream can observe the new pipeline annotation milliseconds before
-            // the Pod watch stream observes RolloutUnsticker's deletion of the previous release's crashing pod.
             pods = fetchApplicationPodsDirect(environment, namespace, applicationName);
             failureReason = findFatalPodWaitingReason(pods, updateRevision);
         }
+
+        RolloutProgress progress = RolloutProgress.IN_PROGRESS;
+        if (rolloutState != null && rolloutState.isCanaryStep() && generationObserved && failureReason == null) {
+            int expectedPartition = KubernetesRollouts.partitionOf(rolloutState);
+            boolean stepConverged = areCanaryPodsConverged(
+                    pods, desired, expectedPartition, rolloutState.previousRevision(), updateRevision);
+            if (stepConverged && podsFromCache) {
+                pods = fetchApplicationPodsDirect(environment, namespace, applicationName);
+                stepConverged = areCanaryPodsConverged(
+                        pods, desired, expectedPartition, rolloutState.previousRevision(), updateRevision);
+            }
+            if (stepConverged) {
+                progress = RolloutProgress.STEP_CONVERGED;
+            }
+        }
+
         Instant notReadySince = annotatedRolloutStartedAt != null
                 ? annotatedRolloutStartedAt
                 : findOldestNotReadyPodTime(pods).orElse(null);
 
-        return new DeploymentHealth(false, false, desiredReplicas, readyReplicas, failureReason, notReadySince);
+        return new DeploymentHealth(false, progress, desiredReplicas, readyReplicas, failureReason, notReadySince);
+    }
+
+    private boolean areCanaryPodsConverged(List<Pod> pods,
+                                           int desired,
+                                           int partition,
+                                           String previousRevision,
+                                           String updateRevision) {
+        if (desired <= 0 || StringUtils.isBlank(updateRevision) || pods.size() < desired) {
+            return false;
+        }
+        Map<Integer, Pod> byOrdinal = new LinkedHashMap<>();
+        for (Pod pod : pods) {
+            if (PodStates.isTerminating(pod)) {
+                return false;
+            }
+            int ordinal = RolloutUnsticker.parsePodOrdinal(pod.getMetadata() != null ? pod.getMetadata().getName() : null);
+            if (ordinal >= 0 && ordinal < desired) {
+                byOrdinal.put(ordinal, pod);
+            }
+        }
+        if (byOrdinal.size() < desired) {
+            return false;
+        }
+        for (int ordinal = 0; ordinal < desired; ordinal++) {
+            Pod pod = byOrdinal.get(ordinal);
+            if (pod == null || !PodStates.isRunningAndReady(pod)) {
+                return false;
+            }
+            if (ordinal >= partition) {
+                if (!PodStates.isAtRevision(pod, updateRevision)) {
+                    return false;
+                }
+            } else if (StringUtils.isNotBlank(previousRevision)) {
+                if (!PodStates.isAtRevision(pod, previousRevision)) {
+                    return false;
+                }
+            } else if (PodStates.isAtRevision(pod, updateRevision)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public void applyRolloutStep(Environment environment,
+                                 String namespace,
+                                 String applicationName,
+                                 String pipelineId,
+                                 RolloutState nextState) {
+        if (nextState == null) {
+            throw new IllegalArgumentException("Rollout state is required");
+        }
+        if (nextState.isAborting()) {
+            abortCanaryRollout(environment, namespace, applicationName, pipelineId, nextState);
+            return;
+        }
+        int newPartition = KubernetesRollouts.partitionOf(nextState);
+        var client = clientPool.get(environment.getKubernetesApiServer());
+        StatefulSet existing = client.apps().statefulSets().inNamespace(namespace).withName(applicationName).get();
+        if (existing == null) {
+            throw new IllegalStateException("StatefulSet not found: " + namespace + "/" + applicationName);
+        }
+        client.apps().statefulSets()
+                .inNamespace(namespace)
+                .withName(applicationName)
+                .edit(target -> {
+                    ensureRolloutAnnotations(target, pipelineId);
+                    KubernetesRollouts.applyPartition(target, newPartition);
+                    return target;
+                });
+        RolloutUnsticker.deleteRolloutBlockingPods(client, namespace, applicationPodLabels(applicationName), newPartition);
     }
 
     /**
-     * Reads the StatefulSet from the local informer when live and already reflecting {@code expectedPipelineId};
-     * falls back to a direct APIServer read on a cache miss (avoiding false workloadMissing right after creation on
-     * another server), a missing {@code expectedPipelineId} (unverifiable cache freshness), or a stale pipeline
-     * annotation (avoiding misreading the previous release as converged).
+     * Aborts a canary rollout by restoring the full baseline {@link PodTemplateSpec} from its
+     * {@link ControllerRevision} (matching {@code kubectl rollout undo} semantics so healthy baseline pods are
+     * never churned into a hybrid "old image + new config" revision). Falls back to restoring only the container
+     * image if the revision was already pruned (404).
+     */
+    private void abortCanaryRollout(Environment environment,
+                                    String namespace,
+                                    String applicationName,
+                                    String pipelineId,
+                                    RolloutState nextState) {
+        var client = clientPool.get(environment.getKubernetesApiServer());
+        StatefulSet existing = client.apps().statefulSets().inNamespace(namespace).withName(applicationName).get();
+        if (existing == null) {
+            throw new IllegalStateException("StatefulSet not found: " + namespace + "/" + applicationName);
+        }
+
+        PodTemplateSpec baselineTemplate = loadBaselinePodTemplate(client, namespace, existing, nextState.previousRevision());
+        if (baselineTemplate == null && StringUtils.isBlank(nextState.previousArtifact())) {
+            throw new IllegalStateException("Baseline revision and previous image are not available for abort");
+        }
+
+        client.apps().statefulSets()
+                .inNamespace(namespace)
+                .withName(applicationName)
+                .edit(target -> {
+                    ensureRolloutAnnotations(target, pipelineId);
+                    KubernetesRollouts.resetPartition(target);
+                    if (baselineTemplate != null) {
+                        target.getSpec().setTemplate(baselineTemplate);
+                    } else {
+                        log.warn("ControllerRevision {} not found for {}/{}; falling back to image-only abort restore",
+                                nextState.previousRevision(), namespace, applicationName);
+                        Container container = KubernetesRuntimeSpecs.findApplicationContainer(target, applicationName);
+                        if (container == null) {
+                            throw new IllegalStateException("Application container not found in StatefulSet: " + applicationName);
+                        }
+                        container.setImage(nextState.previousArtifact());
+                    }
+                    return target;
+                });
+        RolloutUnsticker.deleteRolloutBlockingPods(client, namespace, applicationPodLabels(applicationName), 0);
+    }
+
+    private PodTemplateSpec loadBaselinePodTemplate(KubernetesClient client,
+                                                    String namespace,
+                                                    StatefulSet statefulSet,
+                                                    String previousRevision) {
+        if (StringUtils.isBlank(previousRevision)) {
+            return null;
+        }
+        ControllerRevision revision;
+        try {
+            revision = client.resources(ControllerRevision.class)
+                    .inNamespace(namespace)
+                    .withName(previousRevision)
+                    .get();
+        } catch (KubernetesClientException exception) {
+            if (exception.getCode() == 404) {
+                return null;
+            }
+            throw exception;
+        }
+        if (revision == null || revision.getData() == null) {
+            return null;
+        }
+        if (!isOwnedByStatefulSet(revision, statefulSet)) {
+            log.warn("ControllerRevision {} in namespace {} is not owned by StatefulSet {}",
+                    previousRevision, namespace, statefulSet.getMetadata() != null ? statefulSet.getMetadata().getName() : "");
+            return null;
+        }
+        return extractPodTemplateFromRevision(revision);
+    }
+
+    private boolean isOwnedByStatefulSet(ControllerRevision revision, StatefulSet statefulSet) {
+        if (revision.getMetadata() == null
+                || revision.getMetadata().getOwnerReferences() == null
+                || revision.getMetadata().getOwnerReferences().isEmpty()) {
+            return true;
+        }
+        String expectedUid = statefulSet.getMetadata() != null ? statefulSet.getMetadata().getUid() : null;
+        String expectedName = statefulSet.getMetadata() != null ? statefulSet.getMetadata().getName() : null;
+        return revision.getMetadata().getOwnerReferences().stream()
+                .filter(ref -> "StatefulSet".equals(ref.getKind()))
+                .anyMatch(ref -> StringUtils.isNotBlank(expectedUid)
+                        ? expectedUid.equals(ref.getUid())
+                        : Objects.equals(expectedName, ref.getName()));
+    }
+
+    @SuppressWarnings("unchecked")
+    static PodTemplateSpec extractPodTemplateFromRevision(ControllerRevision revision) {
+        if (revision == null || revision.getData() == null) {
+            return null;
+        }
+        Map<String, Object> dataMap = Serialization.jsonMapper().convertValue(revision.getData(), Map.class);
+        if (dataMap == null) {
+            return null;
+        }
+        Object specObj = dataMap.get("spec");
+        if (!(specObj instanceof Map<?, ?> specMap)) {
+            return null;
+        }
+        Object templateObj = specMap.get("template");
+        if (!(templateObj instanceof Map<?, ?> rawTemplate)) {
+            return null;
+        }
+        Map<String, Object> cleaned = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : rawTemplate.entrySet()) {
+            if ("$patch".equals(entry.getKey())) {
+                continue;
+            }
+            cleaned.put(String.valueOf(entry.getKey()), entry.getValue());
+        }
+        return Serialization.jsonMapper().convertValue(cleaned, PodTemplateSpec.class);
+    }
+
+    private void ensureRolloutAnnotations(StatefulSet target, String pipelineId) {
+        if (target.getMetadata() == null) {
+            target.setMetadata(new ObjectMeta());
+        }
+        Map<String, String> annotations = target.getMetadata().getAnnotations();
+        if (annotations == null) {
+            annotations = new LinkedHashMap<>();
+            target.getMetadata().setAnnotations(annotations);
+        }
+        annotations.put(StatefulSetProcessor.ROLLOUT_STARTED_AT_ANNOTATION, Instant.now().toString());
+        if (StringUtils.isNotBlank(pipelineId)) {
+            annotations.put(StatefulSetProcessor.PIPELINE_ID_ANNOTATION, pipelineId);
+        }
+    }
+
+    /**
+     * Reads the StatefulSet from the local informer when live and already reflecting {@code expectedPipelineId}
+     * (and the expected partition for canary steps); falls back to a direct APIServer read on a cache miss,
+     * an aborting rollout, or a stale pipeline/partition snapshot.
      */
     private ResolvedStatefulSet resolveStatefulSetForHealth(Environment environment,
                                                             String namespace,
                                                             String applicationName,
-                                                            String expectedPipelineId) {
-        if (informerManager != null && StringUtils.isNotBlank(expectedPipelineId)) {
+                                                            String expectedPipelineId,
+                                                            RolloutState rolloutState) {
+        boolean bypassCache = rolloutState != null && rolloutState.isAborting();
+        if (!bypassCache && informerManager != null && StringUtils.isNotBlank(expectedPipelineId)) {
             CacheLookup<StatefulSet> lookup = informerManager.findApplicationStatefulSet(
                     environment, namespace, applicationName);
             if (lookup instanceof CacheLookup.Hit<StatefulSet> hit) {
                 StatefulSet cached = hit.value();
-                if (expectedPipelineId.equals(statefulSetPipelineId(cached))) {
+                boolean partitionMatches = rolloutState == null
+                        || statefulSetPartition(cached) == KubernetesRollouts.partitionOf(rolloutState);
+                if (expectedPipelineId.equals(statefulSetPipelineId(cached)) && partitionMatches) {
                     return new ResolvedStatefulSet(cached, true);
                 }
             }
         }
         return new ResolvedStatefulSet(fetchStatefulSetDirect(environment, namespace, applicationName), false);
+    }
+
+    private int statefulSetPartition(StatefulSet statefulSet) {
+        if (statefulSet == null
+                || statefulSet.getSpec() == null
+                || statefulSet.getSpec().getUpdateStrategy() == null
+                || statefulSet.getSpec().getUpdateStrategy().getRollingUpdate() == null
+                || statefulSet.getSpec().getUpdateStrategy().getRollingUpdate().getPartition() == null) {
+            return 0;
+        }
+        return statefulSet.getSpec().getUpdateStrategy().getRollingUpdate().getPartition();
     }
 
     private StatefulSet fetchStatefulSetDirect(Environment environment, String namespace, String applicationName) {
