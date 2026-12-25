@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
+import com.github.wellch4n.oops.domain.shared.BuildVariable;
 import com.github.wellch4n.oops.domain.shared.DockerFileType;
 import com.github.wellch4n.oops.shared.exception.BizException;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ApplicationBuildConfigPolicyTests {
@@ -92,5 +94,15 @@ class ApplicationBuildConfigPolicyTests {
         SourceConfig config = policy.buildSourceConfig(ApplicationSourceType.IMAGE, null, " ghcr.io/org/app ");
         ImageSourceConfig imageConfig = assertInstanceOf(ImageSourceConfig.class, config);
         assertEquals("ghcr.io/org/app", imageConfig.image());
+    }
+
+    @Test
+    void normalizeBuildVariablesAllowsOrdinaryBuildArgsAndRejectsReservedNames() {
+        assertEquals(List.of(new BuildVariable("HTTP_PROXY", "http://proxy")),
+                policy.normalizeBuildVariables("dev", List.of(new BuildVariable("HTTP_PROXY", "http://proxy"))));
+        assertThrows(BizException.class,
+                () -> policy.normalizeBuildVariables("dev", List.of(new BuildVariable("PATH", "/tmp"))));
+        assertThrows(BizException.class,
+                () -> policy.normalizeBuildVariables("dev", List.of(new BuildVariable("GIT_DIR", "/tmp"))));
     }
 }

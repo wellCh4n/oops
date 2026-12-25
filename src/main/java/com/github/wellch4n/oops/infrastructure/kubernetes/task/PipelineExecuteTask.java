@@ -81,13 +81,12 @@ public class PipelineExecuteTask implements Callable<PipelineBuildPod> {
         List<Container> initContainers = new ArrayList<>();
 
         // From the pipeline's own snapshot, not the application's config: the summary shows the
-        // snapshot, so the job has to run on the very same values. Every step that does real work
-        // sees them — fetch (git and curl both take their settings from the environment), compile,
-        // and publish, which also hands them to the image build as --build-arg.
+        // snapshot, so the job has to run on the very same values. Compile sees them as environment
+        // variables; publish hands them to Buildah as --build-arg. Fetch mounts SSH private keys
+        // and publish is privileged with registry credentials, so neither gets the caller's env.
         List<BuildVariable> buildVariables = pipeline.buildVariables();
 
         CloneContainer clone = new CloneContainer(application, buildCloneStrategyParam());
-        clone.addBuildVariables(buildVariables);
         clone.addVolumeMounts(workspaceVolume.getVolumeMounts(), secretVolume.getVolumeMounts());
         initContainers.add(clone);
 
@@ -123,7 +122,6 @@ public class PipelineExecuteTask implements Callable<PipelineBuildPod> {
         );
         push.addVolumeMounts(workspaceVolume.getVolumeMounts(), secretVolume.getVolumeMounts(),
                 containerStorageVolume.getVolumeMounts());
-        push.addBuildVariables(buildVariables);
         initContainers.add(push);
         String artifact = push.getArtifact();
 

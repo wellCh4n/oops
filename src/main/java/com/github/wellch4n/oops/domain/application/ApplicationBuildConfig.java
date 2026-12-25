@@ -66,7 +66,7 @@ public class ApplicationBuildConfig extends BaseDomainObject {
         private String environment;
         private String buildCommand;
         /**
-         * Handed to every build step as environment variables and to the image build as
+         * Handed to the compile step as environment variables and to the image build as
          * {@code --build-arg}s. {@code null} in a request means "not sent", which
          * {@code Application.updateBuildConfig} reads as unchanged.
          */

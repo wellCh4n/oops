@@ -14,6 +14,28 @@ public class ApplicationBuildConfigPolicy {
 
     private static final Pattern BUILD_VARIABLE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
+    /** Practical upper bound so one environment's variables stay well inside a MySQL TEXT column. */
+    public static final int MAX_BUILD_VARIABLES_PER_ENVIRONMENT = 50;
+    public static final int MAX_BUILD_VARIABLE_NAME_LENGTH = 128;
+    public static final int MAX_BUILD_VARIABLE_VALUE_LENGTH = 4096;
+
+    /**
+     * Names the compile step and the image build must not take from a caller: process wiring
+     * ({@code PATH}, {@code HOME}, {@code SHELL}, {@code ENV}, {@code BASH_ENV}, {@code IFS}) and
+     * the publish step's registry credentials file. {@code HTTP_PROXY} and similar build args stay
+     * allowed — they are ordinary Dockerfile {@code ARG}s, not reserved process state.
+     */
+    public static final Set<String> RESERVED_BUILD_VARIABLE_NAMES = Set.of(
+            "PATH", "HOME", "SHELL", "ENV", "BASH_ENV", "IFS", "REGISTRY_AUTH_FILE");
+
+    /**
+     * Prefixes that collide with the dynamic linker, Git, and the containers/buildah storage stack.
+     */
+    public static final List<String> RESERVED_BUILD_VARIABLE_PREFIXES = List.of(
+            "LD_", "GIT_", "CONTAINERS_", "BUILDAH_", "STORAGE_");
+
+    private static final String FOR_ENVIRONMENT = "' for environment ";
+
     public ApplicationSourceType normalizeSourceType(ApplicationSourceType sourceType) {
         return sourceType != null ? sourceType : ApplicationSourceType.GIT;
     }
@@ -52,7 +74,7 @@ public class ApplicationBuildConfigPolicy {
     /**
      * Cleans one environment's build variables: names trimmed, a {@code null} value stored as empty.
      * The name grammar is the shell's, because the same name has to work as an environment variable
-     * of the build steps and as a Dockerfile {@code ARG}; a duplicate is refused rather than
+     * of the compile step and as a Dockerfile {@code ARG}; a duplicate is refused rather than
      * resolved, since which of the two values wins would otherwise depend on the consumer.
      */
     public List<BuildVariable> normalizeBuildVariables(String environment, List<BuildVariable> buildVariables) {
@@ -66,16 +88,44 @@ public class ApplicationBuildConfigPolicy {
                 continue;
             }
             String name = buildVariable.name() == null ? "" : buildVariable.name().trim();
+            if (name.length() > MAX_BUILD_VARIABLE_NAME_LENGTH) {
+                throw new BizException("Build variable name '" + name + FOR_ENVIRONMENT + environment
+                        + " exceeds " + MAX_BUILD_VARIABLE_NAME_LENGTH + " characters");
+            }
             if (!BUILD_VARIABLE_NAME.matcher(name).matches()) {
-                throw new BizException("Invalid build variable name '" + name + "' for environment " + environment
+                throw new BizException("Invalid build variable name '" + name + FOR_ENVIRONMENT + environment
                         + ": use letters, digits and underscores, not starting with a digit");
             }
-            if (!names.add(name)) {
-                throw new BizException("Duplicate build variable '" + name + "' for environment " + environment);
+            if (isReservedBuildVariableName(name)) {
+                throw new BizException("Reserved build variable name '" + name + FOR_ENVIRONMENT + environment);
             }
-            normalized.add(new BuildVariable(name, buildVariable.value() == null ? "" : buildVariable.value()));
+            if (!names.add(name)) {
+                throw new BizException("Duplicate build variable '" + name + FOR_ENVIRONMENT + environment);
+            }
+            String value = buildVariable.value() == null ? "" : buildVariable.value();
+            if (value.length() > MAX_BUILD_VARIABLE_VALUE_LENGTH) {
+                throw new BizException("Build variable '" + name + FOR_ENVIRONMENT + environment
+                        + " exceeds " + MAX_BUILD_VARIABLE_VALUE_LENGTH + " characters");
+            }
+            normalized.add(new BuildVariable(name, value));
+        }
+        if (normalized.size() > MAX_BUILD_VARIABLES_PER_ENVIRONMENT) {
+            throw new BizException("Environment " + environment + " has more than "
+                    + MAX_BUILD_VARIABLES_PER_ENVIRONMENT + " build variables");
         }
         return normalized;
+    }
+
+    static boolean isReservedBuildVariableName(String name) {
+        if (RESERVED_BUILD_VARIABLE_NAMES.contains(name)) {
+            return true;
+        }
+        for (String prefix : RESERVED_BUILD_VARIABLE_PREFIXES) {
+            if (name.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

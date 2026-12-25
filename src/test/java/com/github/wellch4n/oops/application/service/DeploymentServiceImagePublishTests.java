@@ -1,6 +1,7 @@
 package com.github.wellch4n.oops.application.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -118,6 +119,7 @@ class DeploymentServiceImagePublishTests {
         assertEquals(ApplicationSourceType.IMAGE, pipeline.getPublishType());
         assertEquals(PipelineTriggerType.RELEASE, pipeline.getTriggerType());
         assertEquals(new ImagePublishConfig("ghcr.io/org/demo", "1.2.3"), pipeline.getPublishConfig());
+        assertNull(pipeline.getBuildConfig());
 
         verify(artifactDeploymentExecutor).deploy(eq(pipeline), any(), any(), any(), any(), any(), any(), any());
         verify(pipelineRepository).updateStatusIfMatch(NEW_ID, PipelineStatus.INITIALIZED, PipelineStatus.DEPLOYING);

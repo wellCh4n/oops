@@ -40,10 +40,13 @@ class CloneStrategyTests {
         String command = gitStrategy.buildCommand(application(),
                 new GitCloneParam("img", "https://host/repo.git", "develop", true));
         int clone = command.indexOf("git clone");
-        int log = command.indexOf("git -C /workspace --no-pager log -1");
+        int log = command.indexOf("git -c safe.directory=/workspace -C /workspace --no-pager log -1");
         assertTrue(clone >= 0 && log > clone);
+        assertTrue(command.contains("|| true"));
         // `;` instead of `&&` would let the log's exit status hide a failed clone.
         assertFalse(command.contains(";"));
+        // `|| true` must not apply to the clone itself.
+        assertTrue(command.contains("&& (git -c safe.directory=/workspace"));
     }
 
     @Test

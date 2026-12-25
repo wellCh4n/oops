@@ -99,7 +99,12 @@ public final class ApplicationConfigDto {
             });
             config.setDockerFileConfig(dockerFileConfig != null ? dockerFileConfig.toDomain() : null);
             config.setBuildImage(buildImage);
-            config.setEnvironmentConfigs(map(environmentConfigs, BuildEnvironmentConfig::toDomain));
+            config.setEnvironmentConfigs(environmentConfigs == null
+                    ? null
+                    : environmentConfigs.stream()
+                            .filter(entry -> entry != null)
+                            .map(BuildEnvironmentConfig::toDomain)
+                            .toList());
             return config;
         }
     }

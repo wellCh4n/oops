@@ -50,7 +50,7 @@ class PublishContainerTests {
 
         assertFalse(shellCommand.contains("cat >"));
         assertTrue(shellCommand.contains("base64 -d > /tmp/registries.conf"));
-        assertTrue(shellCommand.contains("\"$@\" -t \"$artifact\" -f \"$dockerfile\" /workspace"));
+        assertTrue(shellCommand.contains("${1+\"$@\"} -t \"$artifact\" -f \"$dockerfile\" /workspace"));
         assertTrue(shellCommand.contains("buildah push"));
         assertTrue(shellCommand.contains("printf '%s' \"$3\""));
         assertEquals("publish", container.getCommand().get(4));
@@ -64,6 +64,7 @@ class PublishContainerTests {
         pipeline.setBuildConfig(new PipelineBuildConfig(Arrays.asList(
                 new BuildVariable("API_URL", "https://api.test/?a=1&b=2"),
                 new BuildVariable("GREETING", "it's \"quoted\"; $(touch /tmp/pwn)"),
+                new BuildVariable("MULTILINE", "line1\nline2"),
                 new BuildVariable("EMPTY", null))));
 
         PublishContainer container = new PublishContainer(
@@ -77,11 +78,13 @@ class PublishContainerTests {
         List<String> command = container.getCommand();
         assertFalse(command.get(3).contains("API_URL"));
         assertFalse(command.get(3).contains("pwn"));
-        assertTrue(command.get(3).contains("\"$@\" -t \"$artifact\" -f \"$dockerfile\" /workspace"));
+        assertTrue(command.get(3).contains("${1+\"$@\"} -t \"$artifact\" -f \"$dockerfile\" /workspace"));
         assertEquals(List.of(
                 "--build-arg", "API_URL=https://api.test/?a=1&b=2",
-                "--build-arg", "GREETING=it's \"quoted\"; $(touch /tmp/pwn)",
+                "--build-arg", "GREETING=it's \"quoted\"; $$(touch /tmp/pwn)",
+                "--build-arg", "MULTILINE=line1\nline2",
                 "--build-arg", "EMPTY="), command.subList(8, command.size()));
+        assertEquals(List.of("REGISTRY_AUTH_FILE"), commandEnvNames(container));
     }
 
     @Test
@@ -108,24 +111,24 @@ class PublishContainerTests {
     }
 
     @Test
-    void buildVariablesBecomeEnvironmentVariablesThatCannotOverrideTheStepsOwn() {
+    void pipelineBuildVariablesStayOutOfThePublishEnvironment() {
+        Pipeline pipeline = pipeline("pipe");
+        pipeline.setBuildConfig(new PipelineBuildConfig(List.of(
+                new BuildVariable("HTTP_PROXY", "http://proxy:3128"),
+                new BuildVariable("API_URL", "https://api.test"))));
+
         PublishContainer container = new PublishContainer(
                 application("demo"),
                 null,
-                pipeline("pipe"),
+                pipeline,
                 "registry.example.com/team",
                 "quay.io/buildah/stable:v1.43.1",
                 null);
 
-        container.addBuildVariables(List.of(
-                new BuildVariable("HTTP_PROXY", "http://proxy:3128"),
-                new BuildVariable("REGISTRY_AUTH_FILE", "/tmp/elsewhere")));
-
-        // Kubernetes lets the last entry of a repeated name win.
-        assertEquals(
-                List.of("HTTP_PROXY", "REGISTRY_AUTH_FILE", "REGISTRY_AUTH_FILE"),
-                container.getEnv().stream().map(EnvVar::getName).toList());
-        assertEquals("/var/buildah/.docker/config.json", container.getEnv().getLast().getValue());
+        assertEquals(List.of("REGISTRY_AUTH_FILE"), commandEnvNames(container));
+        assertEquals("/var/buildah/.docker/config.json", container.getEnv().getFirst().getValue());
+        assertFalse(container.getEnv().stream().anyMatch(env -> "HTTP_PROXY".equals(env.getName())));
+        assertFalse(container.getEnv().stream().anyMatch(env -> "API_URL".equals(env.getName())));
     }
 
     @Test
@@ -208,7 +211,7 @@ class PublishContainerTests {
 
         assertEquals("registry.cn-hangzhou.aliyuncs.com/my-ns/demo:pipe", container.getArtifact());
         assertEquals("registry.cn-hangzhou.aliyuncs.com/my-ns/demo:pipe", container.getCommand().get(5));
-        assertTrue(shellCommand.contains("\"$@\" -t \"$artifact\" -f \"$dockerfile\" /workspace"));
+        assertTrue(shellCommand.contains("${1+\"$@\"} -t \"$artifact\" -f \"$dockerfile\" /workspace"));
         assertFalse(shellCommand.contains("oops-build-cache"));
         assertFalse(shellCommand.contains("168h"));
         assertEquals(
@@ -323,5 +326,9 @@ class PublishContainerTests {
         Pipeline pipeline = new Pipeline();
         pipeline.setId(id);
         return pipeline;
+    }
+
+    private static List<String> commandEnvNames(PublishContainer container) {
+        return container.getEnv().stream().map(EnvVar::getName).toList();
     }
 }

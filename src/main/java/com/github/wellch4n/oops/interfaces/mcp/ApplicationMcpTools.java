@@ -46,7 +46,10 @@ public class ApplicationMcpTools {
 
     public record BuildEnvironmentInput(
             String environment,
+            @McpToolParam(description = "Compile command for this environment", required = false)
             String buildCommand,
+            @McpToolParam(description = "Build variables for this environment. Omit to preserve existing "
+                    + "variables; pass [] to clear them. Plaintext, not secrets.", required = false)
             List<BuildVariable> buildVariables
     ) {
     }
@@ -208,7 +211,12 @@ public class ApplicationMcpTools {
             description = "Configure how an application is built or sourced. Supports GIT, ZIP, and IMAGE. "
                     + "For dockerfileType='USER', dockerfileContent is required. "
                     + "For sourceType='IMAGE', pass image without a tag (Dockerfile/buildImage/buildCommands are dropped). "
-                    + "Omit environmentConfigs to leave existing per-environment build commands unchanged.",
+                    + "Passing environmentConfigs replaces the full list of per-environment build configs: "
+                    + "include every environment to keep, or omit the field to leave the stored list unchanged. "
+                    + "Inside an environment entry, omitting buildVariables preserves that environment's existing "
+                    + "variables, whereas an explicit empty array [] clears them. "
+                    + "Build variables are plaintext, not secrets: they are passed to the image build as --build-arg "
+                    + "and remain readable in the image history.",
             annotations = @McpTool.McpAnnotations(
                     title = "Update Application Build Config",
                     readOnlyHint = false,
@@ -233,7 +241,11 @@ public class ApplicationMcpTools {
             String dockerfilePath,
             @McpToolParam(description = "Inline Dockerfile text (required when dockerfileType=USER)", required = false)
             String dockerfileContent,
-            @McpToolParam(description = "Optional per-environment compile commands and build variables; omit to preserve existing", required = false)
+            @McpToolParam(description = "Per-environment compile commands and build variables. Passing this list "
+                    + "replaces the full stored list (include every environment to keep); omit the field to leave "
+                    + "existing configs unchanged. Inside an entry, omit buildVariables to preserve existing "
+                    + "variables, or pass [] to clear them. Build variables are plaintext, not secrets, and are "
+                    + "exposed in image history as --build-arg.", required = false)
             List<BuildEnvironmentInput> environmentConfigs
     ) {
         String validNamespace = McpToolContext.requireNonBlank(namespace, FIELD_NAMESPACE);
@@ -257,6 +269,7 @@ public class ApplicationMcpTools {
         List<ApplicationConfigDto.BuildEnvironmentConfig> envConfigs = environmentConfigs == null
                 ? null
                 : environmentConfigs.stream()
+                        .filter(entry -> entry != null)
                         .map(entry -> new ApplicationConfigDto.BuildEnvironmentConfig(
                                 entry.environment(), entry.buildCommand(), entry.buildVariables()))
                         .toList();

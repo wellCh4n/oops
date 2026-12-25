@@ -2,6 +2,7 @@ package com.github.wellch4n.oops.domain.delivery;
 
 import com.github.wellch4n.oops.domain.shared.BuildVariable;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * The build configuration a pipeline was started with, captured when it is created (column
@@ -15,6 +16,8 @@ import java.util.List;
 public record PipelineBuildConfig(List<BuildVariable> buildVariables) {
 
     public PipelineBuildConfig {
-        buildVariables = buildVariables == null ? List.of() : List.copyOf(buildVariables);
+        buildVariables = buildVariables == null
+                ? List.of()
+                : buildVariables.stream().filter(Objects::nonNull).toList();
     }
 }

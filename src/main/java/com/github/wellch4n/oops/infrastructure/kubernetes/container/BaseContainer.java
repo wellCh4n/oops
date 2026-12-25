@@ -25,18 +25,35 @@ public class BaseContainer extends Container {
     }
 
     /**
+     * Kubelet expands {@code $(VAR_NAME)} in {@code container.env} values and {@code container.command}
+     * args before {@code execve}. Doubling the dollar keeps a value that contains {@code $(...)}
+     * literal in the process.
+     */
+    public static String escapeKubernetesExpansion(String value) {
+        return StringUtils.defaultString(value).replace("$(", "$$(");
+    }
+
+    /**
      * Exposes the pipeline's build variables to this step as environment variables. They go in
      * front of the variables the step sets for itself: Kubernetes lets the last entry of a repeated
-     * name win, so a build variable that happens to be called {@code GIT_SSH_COMMAND} or
-     * {@code REGISTRY_AUTH_FILE} cannot take the step's own wiring away.
+     * name win. Only the compile step calls this — fetch mounts SSH keys and publish is privileged
+     * with registry credentials, so neither receives caller-supplied environment variables.
      */
     public final void addBuildVariables(List<BuildVariable> buildVariables) {
+        if (buildVariables == null || buildVariables.isEmpty()) {
+            return;
+        }
         List<EnvVar> environmentVariables = new ArrayList<>();
         for (BuildVariable buildVariable : buildVariables) {
+            if (buildVariable == null) {
+                continue;
+            }
             environmentVariables.add(new EnvVar(
-                    buildVariable.name(), StringUtils.defaultString(buildVariable.value()), null));
+                    buildVariable.name(), escapeKubernetesExpansion(buildVariable.value()), null));
         }
-        environmentVariables.addAll(this.getEnv());
+        if (this.getEnv() != null) {
+            environmentVariables.addAll(this.getEnv());
+        }
         this.setEnv(environmentVariables);
     }
 }

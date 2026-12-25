@@ -8,7 +8,7 @@ import org.apache.commons.lang3.StringUtils;
 public class GitCloneStrategy implements CloneStrategy<GitCloneParam> {
 
     private static final String SHOW_HEAD_COMMIT =
-            "echo && git -C /workspace --no-pager log -1 --date=iso --format='commit %H%nAuthor: %an <%ae>%nDate:   %ad%n%n    %s'";
+            "echo && (git -c safe.directory=/workspace -C /workspace --no-pager log -1 --date=iso --format='commit %H%nAuthor: %an <%ae>%nDate:   %ad%n%n    %s' || true)";
 
     @Override
     public boolean supports(CloneStrategyParam param) {
@@ -40,6 +40,8 @@ public class GitCloneStrategy implements CloneStrategy<GitCloneParam> {
         args.add("/workspace");
         // The branch is all a publish names, so the log says which commit it resolved to. `&&` keeps a
         // failed clone failing the step; --no-pager because a pager would wait on a terminal nobody has.
+        // The log itself is grouped with `|| true` so an empty repository or a safe.directory check
+        // cannot fail a clone that already succeeded.
         return String.join(" ", args) + " && " + SHOW_HEAD_COMMIT;
     }
 }
