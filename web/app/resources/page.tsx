@@ -34,7 +34,6 @@ import {
 } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Collapsible,
   CollapsibleContent,
@@ -646,35 +645,39 @@ function ResourcesContent() {
                       updateParams({ range: next === "24h" ? "" : next })
                     }}
                   >
-                    <SelectTrigger className="h-8 w-[124px] text-xs cursor-pointer">
+                    <SelectTrigger className="w-[136px] cursor-pointer">
                       <SelectValue>
                         {t(`resources.range.${range}`)}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {RANGES.map((r) => (
-                        <SelectItem key={r} value={r} className="text-xs cursor-pointer">
+                        <SelectItem key={r} value={r} className="cursor-pointer">
                           {t(`resources.range.${r}`)}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
 
-                  <Tabs
-                    value={mode}
-                    onValueChange={(next) =>
-                      updateParams({ mode: next === "peak" ? "" : next })
-                    }
-                  >
-                    <TabsList className="h-8">
-                      <TabsTrigger value="peak" className="cursor-pointer px-3 text-xs">
-                        {t("resources.mode.peak")}
-                      </TabsTrigger>
-                      <TabsTrigger value="avg" className="cursor-pointer px-3 text-xs">
-                        {t("resources.mode.avg")}
-                      </TabsTrigger>
-                    </TabsList>
-                  </Tabs>
+                  <div className="inline-flex rounded-lg border bg-muted p-0.5 h-9">
+                    {(["peak", "avg"] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={mode === option}
+                        onClick={() =>
+                          updateParams({ mode: option === "peak" ? "" : option })
+                        }
+                        className={`px-3 py-1 text-sm font-medium rounded-md transition-all cursor-pointer ${
+                          mode === option
+                            ? "bg-background shadow-sm text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {t(`resources.mode.${option}`)}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
