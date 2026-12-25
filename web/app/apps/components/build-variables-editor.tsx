@@ -7,11 +7,26 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useLanguage } from "@/contexts/language-context"
 import { ApplicationBuildFormValues } from "../schema"
+import { MAX_BUILD_VARIABLES_PER_ENVIRONMENT } from "../build-variable-rules"
 
 interface BuildVariablesEditorProps {
   control: Control<ApplicationBuildFormValues>
   /** Index of the environment being edited. Mount with `key={environmentIndex}`: the field array binds its name once. */
   environmentIndex: number
+}
+
+function fieldErrorMessage(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") {
+    return undefined
+  }
+  const record = error as { message?: unknown; root?: { message?: unknown } }
+  if (typeof record.message === "string" && record.message) {
+    return record.message
+  }
+  if (typeof record.root?.message === "string" && record.root.message) {
+    return record.root.message
+  }
+  return undefined
 }
 
 /**
@@ -25,6 +40,8 @@ export function BuildVariablesEditor({ control, environmentIndex }: BuildVariabl
   const { fields, append, remove } = useFieldArray({ control, name })
   const { errors } = useFormState({ control, name })
   const rowErrors = errors.environmentConfigs?.[environmentIndex]?.buildVariables
+  const listError = fieldErrorMessage(rowErrors)
+  const atLimit = fields.length >= MAX_BUILD_VARIABLES_PER_ENVIRONMENT
 
   return (
     <div className="grid gap-2">
@@ -36,6 +53,7 @@ export function BuildVariablesEditor({ control, environmentIndex }: BuildVariabl
 
       {fields.map((field, index) => {
         const nameError = rowErrors?.[index]?.name?.message
+        const valueError = rowErrors?.[index]?.value?.message
         return (
           <div key={field.id} className="grid gap-1">
             <div className="flex items-center gap-2">
@@ -52,6 +70,7 @@ export function BuildVariablesEditor({ control, environmentIndex }: BuildVariabl
                 spellCheck={false}
                 className="flex-[2] font-mono text-sm"
                 placeholder={t("apps.build.variableValuePlaceholder")}
+                aria-invalid={!!valueError}
                 {...control.register(`${name}.${index}.value`)}
               />
               <Button
@@ -66,17 +85,26 @@ export function BuildVariablesEditor({ control, environmentIndex }: BuildVariabl
               </Button>
             </div>
             {nameError && <p className="text-xs text-destructive">{t(nameError)}</p>}
+            {valueError && <p className="text-xs text-destructive">{t(valueError)}</p>}
           </div>
         )
       })}
+
+      {listError && <p className="text-xs text-destructive">{t(listError)}</p>}
 
       <div>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          className="cursor-pointer"
-          onClick={() => append({ name: "", value: "" })}
+          className="cursor-pointer disabled:cursor-not-allowed"
+          disabled={atLimit}
+          onClick={() => {
+            if (atLimit) {
+              return
+            }
+            append({ name: "", value: "" })
+          }}
         >
           <Plus className="size-4" />
           {t("apps.build.variableAdd")}

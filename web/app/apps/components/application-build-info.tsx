@@ -109,11 +109,25 @@ export const ApplicationBuildInfo = forwardRef<ApplicationTabHandle, Application
     const flattened = flattenErrors(errors)
     // t() falls back to the key, so the schema's plain English messages pass through untouched.
     const firstMessage = flattened[0]?.message ? t(flattened[0].message) : t("apps.build.validationError")
+    const environmentIndexMatch = flattened[0]?.path.match(/^environmentConfigs\.(\d+)(?:\.|$)/)
+    const environmentIndex = environmentIndexMatch ? Number(environmentIndexMatch[1]) : -1
+    const environmentName = environmentIndex >= 0
+      ? form.getValues(`environmentConfigs.${environmentIndex}.environment`)
+      : undefined
     console.error("[ApplicationBuildInfo] validation failed", {
       errors,
       flattened,
       values: form.getValues(),
     })
+    if (environmentName) {
+      setActiveTab(environmentName)
+      toast.error(
+        t("apps.build.validationErrorInEnvironment")
+          .replace("{environment}", environmentName)
+          .replace("{message}", firstMessage)
+      )
+      return
+    }
     toast.error(firstMessage)
   }, [flattenErrors, form, t])
 
@@ -212,7 +226,16 @@ export const ApplicationBuildInfo = forwardRef<ApplicationTabHandle, Application
 
       toast.success(t("apps.build.saveSuccess"))
       onSaved?.(buildConfigPayload)
-      form.reset(data)
+      form.reset({
+        ...data,
+        environmentConfigs: data.environmentConfigs.map((config) => ({
+          ...config,
+          buildVariables: config.buildVariables.map((variable) => ({
+            name: variable.name.trim(),
+            value: variable.value,
+          })),
+        })),
+      })
       return true
     } catch (error) {
       console.error(error)

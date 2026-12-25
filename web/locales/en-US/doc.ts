@@ -89,7 +89,7 @@ const doc = {
   "doc.applications.build.body.dockerfilePath": "Path to the Dockerfile relative to the repository root.",
   "doc.applications.build.body.dockerfileContent": "Inline Dockerfile content; mutually exclusive with path.",
   "doc.applications.build.body.buildImage": "Image used for the build step.",
-  "doc.applications.build.body.environmentConfigs": "Array of per-environment build commands; see BuildEnvironmentConfig below for the element shape. Saved as part of the build config. Omitted means the existing commands are kept.",
+  "doc.applications.build.body.environmentConfigs": "Array of per-environment build configuration (build commands and build variables); see BuildEnvironmentConfig below for the element shape. Saved as part of the build config. Omitted means the existing environment configs are kept.",
   "doc.applications.build.envBody.title": "environmentConfigs element (BuildEnvironmentConfig)",
   "doc.applications.build.envBody.buildCommand": "Custom build command for this environment.",
   "doc.applications.build.envBody.buildVariables": "Build variables for this environment: set as environment variables in every build step (fetch, compile, publish) and passed to the image build as `--build-arg`. Names must match `[A-Za-z_][A-Za-z0-9_]*` and be unique within the environment. **Omitting the field leaves the stored variables unchanged**; send an empty array to clear them. Values stay readable in the image history, so do not put secrets here.",

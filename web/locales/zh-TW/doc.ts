@@ -89,7 +89,7 @@ const doc = {
   "doc.applications.build.body.dockerfilePath": "Dockerfile 在儲存庫中的相對路徑。",
   "doc.applications.build.body.dockerfileContent": "內嵌 Dockerfile 內容（與 path 二擇一）。",
   "doc.applications.build.body.buildImage": "用於建置步驟的鏡像。",
-  "doc.applications.build.body.environmentConfigs": "每個環境的建置命令陣列，元素結構見下方 BuildEnvironmentConfig；與建置設定一起整體儲存。不傳該欄位則既有建置命令保持不變。",
+  "doc.applications.build.body.environmentConfigs": "每個環境的建置設定陣列（建置命令與建置變數），元素結構見下方 BuildEnvironmentConfig；與建置設定一起整體儲存。不傳該欄位則既有環境建置設定保持不變。",
   "doc.applications.build.envBody.title": "environmentConfigs 元素 (BuildEnvironmentConfig)",
   "doc.applications.build.envBody.buildCommand": "該環境下的自訂建置命令。",
   "doc.applications.build.envBody.buildVariables": "該環境的建置變數：作為環境變數注入 fetch、compile、publish 每一步，並以 `--build-arg` 傳給鏡像建置。變數名須符合 `[A-Za-z_][A-Za-z0-9_]*` 且同一環境內不重複。**省略該欄位表示不修改**，傳空陣列才會清空。值會留在鏡像歷史裡，不要放金鑰。",

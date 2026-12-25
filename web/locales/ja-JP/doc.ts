@@ -89,7 +89,7 @@ const doc = {
   "doc.applications.build.body.dockerfilePath": "リポジトリ内の Dockerfile への相対パス。",
   "doc.applications.build.body.dockerfileContent": "インラインの Dockerfile 内容（path とはどちらか一方）。",
   "doc.applications.build.body.buildImage": "ビルドステップに使用するイメージ。",
-  "doc.applications.build.body.environmentConfigs": "環境ごとのビルドコマンドの配列。要素の構造は下の BuildEnvironmentConfig を参照してください。ビルド設定と一緒に保存されます。省略すると既存のコマンドは維持されます。",
+  "doc.applications.build.body.environmentConfigs": "環境ごとのビルド設定（ビルドコマンドとビルド変数）の配列。要素の構造は下の BuildEnvironmentConfig を参照してください。ビルド設定と一緒に保存されます。省略すると既存の環境別ビルド設定は維持されます。",
   "doc.applications.build.envBody.title": "environmentConfigs の要素 (BuildEnvironmentConfig)",
   "doc.applications.build.envBody.buildCommand": "この環境向けのカスタムビルドコマンド。",
   "doc.applications.build.envBody.buildVariables": "この環境のビルド変数。fetch・compile・publish の各ステップに環境変数として渡され、イメージビルドには `--build-arg` として渡されます。変数名は `[A-Za-z_][A-Za-z0-9_]*` に一致し、環境内で一意である必要があります。**フィールドを省略すると保存済みの変数は変更されません**。空配列を送るとクリアされます。値はイメージ履歴に残るため、シークレットは入れないでください。",

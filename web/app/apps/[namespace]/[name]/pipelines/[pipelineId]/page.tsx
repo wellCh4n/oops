@@ -40,6 +40,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PIPELINE_STATUS_LABEL_KEYS, PipelineStatusBadge } from "@/components/pipeline-status-badge"
 import { formatDurationBetween, shortImageName } from "@/lib/utils"
+import { zipSourceLabel } from "@/lib/zip-source-label"
 import { ApplicationEventsPanel } from "@/app/apps/components/application-events-panel"
 import { usePolling } from "@/hooks/use-polling"
 
@@ -83,14 +84,6 @@ function buildDuration(steps: PipelineStepStatus[]): string {
   const starts = steps.map((step) => step.startedAt).filter((time): time is string => Boolean(time)).sort()
   const ends = steps.map((step) => step.finishedAt).filter((time): time is string => Boolean(time)).sort()
   return formatDurationBetween(starts[0], ends[ends.length - 1])
-}
-
-function zipSourceLabel(source: string): string {
-  const withoutQuery = source.split("?")[0]
-  const lastSlash = withoutQuery.lastIndexOf("/")
-  return lastSlash >= 0 && lastSlash < withoutQuery.length - 1
-    ? withoutQuery.slice(lastSlash + 1)
-    : withoutQuery
 }
 
 // Kubernetes stamps each line in UTC; a build is read in the timezone of whoever is watching it.
@@ -666,7 +659,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
                         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 font-mono text-xs">
                           {buildVariables.map((variable) => (
                             <Fragment key={variable.name}>
-                              <dt className="text-muted-foreground whitespace-nowrap">{variable.name}</dt>
+                              <dt className="min-w-0 max-w-36 break-all text-muted-foreground">{variable.name}</dt>
                               <dd className="min-w-0">
                                 {variable.value
                                   ? <Copyable value={variable.value} maxLength={Infinity} className="break-all text-xs" />
