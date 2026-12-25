@@ -2,12 +2,14 @@ package com.github.wellch4n.oops.domain.delivery;
 
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
 import com.github.wellch4n.oops.domain.shared.BaseAggregateRoot;
+import com.github.wellch4n.oops.domain.shared.BuildVariable;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import com.github.wellch4n.oops.domain.shared.PipelineTriggerType;
 import com.github.wellch4n.oops.domain.shared.RolloutStrategy;
 import com.github.wellch4n.oops.shared.exception.BizException;
 import java.time.LocalDateTime;
+import java.util.List;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -23,6 +25,7 @@ public class Pipeline extends BaseAggregateRoot {
     private String environment;
     private ApplicationSourceType publishType;
     private PublishConfig publishConfig;
+    private PipelineBuildConfig buildConfig;
     private DeployMode deployMode;
     private RolloutStrategy rolloutStrategy;
     private RolloutState rolloutState;
@@ -183,6 +186,15 @@ public class Pipeline extends BaseAggregateRoot {
         return rolloutState != null && (status == PipelineStatus.PAUSED
                 || status == PipelineStatus.ROLLING_OUT
                 || status == PipelineStatus.DEPLOYING);
+    }
+
+    /**
+     * The build variables this pipeline's build runs with; empty when it has none or runs no build.
+     * Named without a {@code get} prefix so Jackson does not treat it as a bean property during
+     * entity/domain mapping.
+     */
+    public List<BuildVariable> buildVariables() {
+        return buildConfig != null ? buildConfig.buildVariables() : List.of();
     }
 
     public boolean hasBuild() {

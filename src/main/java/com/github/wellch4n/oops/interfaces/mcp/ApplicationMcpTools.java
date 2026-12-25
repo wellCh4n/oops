@@ -9,6 +9,7 @@ import com.github.wellch4n.oops.application.dto.Page;
 import com.github.wellch4n.oops.application.service.ApplicationService;
 import com.github.wellch4n.oops.application.service.PipelineService;
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
+import com.github.wellch4n.oops.domain.shared.BuildVariable;
 import com.github.wellch4n.oops.domain.shared.DockerFileType;
 import com.github.wellch4n.oops.shared.exception.BizException;
 import com.github.wellch4n.oops.shared.util.ResourceNameChecker;
@@ -43,7 +44,11 @@ public class ApplicationMcpTools {
         this.pipelineService = pipelineService;
     }
 
-    public record BuildEnvironmentInput(String environment, String buildCommand) {
+    public record BuildEnvironmentInput(
+            String environment,
+            String buildCommand,
+            List<BuildVariable> buildVariables
+    ) {
     }
 
     public record ServiceEnvironmentInput(
@@ -228,7 +233,7 @@ public class ApplicationMcpTools {
             String dockerfilePath,
             @McpToolParam(description = "Inline Dockerfile text (required when dockerfileType=USER)", required = false)
             String dockerfileContent,
-            @McpToolParam(description = "Optional per-environment compile commands; omit to preserve existing", required = false)
+            @McpToolParam(description = "Optional per-environment compile commands and build variables; omit to preserve existing", required = false)
             List<BuildEnvironmentInput> environmentConfigs
     ) {
         String validNamespace = McpToolContext.requireNonBlank(namespace, FIELD_NAMESPACE);
@@ -253,7 +258,7 @@ public class ApplicationMcpTools {
                 ? null
                 : environmentConfigs.stream()
                         .map(entry -> new ApplicationConfigDto.BuildEnvironmentConfig(
-                                entry.environment(), entry.buildCommand()))
+                                entry.environment(), entry.buildCommand(), entry.buildVariables()))
                         .toList();
 
         ApplicationConfigDto.BuildConfig config = new ApplicationConfigDto.BuildConfig(

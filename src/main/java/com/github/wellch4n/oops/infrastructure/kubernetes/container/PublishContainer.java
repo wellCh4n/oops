@@ -4,6 +4,7 @@ import com.github.wellch4n.oops.domain.application.Application;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig.DockerFileConfig;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
+import com.github.wellch4n.oops.domain.shared.BuildVariable;
 import com.github.wellch4n.oops.domain.shared.DockerFileType;
 import com.github.wellch4n.oops.infrastructure.config.PipelineCacheProperties;
 import io.fabric8.kubernetes.api.model.Container;
@@ -84,12 +85,20 @@ public class PublishContainer extends BaseContainer {
                 extraBudArgs.add(cacheTtl);
             }
         }
+        for (BuildVariable buildVariable : pipeline.buildVariables()) {
+            extraBudArgs.add("--build-arg");
+            extraBudArgs.add(buildVariable.name() + "=" + StringUtils.defaultString(buildVariable.value()));
+        }
 
         // overlay, not vfs: vfs copies the whole tree for every layer, so a build of any size
         // spends minutes silently copying after its last log line, and the store grows to the
         // image size times the layer count. The store is on the emptyDir that
         // ContainerStorageVolume mounts here — on the container's own writable layer, where it
         // would otherwise sit, every write additionally pays an overlayfs copy-up.
+        //
+        // Extra buildah bud flags (registry cache flags and --build-arg pairs) travel as trailing
+        // positional arguments folded into "$@", never as shell text, so values reach buildah
+        // byte for byte whatever quotes, spaces or newlines they hold.
         String command = """
                 artifact="$1"
                 dockerfile="$2"
