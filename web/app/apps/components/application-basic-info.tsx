@@ -37,6 +37,7 @@ import { ApplicationTabHandle } from "./application-tab-handle"
 import { useApplicationEditorTab } from "./use-application-editor-tab"
 import { ApplicationEditorTabSkeleton } from "./application-editor-skeleton"
 import { MultiSelectWithSearch } from "@/components/ui/multi-select-with-search"
+import { SelectWithSearch } from "@/components/ui/select-with-search"
 
 interface ApplicationBasicInfoProps {
   initialData?: Application
@@ -243,31 +244,32 @@ export const ApplicationBasicInfo = forwardRef<ApplicationTabHandle, Application
             <FormField
               control={form.control}
               name="owner"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="flex items-center gap-1"><UserIcon className="size-3.5" />{t("common.owner")}</FormLabel>
-                  <Select
-                    onValueChange={(value) => field.onChange(value === "__none__" ? "" : value)}
-                    defaultValue={field.value || "__none__"}
-                    value={field.value || "__none__"}
-                  >
+              render={({ field }) => {
+                const ownerOptions = [
+                  { value: "__none__", label: t("common.unassigned") },
+                  ...users.map((user) => ({
+                    value: user.id,
+                    label: `${user.username} (${user.id})`,
+                  })),
+                ]
+                return (
+                  <FormItem>
+                    <FormLabel className="flex items-center gap-1"><UserIcon className="size-3.5" />{t("common.owner")}</FormLabel>
                     <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder={t("common.selectOwner")} />
-                      </SelectTrigger>
+                      <SelectWithSearch
+                        value={field.value || "__none__"}
+                        onValueChange={(value) => field.onChange(value === "__none__" ? "" : value)}
+                        options={ownerOptions}
+                        placeholder={t("common.selectOwner")}
+                        searchPlaceholder={t("common.searchCollaborators")}
+                        emptyText={t("common.noUsersFound")}
+                        className="w-full"
+                      />
                     </FormControl>
-                    <SelectContent>
-                      <SelectItem value="__none__">{t("common.unassigned")}</SelectItem>
-                      {users.map(user => (
-                        <SelectItem key={user.id} value={user.id}>
-                          {user.username} ({user.id})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
+                    <FormMessage />
+                  </FormItem>
+                )
+              }}
             />
 
             <FormField

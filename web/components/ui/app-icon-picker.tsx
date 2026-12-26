@@ -4,6 +4,7 @@ import * as React from "react"
 import { X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   Popover,
   PopoverContent,
@@ -29,16 +30,35 @@ export function AppIconPicker({
   className,
 }: AppIconPickerProps) {
   const [open, setOpen] = React.useState(false)
+  const [draft, setDraft] = React.useState("")
   const { t } = useLanguage()
   const icon = normalizeAppIcon(value)
+  const trimmedDraft = draft.trim()
+  const customIcon = normalizeAppIcon(trimmedDraft)
+  const hasInvalidDraft = trimmedDraft.length > 0 && !customIcon
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+    if (!nextOpen) {
+      setDraft("")
+    }
+  }
 
   const select = (nextIcon: string | undefined) => {
     onValueChange(nextIcon)
+    setDraft("")
     setOpen(false)
   }
 
+  const applyCustom = () => {
+    if (!customIcon) {
+      return
+    }
+    select(customIcon)
+  }
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger render={<Button
           type="button"
           variant="outline"
@@ -74,10 +94,40 @@ export function AppIconPicker({
             {t("apps.icon.clear")}
           </Button>
         </div>
-        {/* Categories scroll in one list rather than sitting behind tabs: the whole
-            set is ~86 icons, so scanning beats clicking through six panes.
-            No horizontal padding here — the sticky headers must span the full width,
-            or icons scroll up through the gutters beside them. */}
+        <div className="border-b px-3 py-2">
+          <div className="flex items-center gap-1.5">
+            <Input
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault()
+                  applyCustom()
+                }
+              }}
+              placeholder={t("apps.icon.customPlaceholder")}
+              aria-label={t("apps.icon.customPlaceholder")}
+              aria-invalid={hasInvalidDraft}
+              className="h-8 text-sm"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={applyCustom}
+              disabled={!customIcon}
+              className="h-8 shrink-0 px-2.5 text-xs cursor-pointer disabled:cursor-not-allowed"
+            >
+              {t("apps.icon.apply")}
+            </Button>
+          </div>
+          {hasInvalidDraft && (
+            <p className="mt-1 text-xs text-destructive">{t("apps.icon.invalid")}</p>
+          )}
+        </div>
+        {/* Categories scroll in one list rather than sitting behind tabs: scanning
+            beats clicking through panes. No horizontal padding here — the sticky
+            headers must span the full width, or icons scroll up through the gutters. */}
         <div className="max-h-[300px] overflow-y-auto pb-2">
           {APP_ICON_CATEGORIES.map((category) => (
             <div key={category.labelKey}>

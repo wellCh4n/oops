@@ -74,6 +74,7 @@ export function ApplicationCreateDialog({
       name: "",
       namespace: defaultNamespace || "",
       description: "",
+      icon: "",
     })
   }, [open, defaultNamespace, form])
 

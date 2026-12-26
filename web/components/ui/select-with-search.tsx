@@ -99,13 +99,14 @@ export function SelectWithSearch({
       }}
     >
       <PopoverTrigger render={<Button
+          type="button"
           variant="outline"
           role="combobox"
           aria-expanded={open}
           aria-controls={listboxId}
           disabled={disabled}
           className={cn(
-            "w-[200px] justify-between bg-transparent border-input hover:bg-transparent hover:border-input font-normal",
+            "w-[200px] justify-between bg-transparent border-input hover:bg-transparent hover:border-input font-normal cursor-pointer disabled:cursor-not-allowed",
             className
           )} />}>
         <span
@@ -117,7 +118,7 @@ export function SelectWithSearch({
         <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
       </PopoverTrigger>
       <PopoverContent
-        className="w-auto min-w-[var(--radix-popover-trigger-width)] max-w-[min(480px,calc(var(--radix-popover-content-available-width)-8px))] p-0"
+        className="w-auto min-w-(--anchor-width) max-w-[min(max(480px,var(--anchor-width)),calc(var(--available-width)-8px))] p-0"
         align="start"
       >
         <Command filter={onSearch ? () => 1 : undefined}>
@@ -131,14 +132,13 @@ export function SelectWithSearch({
             />
           </div>
           <CommandList id={listboxId}>
-            {options.length === 0 ? (
-              <CommandEmpty>{emptyText}</CommandEmpty>
-            ) : (
+            <CommandEmpty>{emptyText}</CommandEmpty>
+            {options.length > 0 && (
               <CommandGroup>
                 {options.map((option) => (
                   <CommandItem
                     key={option.value}
-                    value={option.value}
+                    value={`${option.label} ${option.value}`}
                     onSelect={() => {
                       onValueChange?.(option.value)
                       onOptionSelect?.(option)

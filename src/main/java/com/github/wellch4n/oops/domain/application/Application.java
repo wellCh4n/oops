@@ -3,10 +3,12 @@ package com.github.wellch4n.oops.domain.application;
 import com.github.wellch4n.oops.domain.shared.BaseAggregateRoot;
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
 import com.github.wellch4n.oops.shared.exception.BizException;
+import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -14,7 +16,7 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class Application extends BaseAggregateRoot {
-    private static final int ICON_MAX_CODE_POINTS = 8;
+    private static final int ICON_MAX_CODE_POINTS = 16;
 
     private String name;
     private String description;
@@ -44,9 +46,9 @@ public class Application extends BaseAggregateRoot {
     }
 
     /**
-     * Accepts the picked emoji, or clears the icon when blank. The UI only offers a curated set,
-     * but the OpenAPI surface takes whatever a caller sends, so keep out anything that is plainly
-     * not an emoji: ASCII text and sequences long enough to be a label rather than a mark.
+     * Accepts a single emoji (either from the picker or custom input / OpenAPI), or clears the
+     * icon when blank. Rejects plain text and multi-emoji sequences so the field stays a single
+     * icon mark rather than a label.
      */
     public void changeIcon(String icon) {
         if (icon == null || icon.isBlank()) {
@@ -54,13 +56,55 @@ public class Application extends BaseAggregateRoot {
             return;
         }
         String trimmed = icon.trim();
-        if (trimmed.codePointCount(0, trimmed.length()) > ICON_MAX_CODE_POINTS) {
-            throw new BizException("Application icon must be a single emoji");
-        }
-        if (trimmed.codePoints().anyMatch(codePoint -> codePoint < 0x80)) {
+        if (!isSingleEmoji(trimmed)) {
             throw new BizException("Application icon must be a single emoji");
         }
         this.icon = trimmed;
+    }
+
+    private static boolean isSingleEmoji(String value) {
+        int[] codePoints = value.codePoints().toArray();
+        if (codePoints.length == 0 || codePoints.length > ICON_MAX_CODE_POINTS) {
+            return false;
+        }
+        BreakIterator iterator = BreakIterator.getCharacterInstance(Locale.ROOT);
+        iterator.setText(value);
+        if (iterator.next() != value.length()) {
+            return false;
+        }
+        if (codePoints.length == 2
+                && isRegionalIndicator(codePoints[0])
+                && isRegionalIndicator(codePoints[1])) {
+            return true;
+        }
+        if ((codePoints.length == 2 && isKeycapBase(codePoints[0]) && codePoints[1] == 0x20E3)
+                || (codePoints.length == 3
+                && isKeycapBase(codePoints[0])
+                && codePoints[1] == 0xFE0F
+                && codePoints[2] == 0x20E3)) {
+            return true;
+        }
+        boolean hasEmoji = false;
+        for (int cp : codePoints) {
+            if (Character.isEmoji(cp) && Character.isExtendedPictographic(cp)) {
+                hasEmoji = true;
+            } else if (!Character.isEmojiModifier(cp)
+                    && cp != 0x200D
+                    && cp != 0xFE0E
+                    && cp != 0xFE0F
+                    && !(cp >= 0xE0020 && cp <= 0xE007F)) {
+                return false;
+            }
+        }
+        return hasEmoji;
+    }
+
+    private static boolean isRegionalIndicator(int codePoint) {
+        return codePoint >= 0x1F1E6 && codePoint <= 0x1F1FF;
+    }
+
+    private static boolean isKeycapBase(int codePoint) {
+        return (codePoint >= '0' && codePoint <= '9') || codePoint == '#' || codePoint == '*';
     }
 
     public ApplicationSourceType sourceType() {

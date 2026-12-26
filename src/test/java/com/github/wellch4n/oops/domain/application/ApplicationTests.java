@@ -100,15 +100,28 @@ class ApplicationTests {
     }
 
     @Test
-    void changeIconRejectsPlainText() {
+    void changeIconAcceptsComplexSingleEmojiSequences() {
         Application application = application("owner-1");
-        assertThrows(BizException.class, () -> application.changeIcon("rocket"));
+        for (String emoji : List.of("🚀", "⚙️", "❤️‍🔥", "👨‍💻", "👨‍👩‍👧‍👦", "👩🏽‍❤️‍💋‍👨🏻", "🇨🇳", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "1️⃣", "#️⃣", "👍🏽")) {
+            application.changeIcon(emoji);
+            assertEquals(emoji, application.getIcon(), emoji);
+        }
     }
 
     @Test
-    void changeIconRejectsSequenceTooLongToBeOneMark() {
+    void changeIconRejectsPlainText() {
         Application application = application("owner-1");
-        assertThrows(BizException.class, () -> application.changeIcon("🚀🚀🚀🚀🚀🚀🚀🚀🚀"));
+        for (String invalid : List.of("rocket", "a", "1", "#", "应用", "中", "★")) {
+            assertThrows(BizException.class, () -> application.changeIcon(invalid), invalid);
+        }
+    }
+
+    @Test
+    void changeIconRejectsMultipleEmojis() {
+        Application application = application("owner-1");
+        for (String invalid : List.of("🚀🔥", "🇨🇳🇺🇸", "🚀🚀🚀🚀🚀🚀🚀🚀🚀")) {
+            assertThrows(BizException.class, () -> application.changeIcon(invalid), invalid);
+        }
     }
 
     @Test

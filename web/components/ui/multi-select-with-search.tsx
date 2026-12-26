@@ -108,7 +108,7 @@ export function MultiSelectWithSearch({
         </div>
         <ChevronDown className="ml-2 size-4 shrink-0 opacity-50" />
       </PopoverTrigger>
-      <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+      <PopoverContent className="w-(--anchor-width) p-0" align="start">
         <Command>
           <div className="flex items-center border-b px-3">
             <Search className="mr-2 size-4 shrink-0 opacity-50" />
@@ -118,9 +118,8 @@ export function MultiSelectWithSearch({
             />
           </div>
           <CommandList id={listboxId}>
-            {options.length === 0 ? (
-              <CommandEmpty>{emptyText}</CommandEmpty>
-            ) : (
+            <CommandEmpty>{emptyText}</CommandEmpty>
+            {options.length > 0 && (
               <CommandGroup>
                 {options.map((option) => {
                   const checked = values.includes(option.value)
