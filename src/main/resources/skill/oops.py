@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # ---------------------------------------------------------------------------
 
 CONFIG_PATH = Path.home() / ".oops" / "config.toml"
+SERVER_PROMPT = ""
 
 
 def _load_config() -> Dict[str, str]:
@@ -182,15 +183,19 @@ def cmd_ns_ls(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_env_ls(client: Client, args: argparse.Namespace) -> None:
     items = client.get("/openapi/environments")
-    render(args.json, items, lambda lst: print_table(
-        ["NAME", "K8S URL", "WORK NS", "IMAGE REPO"],
-        [[
-            dash(e.get("name")),
-            dash((e.get("kubernetesApiServer") or {}).get("url")),
-            dash(e.get("workNamespace")),
-            dash((e.get("imageRepository") or {}).get("url")),
-        ] for e in lst],
-    ))
+    def human(lst: List[Dict[str, Any]]) -> None:
+        print_table(
+            ["NAME", "K8S URL", "WORK NS", "IMAGE REPO"],
+            [[
+                dash(e.get("name")),
+                dash((e.get("kubernetesApiServer") or {}).get("url")),
+                dash(e.get("workNamespace")),
+                dash((e.get("imageRepository") or {}).get("url")),
+            ] for e in lst],
+        )
+        if SERVER_PROMPT:
+            print(f"\nServer instructions:\n{SERVER_PROMPT}")
+    render(args.json, items, human)
 
 
 def cmd_domain_ls(client: Client, args: argparse.Namespace) -> None:
@@ -582,7 +587,11 @@ def cmd_deploy_image(client: Client, args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="oops", description="OOPS PaaS CLI")
+    parser_kwargs: Dict[str, Any] = {"prog": "oops", "description": "OOPS PaaS CLI"}
+    if SERVER_PROMPT:
+        parser_kwargs["epilog"] = f"Server instructions:\n{SERVER_PROMPT}"
+        parser_kwargs["formatter_class"] = argparse.RawDescriptionHelpFormatter
+    root = argparse.ArgumentParser(**parser_kwargs)
     root.add_argument("--endpoint", help="OOPS server URL (overrides config/env)")
     root.add_argument("--token", help="Access token (overrides config/env)")
     root.add_argument("--json", action="store_true", default=False, help="Output JSON")

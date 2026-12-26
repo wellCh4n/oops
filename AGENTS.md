@@ -145,6 +145,7 @@ Key properties to configure:
 - `oops.feishu.*`: Feishu (Lark) OAuth configuration (optional); the same credentials also drive the inbound event long connection, which additionally needs `sync-user-deactivation`
 - `oops.ide.*`: code-server IDE configuration (optional)
 - `oops.sandbox.*`: Sandbox runtime image allowlist and execution defaults
+- `oops.agent.prompt`: Optional free-form prompt injected directly into MCP (`instructions` + `get_platform_context`) and Skill CLI (`SkillScriptController` injects `SERVER_PROMPT` into `oops.py`, printed on `--help` and human `env ls`)
 - `oops.pod-filesystem.*`: Pod file browser limits, especially max download size
 - `oops.metrics.history.*`: usage-chart data source — `backend.namespace` / `backend.service-name` / `backend.port` locate the cluster's Prometheus-compatible Service (one convention for every environment, defaulting to kube-prometheus-stack's `monitoring/prometheus-operated:9090`; blank the namespace to hide the charts), plus `interval-seconds` and `max-range-hours` which shape the chart buckets
 - `oops.metrics.alert.*`: resource alert thresholds — `enabled`, `cpu.{threshold-percent,sustained-minutes}`, `memory.{threshold-percent,sustained-minutes}`, `repeat-interval-minutes`. One set for the whole installation; there is no per-application alert config

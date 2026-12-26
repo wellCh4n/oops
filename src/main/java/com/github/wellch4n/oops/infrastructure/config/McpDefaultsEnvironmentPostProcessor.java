@@ -1,8 +1,10 @@
 package com.github.wellch4n.oops.infrastructure.config;
 
 import java.util.Map;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 
@@ -31,14 +33,26 @@ public class McpDefaultsEnvironmentPostProcessor implements EnvironmentPostProce
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
+        String customPrompt = Binder.get(environment)
+                .bind(AgentProperties.PROP_PROMPT, String.class)
+                .orElse(null);
+        String instructions = buildServerInstructions(customPrompt);
         Map<String, Object> defaults = Map.of(
                 "spring.ai.mcp.server.protocol", "STATELESS",
                 "spring.ai.mcp.server.type", "SYNC",
                 "spring.ai.mcp.server.name", "oops",
                 "spring.ai.mcp.server.version", "1.0.0",
                 "spring.ai.mcp.server.streamable-http.mcp-endpoint", "/mcp",
-                "spring.ai.mcp.server.instructions", SERVER_INSTRUCTIONS
+                "spring.ai.mcp.server.instructions", instructions
         );
         environment.getPropertySources().addLast(new MapPropertySource(PROPERTY_SOURCE_NAME, defaults));
+    }
+
+    static String buildServerInstructions(String customPrompt) {
+        String trimmed = StringUtils.trimToNull(customPrompt);
+        if (trimmed == null) {
+            return SERVER_INSTRUCTIONS;
+        }
+        return SERVER_INSTRUCTIONS + "\n" + trimmed + "\n";
     }
 }

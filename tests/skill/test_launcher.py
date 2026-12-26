@@ -48,6 +48,8 @@ class LauncherTests(unittest.TestCase):
                     body = fixture.source_override or fixture.source
                 elif self.path == "/openapi/namespaces":
                     body = b'{"success":true,"data":[{"name":"test"}]}'
+                elif self.path == "/openapi/environments":
+                    body = b'{"success":true,"data":[{"name":"dev","workNamespace":"oops"}]}'
                 else:
                     status, body = 404, b"missing"
                 self.send_response(status)
@@ -204,6 +206,32 @@ class LauncherTests(unittest.TestCase):
         result = self.run_cli("deploy", "image", "--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--tag", result.stdout)
+
+    def test_injected_server_prompt_is_shown_in_help_and_env_ls_without_breaking_json(self):
+        raw = RUNTIME.read_text(encoding="utf-8")
+        self.source = raw.encode("utf-8")
+
+        result = self.run_cli("env", "ls")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("dev", result.stdout)
+        self.assertNotIn("Server instructions:", result.stdout)
+
+        prompt = "Use China mirrors for apt and pip.\nDo not rewrite FROM."
+        self.source = raw.replace('SERVER_PROMPT = ""', f"SERVER_PROMPT = {json.dumps(prompt)}").encode("utf-8")
+
+        result = self.run_cli("--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Server instructions:", result.stdout)
+        self.assertIn("Use China mirrors for apt and pip.", result.stdout)
+
+        result = self.run_cli("env", "ls")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Server instructions:", result.stdout)
+        self.assertIn("Do not rewrite FROM.", result.stdout)
+
+        result = self.run_cli("--json", "env", "ls")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [{"name": "dev", "workNamespace": "oops"}])
 
 
 if __name__ == "__main__":

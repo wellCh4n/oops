@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.github.wellch4n.oops.application.port.repository.UserRepository;
 import com.github.wellch4n.oops.domain.identity.User;
+import com.github.wellch4n.oops.infrastructure.config.AgentProperties;
 import com.github.wellch4n.oops.infrastructure.config.OpenApiAuthFilter;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -38,7 +39,8 @@ class SkillScriptControllerTests {
         user.setEnabled(true);
         when(userRepository.findByAccessToken("test-token")).thenReturn(Optional.of(user));
         OpenApiAuthFilter filter = new OpenApiAuthFilter(userRepository, mock(RequestMappingHandlerMapping.class));
-        mockMvc = MockMvcBuilders.standaloneSetup(new SkillScriptController()).addFilters(filter).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new SkillScriptController(new AgentProperties()))
+                .addFilters(filter).build();
     }
 
     @AfterEach
@@ -76,5 +78,26 @@ class SkillScriptControllerTests {
             mockMvc.perform(get(path).header("Authorization", "Bearer disabled-token"))
                     .andExpect(status().isUnauthorized());
         }
+    }
+
+    @Test
+    void injectsConfiguredAgentPromptAndUpdatesHash() throws Exception {
+        AgentProperties properties = new AgentProperties();
+        properties.setPrompt("国内环境：Dockerfile 里请给 \"apt\" 和 pip 配国内源\n不要改写 FROM\\路径");
+        OpenApiAuthFilter filter = new OpenApiAuthFilter(userRepository, mock(RequestMappingHandlerMapping.class));
+        MockMvc customMvc = MockMvcBuilders.standaloneSetup(new SkillScriptController(properties))
+                .addFilters(filter).build();
+
+        byte[] source = customMvc.perform(get(SCRIPT_PATH).header("Authorization", "Bearer test-token"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        String text = new String(source, StandardCharsets.UTF_8);
+        assertThat(text).contains(
+                "SERVER_PROMPT = \"国内环境：Dockerfile 里请给 \\\"apt\\\" 和 pip 配国内源\\n不要改写 FROM\\\\路径\"");
+
+        String hash = customMvc.perform(get(SCRIPT_PATH + "/hash").header("Authorization", "Bearer test-token"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(hash).isEqualTo(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(source)));
     }
 }

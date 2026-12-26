@@ -129,3 +129,12 @@ oops:
     images:
       - python:3.12-slim
       - node:20-slim
+  # Optional extra prompt injected into AI agent channels (MCP instructions / get_platform_context
+  # and Skill CLI). For example, in mainland China environments you can instruct agents to configure
+  # domestic package mirrors (apt, apk, pip, npm, Go, Maven) inside Dockerfile RUN steps:
+  # agent:
+  #   prompt: |
+  #     当前构建环境在国内，编写 Dockerfile 时请为 apt/apk/pip/npm/Go/Maven 等包管理器配置国内镜像源
+  #     （如阿里云、清华源、npmmirror、goproxy.cn），不要改写 FROM 镜像地址。
+  agent:
+    prompt:
