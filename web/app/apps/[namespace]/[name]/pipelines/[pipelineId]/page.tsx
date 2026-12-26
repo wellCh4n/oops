@@ -4,7 +4,7 @@ import { use, useState, useEffect, useRef, useMemo, useCallback, Fragment } from
 import { getPipeline, deployPipeline, stopPipeline, adjustPipelineRollout, watchPipelineSteps, streamPipelineStepLog } from "@/lib/api/pipelines"
 import { getApplicationStatus, getClusterDomain, watchApplicationStatus } from "@/lib/api/applications"
 import { Pipeline, ApplicationPodStatus, ClusterDomainInfo, PipelineStepStatus } from "@/lib/api/types"
-import { Badge, badgeVariants } from "@/components/ui/badge"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConnectionLostBanner } from "@/components/connection-lost-banner"
 import { Copyable } from "@/components/ui/copyable"
@@ -24,8 +24,16 @@ import { DataTable } from "@/components/ui/data-table"
 import { getPipelineStatusColumns, imageTag } from "../columns"
 import { toast } from "sonner"
 import dayjs from "dayjs"
-import { AlertTriangle, ExternalLink, Check, CircleCheck, ArrowUpRight, Rocket, Ban, FileText, ChevronDown, Undo2, Loader2, X, Radio, GitBranch, Package, FileArchive, Variable } from "lucide-react"
+import { AlertTriangle, ExternalLink, Check, CircleCheck, ArrowUpRight, Rocket, Ban, FileText, ChevronDown, Undo2, Loader2, X, Radio, GitBranch, Package, FileArchive, Variable, SlidersHorizontal } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet"
 import Link from "next/link"
 import { useLanguage } from "@/contexts/language-context"
 import { ContentPage } from "@/components/content-page"
@@ -476,8 +484,141 @@ export default function PipelineDetailPage({ params }: PageProps) {
 
   const applicationEventSince = pipeline?.createdTime ? dayjs(pipeline.createdTime).toISOString() : undefined
 
+  const zipLabel = zipSource ? zipSourceLabel(zipSource) : null
+
+  const paramsSheetTrigger = pipeline ? (
+    <Sheet>
+      <SheetTrigger render={<Button variant="outline" size="xs" className="cursor-pointer gap-1.5" />}>
+        <SlidersHorizontal className="size-3.5" />
+        <span>{t("apps.pipeline.params.trigger")}</span>
+        {buildVariables.length > 0 && (
+          <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-mono">
+            {buildVariables.length}
+          </Badge>
+        )}
+      </SheetTrigger>
+      <SheetContent side="right" className="w-full sm:max-w-lg gap-0">
+        <SheetHeader className="border-b">
+          <SheetTitle>{t("apps.pipeline.params.title")}</SheetTitle>
+          <SheetDescription className="font-mono text-xs">{pipelineId}</SheetDescription>
+        </SheetHeader>
+        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-5">
+          <div className="flex flex-col gap-2.5">
+            <h4 className="text-xs font-semibold text-muted-foreground">
+              {t("apps.pipeline.params.sourceSection")}
+            </h4>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
+              {pipeline.publishType && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.publishType")}</dt>
+                  <dd className="min-w-0">
+                    <Badge variant="outline" className="font-mono">{pipeline.publishType}</Badge>
+                  </dd>
+                </>
+              )}
+              {gitBranch && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.branch")}</dt>
+                  <dd className="min-w-0 font-mono flex items-center gap-1.5">
+                    <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />
+                    <Copyable value={gitBranch} maxLength={Infinity} className="break-all" />
+                  </dd>
+                </>
+              )}
+              {gitRepository && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.repository")}</dt>
+                  <dd className="min-w-0 font-mono">
+                    <Copyable value={gitRepository} maxLength={Infinity} className="break-all" />
+                  </dd>
+                </>
+              )}
+              {imageRef && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.image")}</dt>
+                  <dd className="min-w-0 font-mono flex items-center gap-1.5">
+                    <Package className="size-3.5 shrink-0 text-muted-foreground" />
+                    <Copyable value={imageRef} maxLength={Infinity} className="break-all" />
+                  </dd>
+                </>
+              )}
+              {zipSource && zipLabel && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.sourceZip")}</dt>
+                  <dd className="min-w-0 flex flex-col gap-1 font-mono">
+                    <span className="flex items-center gap-1.5">
+                      <FileArchive className="size-3.5 shrink-0 text-muted-foreground" />
+                      <Copyable value={zipLabel} copyValue={zipSource} maxLength={Infinity} className="break-all" />
+                    </span>
+                    {zipLabel !== zipSource && (
+                      <span className="text-xs text-muted-foreground break-all">{zipSource}</span>
+                    )}
+                  </dd>
+                </>
+              )}
+              {deployModeLabel && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.deployMode")}</dt>
+                  <dd className="min-w-0">{deployModeLabel}</dd>
+                </>
+              )}
+              {rolloutStrategyLabel && !isRollback && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.rolloutStrategy")}</dt>
+                  <dd className="min-w-0">{rolloutStrategyLabel}</dd>
+                </>
+              )}
+              {pipeline.artifact && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.summary.artifact")}</dt>
+                  <dd className="min-w-0 font-mono">
+                    <Copyable value={pipeline.artifact} maxLength={Infinity} className="break-all" />
+                  </dd>
+                </>
+              )}
+            </dl>
+          </div>
+
+          {(hasBuild || buildVariables.length > 0) && (
+            <div className="flex flex-col gap-2.5 border-t pt-4">
+              <div className="flex items-center gap-2">
+                <h4 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Variable className="size-3.5" />
+                  <span>{t("apps.pipeline.summary.variables")}</span>
+                </h4>
+                {buildVariables.length > 0 && (
+                  <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-mono">
+                    {buildVariables.length}
+                  </Badge>
+                )}
+              </div>
+              {buildVariables.length > 0 ? (
+                <div className="divide-y rounded-md border font-mono text-xs">
+                  {buildVariables.map((variable) => (
+                    <div key={variable.name} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                      <div className="border-r bg-muted/50 px-3 py-2 text-muted-foreground break-all">
+                        {variable.name}
+                      </div>
+                      <div className="min-w-0 px-3 py-2">
+                        {variable.value
+                          ? <Copyable value={variable.value} maxLength={Infinity} className="break-all text-xs" />
+                          : <span className="text-muted-foreground">{t("apps.pipeline.summary.variableEmpty")}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">{t("apps.pipeline.params.noVariables")}</p>
+              )}
+            </div>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  ) : undefined
+
   return (
-    <ContentPage title={t("apps.pipeline.title")} fullHeight>
+    <ContentPage title={t("apps.pipeline.title")} actions={paramsSheetTrigger} fullHeight>
       <div className="flex flex-1 min-h-0 flex-col gap-4">
         {streamLost && (
           <ConnectionLostBanner
@@ -588,91 +729,6 @@ export default function PipelineDetailPage({ params }: PageProps) {
               {pipeline && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.createdAt")} <Badge variant="outline">{dayjs(pipeline.createdTime).format('YYYY-MM-DD HH:mm:ss')}</Badge></span>}
               {deployModeLabel && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.deployMode")} <Badge variant="outline">{deployModeLabel}</Badge></span>}
               {rolloutStrategyLabel && !isRollback && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.rolloutStrategy")} <Badge variant="outline">{rolloutStrategyLabel}</Badge></span>}
-              {gitBranch && (
-                <span className="flex items-center gap-2 whitespace-nowrap">
-                  {t("apps.pipeline.branch")}{" "}
-                  {gitRepository ? (
-                    <Tooltip>
-                      <TooltipTrigger render={<span className="inline-flex" />}>
-                        <Badge variant="outline" className="gap-1">
-                          <GitBranch className="size-3 shrink-0" />
-                          <Copyable value={gitBranch} maxLength={32} className="text-xs" />
-                        </Badge>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <span className="font-mono break-all">{gitRepository}</span>
-                      </TooltipContent>
-                    </Tooltip>
-                  ) : (
-                    <Badge variant="outline" className="gap-1">
-                      <GitBranch className="size-3 shrink-0" />
-                      <Copyable value={gitBranch} maxLength={32} className="text-xs" />
-                    </Badge>
-                  )}
-                </span>
-              )}
-              {imageRef && (
-                <span className="flex items-center gap-2 whitespace-nowrap">
-                  {t("apps.pipeline.image")}{" "}
-                  <Badge variant="outline" className="gap-1">
-                    <Package className="size-3 shrink-0" />
-                    <Copyable value={imageRef} maxLength={40} className="text-xs" />
-                  </Badge>
-                </span>
-              )}
-              {zipSource && (
-                <span className="flex items-center gap-2 whitespace-nowrap">
-                  {t("apps.pipeline.sourceZip")}{" "}
-                  <Tooltip>
-                    <TooltipTrigger render={<span className="inline-flex" />}>
-                      <Badge variant="outline" className="gap-1">
-                        <FileArchive className="size-3 shrink-0" />
-                        <Copyable value={zipSourceLabel(zipSource)} copyValue={zipSource} maxLength={32} className="text-xs" />
-                      </Badge>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <span className="font-mono break-all">{zipSource}</span>
-                    </TooltipContent>
-                  </Tooltip>
-                </span>
-              )}
-              {buildVariables.length > 0 && (
-                <span className="flex items-center gap-2 whitespace-nowrap">
-                  {t("apps.pipeline.buildVariables")}{" "}
-                  <Popover>
-                    <PopoverTrigger render={
-                      <button
-                        type="button"
-                        className={`${badgeVariants({ variant: "outline" })} cursor-pointer hover:bg-muted gap-1`}
-                      />
-                    }>
-                      <Variable className="size-3 shrink-0" />
-                      <span>{buildVariables.length}</span>
-                      <ChevronDown className="size-3 shrink-0 opacity-70" />
-                    </PopoverTrigger>
-                    <PopoverContent align="start" className="w-96 max-w-[calc(100vw-2rem)] p-3">
-                      <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                        <Variable className="size-3.5" />
-                        <span>{t("apps.pipeline.summary.variables")} ({buildVariables.length})</span>
-                      </div>
-                      <div className="max-h-64 overflow-y-auto">
-                        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 font-mono text-xs">
-                          {buildVariables.map((variable) => (
-                            <Fragment key={variable.name}>
-                              <dt className="min-w-0 max-w-36 break-all text-muted-foreground">{variable.name}</dt>
-                              <dd className="min-w-0">
-                                {variable.value
-                                  ? <Copyable value={variable.value} maxLength={Infinity} className="break-all text-xs" />
-                                  : <span className="text-muted-foreground">{t("apps.pipeline.summary.variableEmpty")}</span>}
-                              </dd>
-                            </Fragment>
-                          ))}
-                        </dl>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
-                </span>
-              )}
               {pipeline?.operatorName && <span className="flex items-center gap-2 whitespace-nowrap">{t("apps.pipeline.operator")} <Badge variant="outline">{pipeline.operatorName}</Badge></span>}
             </div>
           </div>
@@ -736,7 +792,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
                         : step.state === "PENDING" ? "bg-muted text-muted-foreground"
                         : "bg-primary text-primary-foreground"
                       const detail =
-                        step.state === "FAILED" ? [`exit ${step.exitCode ?? "?"}`, step.reason].filter(Boolean).join(" · ")
+                        step.state === "FAILED" ? [`exit ${step.exitCode ?? "?"}`, step.reason].filter(Boolean).join(" / ")
                         : notRun ? t("apps.pipeline.stepNotRun")
                         : step.state === "PENDING" ? (step.reason ?? "")
                         : stepDuration(step)
@@ -779,7 +835,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
                           </div>
                           <span className="text-base font-medium">{t("apps.pipeline.summary.title")}</span>
                           {buildDuration(stepStatuses) && (
-                            <span className="text-console-muted">· {t("apps.pipeline.summary.duration")} {buildDuration(stepStatuses)}</span>
+                            <span className="text-console-muted text-sm">{t("apps.pipeline.summary.duration")} {buildDuration(stepStatuses)}</span>
                           )}
                         </div>
                         {(pipeline.artifact || gitBranch || zipSource || buildVariables.length > 0 || ranSteps.length > 0) && (

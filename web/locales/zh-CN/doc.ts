@@ -92,7 +92,7 @@ const doc = {
   "doc.applications.build.body.environmentConfigs": "每个环境的构建配置数组（构建命令与构建变量），元素结构见下方 BuildEnvironmentConfig；与构建配置一起整体保存。不传该字段则已有环境构建配置保持不变。",
   "doc.applications.build.envBody.title": "environmentConfigs 元素 (BuildEnvironmentConfig)",
   "doc.applications.build.envBody.buildCommand": "该环境下的自定义构建命令。",
-  "doc.applications.build.envBody.buildVariables": "该环境的构建变量：作为环境变量注入 fetch、compile、publish 每一步，并以 `--build-arg` 传给镜像构建。变量名须匹配 `[A-Za-z_][A-Za-z0-9_]*` 且同一环境内不重复。**省略该字段表示不修改**，传空数组才会清空。值会留在镜像历史里，不要放密钥。",
+  "doc.applications.build.envBody.buildVariables": "该环境的构建变量：作为环境变量注入 `compile` 步骤，并以 `--build-arg` 传给镜像构建（不会注入 `fetch` 与 `publish` 进程环境变量）。变量名须匹配 `[A-Za-z_][A-Za-z0-9_]*`、同一环境内不重复，且不能使用保留名/前缀；每环境最多 50 个变量（名 ≤ 128 字符，值 ≤ 4096 字符）。**省略该字段表示不修改**，传空数组才会清空。值会留在镜像历史里，不要放密钥。",
   "doc.applications.runtime.title": "运行时配置",
   "doc.applications.runtime.get.summary": "获取运行时配置（含健康检查）。",
   "doc.applications.runtime.put.summary": "更新运行时配置。",

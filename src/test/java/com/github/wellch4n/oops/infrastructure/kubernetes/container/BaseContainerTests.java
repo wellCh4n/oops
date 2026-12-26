@@ -22,6 +22,49 @@ class BaseContainerTests {
     }
 
     @Test
+    void escapeKubernetesExpansionPreservesDoubleDollarAndPlainDollarLiterals() {
+        assertEquals("$FOO", BaseContainer.escapeKubernetesExpansion("$FOO"));
+        assertEquals("price$", BaseContainer.escapeKubernetesExpansion("price$"));
+        assertEquals("$$(FOO)", BaseContainer.escapeKubernetesExpansion("$(FOO)"));
+        assertEquals("$$$$(FOO)", BaseContainer.escapeKubernetesExpansion("$$(FOO)"));
+        assertEquals("$$$$$$(FOO)", BaseContainer.escapeKubernetesExpansion("$$$(FOO)"));
+        assertEquals("$$$$FOO", BaseContainer.escapeKubernetesExpansion("$$FOO"));
+        assertEquals("a$$(B)c$$$$(D)e$f", BaseContainer.escapeKubernetesExpansion("a$(B)c$$(D)e$f"));
+
+        // Round-trip against kubelet's expansion.Expand rules (`$$` -> `$`, `$(VAR)` -> expanded).
+        for (String original : List.of("", "$FOO", "price$", "$(FOO)", "$$(FOO)", "$$$(FOO)", "$$FOO", "$$", "a$(B)c$$(D)e$f")) {
+            assertEquals(original, simulateKubeletExpand(BaseContainer.escapeKubernetesExpansion(original)));
+        }
+    }
+
+    private static String simulateKubeletExpand(String input) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (c == '$' && i + 1 < input.length()) {
+                char next = input.charAt(i + 1);
+                if (next == '$') {
+                    out.append('$');
+                    i++;
+                } else if (next == '(') {
+                    int close = input.indexOf(')', i + 2);
+                    if (close >= 0) {
+                        out.append("<EXPANDED>");
+                        i = close;
+                    } else {
+                        out.append('$');
+                    }
+                } else {
+                    out.append('$');
+                }
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    @Test
     void addBuildVariablesIsANoOpWhenTheListIsMissingOrEmpty() {
         BaseContainer unset = new BaseContainer();
         unset.addBuildVariables(null);

@@ -176,7 +176,7 @@ export interface DeployRequest {
   strategy: DeployStrategyParam
 }
 
-/** An environment variable of every build step, and a `--build-arg` of the image build. */
+/** An environment variable of the compile step, and a `--build-arg` of the image build. */
 export interface BuildVariable {
   name: string
   value: string

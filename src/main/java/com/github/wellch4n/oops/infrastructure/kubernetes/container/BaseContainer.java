@@ -25,12 +25,37 @@ public class BaseContainer extends Container {
     }
 
     /**
-     * Kubelet expands {@code $(VAR_NAME)} in {@code container.env} values and {@code container.command}
-     * args before {@code execve}. Doubling the dollar keeps a value that contains {@code $(...)}
-     * literal in the process.
+     * Kubelet expands {@code $(VAR_NAME)} and unescapes {@code $$} to {@code $} in
+     * {@code container.env} values and {@code container.command} args before {@code execve}.
+     * Any run of two or more {@code $} characters, or any run of {@code $} immediately followed by
+     * {@code (}, is doubled so the exact characters reach the process literally (a single {@code $}
+     * not followed by {@code (} is already left untouched by kubelet).
      */
     public static String escapeKubernetesExpansion(String value) {
-        return StringUtils.defaultString(value).replace("$(", "$$(");
+        String raw = StringUtils.defaultString(value);
+        if (raw.indexOf('$') < 0) {
+            return raw;
+        }
+        StringBuilder escaped = new StringBuilder(raw.length() + 8);
+        int i = 0;
+        while (i < raw.length()) {
+            if (raw.charAt(i) != '$') {
+                escaped.append(raw.charAt(i));
+                i++;
+                continue;
+            }
+            int runStart = i;
+            while (i < raw.length() && raw.charAt(i) == '$') {
+                i++;
+            }
+            int runLength = i - runStart;
+            boolean followedByOpenParen = i < raw.length() && raw.charAt(i) == '(';
+            int count = (runLength >= 2 || followedByOpenParen) ? runLength * 2 : runLength;
+            for (int k = 0; k < count; k++) {
+                escaped.append('$');
+            }
+        }
+        return escaped.toString();
     }
 
     /**
