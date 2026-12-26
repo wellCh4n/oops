@@ -113,7 +113,9 @@ python skills/oops/scripts/launcher.py domain ls   # list managed domains for se
 ```
 
 Note down the target namespace (e.g. `default`) and environment (e.g.
-`dev`) — every later command needs them.
+`dev`) — every later command needs them. If `env ls` (or `--help`) prints a
+`Server instructions` section, follow those instructions when configuring the
+application or writing a Dockerfile.
 
 ### Step 2 — Create the application
 

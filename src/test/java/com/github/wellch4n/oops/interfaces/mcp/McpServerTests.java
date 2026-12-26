@@ -34,6 +34,7 @@ import com.github.wellch4n.oops.domain.identity.User;
 import com.github.wellch4n.oops.domain.namespace.Namespace;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.UserRole;
+import com.github.wellch4n.oops.infrastructure.config.AgentProperties;
 import com.github.wellch4n.oops.infrastructure.config.McpAnnotationScannerConfiguration;
 import com.github.wellch4n.oops.infrastructure.config.OpenApiAuthFilter;
 import com.github.wellch4n.oops.shared.exception.BizException;
@@ -54,6 +55,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.annotations.Statel
 import org.springframework.ai.mcp.server.webmvc.autoconfigure.McpServerStatelessWebMvcAutoConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -203,6 +205,7 @@ class McpServerTests {
         assertThat(response.path("result").path("isError").asBoolean()).isFalse();
         String text = response.path("result").path("content").get(0).path("text").asString();
         assertThat(text).contains("default").contains("dev").doesNotContain("super-secret-k8s-token");
+        assertThat(objectMapper.readTree(text).has("prompt")).isFalse();
     }
 
     @Test
@@ -371,6 +374,7 @@ class McpServerTests {
     }
 
     @Configuration
+    @EnableConfigurationProperties(AgentProperties.class)
     @ImportAutoConfiguration({
             DispatcherServletAutoConfiguration.class,
             WebMvcAutoConfiguration.class,
