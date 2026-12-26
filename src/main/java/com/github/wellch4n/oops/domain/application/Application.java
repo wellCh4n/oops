@@ -3,8 +3,11 @@ package com.github.wellch4n.oops.domain.application;
 import com.github.wellch4n.oops.domain.shared.BaseAggregateRoot;
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
 import com.github.wellch4n.oops.shared.exception.BizException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -81,6 +84,15 @@ public class Application extends BaseAggregateRoot {
                 image,
                 dockerFileConfig != null ? dockerFileConfig.getType() : null,
                 dockerFileConfig != null ? dockerFileConfig.getContent() : null);
+        // Validate and merge before mutating target: a BizException must not leave the
+        // aggregate half-updated in memory (source type already switched, variables rejected).
+        List<ApplicationBuildConfig.EnvironmentConfig> mergedEnvironmentConfigs = null;
+        boolean replaceEnvironmentConfigs = sourceType != ApplicationSourceType.IMAGE
+                && request.getEnvironmentConfigs() != null;
+        if (replaceEnvironmentConfigs) {
+            mergedEnvironmentConfigs = mergeBuildEnvironmentConfigs(
+                    target, request.getEnvironmentConfigs(), buildConfigPolicy);
+        }
         target.setSourceType(sourceType);
         target.setSourceConfig(buildConfigPolicy.buildSourceConfig(sourceType, repository, image));
         if (sourceType == ApplicationSourceType.IMAGE) {
@@ -95,10 +107,41 @@ public class Application extends BaseAggregateRoot {
             // The editor always sends the full list; an OpenAPI caller that leaves the field out
             // (the CLI's `app build set` without --build-command) is not asking to clear the
             // per-environment build commands, so absent means unchanged.
-            if (request.getEnvironmentConfigs() != null) {
-                target.setEnvironmentConfigs(request.getEnvironmentConfigs());
+            if (replaceEnvironmentConfigs) {
+                target.setEnvironmentConfigs(mergedEnvironmentConfigs);
             }
         }
+    }
+
+    /**
+     * The same "absent means unchanged" one level down: a caller that lists an environment without
+     * its build variables (a CLI that predates them setting a build command) keeps the stored ones,
+     * and only an explicit list — empty included — replaces them.
+     */
+    private static List<ApplicationBuildConfig.EnvironmentConfig> mergeBuildEnvironmentConfigs(
+            ApplicationBuildConfig stored,
+            List<ApplicationBuildConfig.EnvironmentConfig> requested,
+            ApplicationBuildConfigPolicy buildConfigPolicy
+    ) {
+        List<ApplicationBuildConfig.EnvironmentConfig> merged = new ArrayList<>();
+        Set<String> environments = new HashSet<>();
+        for (ApplicationBuildConfig.EnvironmentConfig config : requested) {
+            if (config == null) {
+                continue;
+            }
+            String environment = config.getEnvironment();
+            if (!environments.add(environment)) {
+                throw new BizException("Duplicate environment '" + environment + "' in build environment configs");
+            }
+            ApplicationBuildConfig.EnvironmentConfig copy = new ApplicationBuildConfig.EnvironmentConfig();
+            copy.setEnvironment(environment);
+            copy.setBuildCommand(config.getBuildCommand());
+            copy.setBuildVariables(config.getBuildVariables() != null
+                    ? buildConfigPolicy.normalizeBuildVariables(environment, config.getBuildVariables())
+                    : stored.buildVariablesOf(environment));
+            merged.add(copy);
+        }
+        return merged;
     }
 
     public void updateRuntimeSpec(

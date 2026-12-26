@@ -24,8 +24,16 @@ import { DataTable } from "@/components/ui/data-table"
 import { getPipelineStatusColumns, imageTag } from "../columns"
 import { toast } from "sonner"
 import dayjs from "dayjs"
-import { AlertTriangle, ExternalLink, Check, CircleCheck, ArrowUpRight, Rocket, Ban, FileText, ChevronDown, Undo2, Loader2, X, Radio } from "lucide-react"
+import { AlertTriangle, ExternalLink, Check, CircleCheck, ArrowUpRight, Rocket, Ban, FileText, ChevronDown, Undo2, Loader2, X, Radio, GitBranch, Package, FileArchive, Variable, SlidersHorizontal } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet"
 import Link from "next/link"
 import { useLanguage } from "@/contexts/language-context"
 import { ContentPage } from "@/components/content-page"
@@ -40,6 +48,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PIPELINE_STATUS_LABEL_KEYS, PipelineStatusBadge } from "@/components/pipeline-status-badge"
 import { formatDurationBetween, shortImageName } from "@/lib/utils"
+import { zipSourceLabel } from "@/lib/zip-source-label"
 import { ApplicationEventsPanel } from "@/app/apps/components/application-events-panel"
 import { usePolling } from "@/hooks/use-polling"
 
@@ -319,6 +328,18 @@ export default function PipelineDetailPage({ params }: PageProps) {
   const showSummary =
     (lastStep !== undefined && viewedStep === lastStep.name && (lastStep.state === "RUNNING" || lastStep.state === "SUCCEEDED"))
     || (stepStatuses.length === 0 && isCanaryActive && pinnedStep === null)
+  const buildVariables = pipeline?.buildConfig?.buildVariables ?? []
+  const publishConfig = pipeline?.publishConfig
+  const gitBranch = publishConfig?.type === "GIT" ? publishConfig.branch?.trim() || null : null
+  const gitRepository = publishConfig?.type === "GIT" ? publishConfig.repository?.trim() || null : null
+  const imageRef = publishConfig?.type === "IMAGE"
+    ? (publishConfig.repository && publishConfig.tag
+      ? `${publishConfig.repository}:${publishConfig.tag}`
+      : publishConfig.tag || publishConfig.repository || null)
+    : null
+  const zipSource = publishConfig?.type === "ZIP"
+    ? (publishConfig.objectKey?.trim() || publishConfig.url?.trim() || null)
+    : null
   const ranSteps = useMemo(() => stepStatuses.filter((step) => step.state === "SUCCEEDED" && stepDuration(step) !== ""), [stepStatuses])
   const logRows = stepLog?.step === viewedStep ? stepLog.rows : NO_ROWS
   const logError = stepLog?.step === viewedStep ? stepLog.error : null
@@ -463,8 +484,141 @@ export default function PipelineDetailPage({ params }: PageProps) {
 
   const applicationEventSince = pipeline?.createdTime ? dayjs(pipeline.createdTime).toISOString() : undefined
 
+  const zipLabel = zipSource ? zipSourceLabel(zipSource) : null
+
+  const paramsSheetTrigger = pipeline ? (
+    <Sheet>
+      <SheetTrigger render={<Button variant="outline" size="xs" className="cursor-pointer gap-1.5" />}>
+        <SlidersHorizontal className="size-3.5" />
+        <span>{t("apps.pipeline.params.trigger")}</span>
+        {buildVariables.length > 0 && (
+          <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-mono">
+            {buildVariables.length}
+          </Badge>
+        )}
+      </SheetTrigger>
+      <SheetContent side="right" className="w-full sm:max-w-lg gap-0">
+        <SheetHeader className="border-b">
+          <SheetTitle>{t("apps.pipeline.params.title")}</SheetTitle>
+          <SheetDescription className="font-mono text-xs">{pipelineId}</SheetDescription>
+        </SheetHeader>
+        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-5">
+          <div className="flex flex-col gap-2.5">
+            <h4 className="text-xs font-semibold text-muted-foreground">
+              {t("apps.pipeline.params.sourceSection")}
+            </h4>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
+              {pipeline.publishType && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.publishType")}</dt>
+                  <dd className="min-w-0">
+                    <Badge variant="outline" className="font-mono">{pipeline.publishType}</Badge>
+                  </dd>
+                </>
+              )}
+              {gitBranch && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.branch")}</dt>
+                  <dd className="min-w-0 font-mono flex items-center gap-1.5">
+                    <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />
+                    <Copyable value={gitBranch} maxLength={Infinity} className="break-all" />
+                  </dd>
+                </>
+              )}
+              {gitRepository && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.repository")}</dt>
+                  <dd className="min-w-0 font-mono">
+                    <Copyable value={gitRepository} maxLength={Infinity} className="break-all" />
+                  </dd>
+                </>
+              )}
+              {imageRef && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.image")}</dt>
+                  <dd className="min-w-0 font-mono flex items-center gap-1.5">
+                    <Package className="size-3.5 shrink-0 text-muted-foreground" />
+                    <Copyable value={imageRef} maxLength={Infinity} className="break-all" />
+                  </dd>
+                </>
+              )}
+              {zipSource && zipLabel && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.sourceZip")}</dt>
+                  <dd className="min-w-0 flex flex-col gap-1 font-mono">
+                    <span className="flex items-center gap-1.5">
+                      <FileArchive className="size-3.5 shrink-0 text-muted-foreground" />
+                      <Copyable value={zipLabel} copyValue={zipSource} maxLength={Infinity} className="break-all" />
+                    </span>
+                    {zipLabel !== zipSource && (
+                      <span className="text-xs text-muted-foreground break-all">{zipSource}</span>
+                    )}
+                  </dd>
+                </>
+              )}
+              {deployModeLabel && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.deployMode")}</dt>
+                  <dd className="min-w-0">{deployModeLabel}</dd>
+                </>
+              )}
+              {rolloutStrategyLabel && !isRollback && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.params.rolloutStrategy")}</dt>
+                  <dd className="min-w-0">{rolloutStrategyLabel}</dd>
+                </>
+              )}
+              {pipeline.artifact && (
+                <>
+                  <dt className="text-muted-foreground whitespace-nowrap">{t("apps.pipeline.summary.artifact")}</dt>
+                  <dd className="min-w-0 font-mono">
+                    <Copyable value={pipeline.artifact} maxLength={Infinity} className="break-all" />
+                  </dd>
+                </>
+              )}
+            </dl>
+          </div>
+
+          {(hasBuild || buildVariables.length > 0) && (
+            <div className="flex flex-col gap-2.5 border-t pt-4">
+              <div className="flex items-center gap-2">
+                <h4 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Variable className="size-3.5" />
+                  <span>{t("apps.pipeline.summary.variables")}</span>
+                </h4>
+                {buildVariables.length > 0 && (
+                  <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-mono">
+                    {buildVariables.length}
+                  </Badge>
+                )}
+              </div>
+              {buildVariables.length > 0 ? (
+                <div className="divide-y rounded-md border font-mono text-xs">
+                  {buildVariables.map((variable) => (
+                    <div key={variable.name} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                      <div className="border-r bg-muted/50 px-3 py-2 text-muted-foreground break-all">
+                        {variable.name}
+                      </div>
+                      <div className="min-w-0 px-3 py-2">
+                        {variable.value
+                          ? <Copyable value={variable.value} maxLength={Infinity} className="break-all text-xs" />
+                          : <span className="text-muted-foreground">{t("apps.pipeline.summary.variableEmpty")}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">{t("apps.pipeline.params.noVariables")}</p>
+              )}
+            </div>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  ) : undefined
+
   return (
-    <ContentPage title={t("apps.pipeline.title")} fullHeight>
+    <ContentPage title={t("apps.pipeline.title")} actions={paramsSheetTrigger} fullHeight>
       <div className="flex flex-1 min-h-0 flex-col gap-4">
         {streamLost && (
           <ConnectionLostBanner
@@ -638,7 +792,7 @@ export default function PipelineDetailPage({ params }: PageProps) {
                         : step.state === "PENDING" ? "bg-muted text-muted-foreground"
                         : "bg-primary text-primary-foreground"
                       const detail =
-                        step.state === "FAILED" ? [`exit ${step.exitCode ?? "?"}`, step.reason].filter(Boolean).join(" · ")
+                        step.state === "FAILED" ? [`exit ${step.exitCode ?? "?"}`, step.reason].filter(Boolean).join(" / ")
                         : notRun ? t("apps.pipeline.stepNotRun")
                         : step.state === "PENDING" ? (step.reason ?? "")
                         : stepDuration(step)
@@ -681,15 +835,54 @@ export default function PipelineDetailPage({ params }: PageProps) {
                           </div>
                           <span className="text-base font-medium">{t("apps.pipeline.summary.title")}</span>
                           {buildDuration(stepStatuses) && (
-                            <span className="text-console-muted">· {t("apps.pipeline.summary.duration")} {buildDuration(stepStatuses)}</span>
+                            <span className="text-console-muted text-sm">{t("apps.pipeline.summary.duration")} {buildDuration(stepStatuses)}</span>
                           )}
                         </div>
-                        {(pipeline.artifact || ranSteps.length > 0) && (
+                        {(pipeline.artifact || gitBranch || zipSource || buildVariables.length > 0 || ranSteps.length > 0) && (
                           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+                            {gitBranch && (
+                              <>
+                                <dt className="text-console-muted whitespace-nowrap">{t("apps.pipeline.summary.source")}</dt>
+                                <dd className="min-w-0 font-mono flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className="inline-flex items-center gap-1">
+                                    <GitBranch className="size-3.5 text-console-muted shrink-0" />
+                                    <Copyable value={gitBranch} maxLength={Infinity} className="break-all" />
+                                  </span>
+                                  {gitRepository && (
+                                    <span className="text-console-muted break-all">({gitRepository})</span>
+                                  )}
+                                </dd>
+                              </>
+                            )}
+                            {zipSource && (
+                              <>
+                                <dt className="text-console-muted whitespace-nowrap">{t("apps.pipeline.summary.source")}</dt>
+                                <dd className="min-w-0 font-mono"><Copyable value={zipSource} maxLength={Infinity} className="break-all" /></dd>
+                              </>
+                            )}
                             {pipeline.artifact && (
                               <>
                                 <dt className="text-console-muted whitespace-nowrap">{t("apps.pipeline.summary.artifact")}</dt>
                                 <dd className="min-w-0 font-mono"><Copyable value={pipeline.artifact} maxLength={Infinity} className="break-all" /></dd>
+                              </>
+                            )}
+                            {/* The pipeline's own snapshot, not the application's current config: this is
+                                what the build ran with, whatever has been edited since. */}
+                            {buildVariables.length > 0 && (
+                              <>
+                                <dt className="text-console-muted whitespace-nowrap">{t("apps.pipeline.summary.variables")}</dt>
+                                <dd className="min-w-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono">
+                                  {buildVariables.map((variable) => (
+                                    <Fragment key={variable.name}>
+                                      <span className="text-console-muted whitespace-nowrap">{variable.name}</span>
+                                      <span className="min-w-0">
+                                        {variable.value
+                                          ? <Copyable value={variable.value} maxLength={Infinity} className="break-all" />
+                                          : <span className="text-console-muted">{t("apps.pipeline.summary.variableEmpty")}</span>}
+                                      </span>
+                                    </Fragment>
+                                  ))}
+                                </dd>
                               </>
                             )}
                             {ranSteps.length > 0 && (

@@ -15,6 +15,7 @@ import com.github.wellch4n.oops.domain.delivery.Pipeline;
 import com.github.wellch4n.oops.domain.delivery.ZipPublishConfig;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
+import com.github.wellch4n.oops.domain.shared.BuildVariable;
 import com.github.wellch4n.oops.domain.shared.DockerFileType;
 import com.github.wellch4n.oops.infrastructure.kubernetes.KubernetesClients;
 import com.github.wellch4n.oops.infrastructure.kubernetes.pod.PipelineBuildPod;
@@ -79,6 +80,12 @@ public class PipelineExecuteTask implements Callable<PipelineBuildPod> {
 
         List<Container> initContainers = new ArrayList<>();
 
+        // From the pipeline's own snapshot, not the application's config: the summary shows the
+        // snapshot, so the job has to run on the very same values. Compile sees them as environment
+        // variables; publish hands them to Buildah as --build-arg. Fetch mounts SSH private keys
+        // and publish is privileged with registry credentials, so neither gets the caller's env.
+        List<BuildVariable> buildVariables = pipeline.buildVariables();
+
         CloneContainer clone = new CloneContainer(application, buildCloneStrategyParam());
         clone.addVolumeMounts(workspaceVolume.getVolumeMounts(), secretVolume.getVolumeMounts());
         initContainers.add(clone);
@@ -92,6 +99,7 @@ public class PipelineExecuteTask implements Callable<PipelineBuildPod> {
 
         if (StringUtils.isNotEmpty(applicationBuildConfig.getBuildImage()) && StringUtils.isNotEmpty(buildCommand)) {
             CompileContainer build = new CompileContainer(application, applicationBuildConfig, buildCommand);
+            build.addBuildVariables(buildVariables);
             build.addVolumeMounts(workspaceVolume.getVolumeMounts());
             initContainers.add(build);
         }

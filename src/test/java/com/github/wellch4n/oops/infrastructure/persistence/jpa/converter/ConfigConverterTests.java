@@ -3,19 +3,25 @@ package com.github.wellch4n.oops.infrastructure.persistence.jpa.converter;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.wellch4n.oops.domain.application.GitSourceConfig;
 import com.github.wellch4n.oops.domain.application.SourceConfig;
 import com.github.wellch4n.oops.domain.application.ZipSourceConfig;
 import com.github.wellch4n.oops.domain.delivery.GitPublishConfig;
+import com.github.wellch4n.oops.domain.delivery.PipelineBuildConfig;
 import com.github.wellch4n.oops.domain.delivery.PublishConfig;
 import com.github.wellch4n.oops.domain.delivery.ZipPublishConfig;
+import com.github.wellch4n.oops.domain.shared.BuildVariable;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ConfigConverterTests {
 
     private final PublishConfigConverter publishConverter = new PublishConfigConverter();
     private final SourceConfigConverter sourceConverter = new SourceConfigConverter();
+    private final PipelineBuildConfigConverter buildConverter = new PipelineBuildConfigConverter();
 
     @Test
     void publishConfigGitRoundTrips() {
@@ -65,5 +71,41 @@ class ConfigConverterTests {
         assertNull(sourceConverter.convertToDatabaseColumn(null));
         assertNull(sourceConverter.convertToEntityAttribute(null));
         assertNull(sourceConverter.convertToEntityAttribute(""));
+    }
+
+    @Test
+    void pipelineBuildConfigRoundTrips() {
+        PipelineBuildConfig original = new PipelineBuildConfig(List.of(
+                new BuildVariable("API_URL", "https://api.test"),
+                new BuildVariable("EMPTY", "")));
+        String json = buildConverter.convertToDatabaseColumn(original);
+        PipelineBuildConfig restored = buildConverter.convertToEntityAttribute(json);
+        assertEquals(original.buildVariables(), restored.buildVariables());
+    }
+
+    @Test
+    void pipelineBuildConfigHandlesNullAndBlank() {
+        assertNull(buildConverter.convertToDatabaseColumn(null));
+        assertNull(buildConverter.convertToEntityAttribute(null));
+        assertNull(buildConverter.convertToEntityAttribute("   "));
+    }
+
+    @Test
+    void pipelineBuildConfigIgnoresUnknownProperties() {
+        PipelineBuildConfig restored = buildConverter.convertToEntityAttribute(
+                "{\"buildVariables\":[{\"name\":\"API_URL\",\"value\":\"x\"}],\"extra\":true}");
+        assertEquals(List.of(new BuildVariable("API_URL", "x")), restored.buildVariables());
+    }
+
+    @Test
+    void pipelineBuildConfigTreatsNullBuildVariablesAsEmpty() {
+        PipelineBuildConfig restored = buildConverter.convertToEntityAttribute("{\"buildVariables\":null}");
+        assertTrue(restored.buildVariables().isEmpty());
+    }
+
+    @Test
+    void pipelineBuildConfigRejectsMalformedJson() {
+        assertThrows(IllegalArgumentException.class,
+                () -> buildConverter.convertToEntityAttribute("{not-json"));
     }
 }

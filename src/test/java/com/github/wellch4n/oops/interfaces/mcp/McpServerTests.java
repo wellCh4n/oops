@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.github.wellch4n.oops.application.dto.ApplicationConfigDto;
 import com.github.wellch4n.oops.application.dto.DeployCommand;
 import com.github.wellch4n.oops.application.dto.ObjectStorageUploadCommand;
 import com.github.wellch4n.oops.application.dto.ObjectStorageUploadResult;
@@ -304,6 +306,57 @@ class McpServerTests {
         assertThat(errorResponse.path("result").path("isError").asBoolean()).isTrue();
         assertThat(errorResponse.path("result").path("content").get(0).path("text").asString())
                 .contains("Pipeline state changed concurrently");
+    }
+
+    @Test
+    void updateApplicationBuildOmitsBuildVariablesToPreserveAndEmptyArrayToClear() throws Exception {
+        when(applicationService.updateApplicationBuildConfig(eq("default"), eq("demo"), any()))
+                .thenReturn(true);
+
+        JsonNode omittedResponse = postRpc("""
+                {
+                  "jsonrpc":"2.0",
+                  "id":40,
+                  "method":"tools/call",
+                  "params":{
+                    "name":"update_application_build",
+                    "arguments":{
+                      "namespace":"default",
+                      "applicationName":"demo",
+                      "sourceType":"GIT",
+                      "repository":"git@host:repo.git",
+                      "environmentConfigs":[{"environment":"dev","buildCommand":"make"}]
+                    }
+                  }
+                }
+                """);
+        assertThat(omittedResponse.path("result").path("isError").asBoolean()).isFalse();
+
+        JsonNode clearedResponse = postRpc("""
+                {
+                  "jsonrpc":"2.0",
+                  "id":41,
+                  "method":"tools/call",
+                  "params":{
+                    "name":"update_application_build",
+                    "arguments":{
+                      "namespace":"default",
+                      "applicationName":"demo",
+                      "sourceType":"GIT",
+                      "repository":"git@host:repo.git",
+                      "environmentConfigs":[{"environment":"dev","buildCommand":"make","buildVariables":[]}]
+                    }
+                  }
+                }
+                """);
+        assertThat(clearedResponse.path("result").path("isError").asBoolean()).isFalse();
+
+        ArgumentCaptor<ApplicationConfigDto.BuildConfig> configCaptor =
+                ArgumentCaptor.forClass(ApplicationConfigDto.BuildConfig.class);
+        verify(applicationService, times(2))
+                .updateApplicationBuildConfig(eq("default"), eq("demo"), configCaptor.capture());
+        assertThat(configCaptor.getAllValues().get(0).environmentConfigs().getFirst().buildVariables()).isNull();
+        assertThat(configCaptor.getAllValues().get(1).environmentConfigs().getFirst().buildVariables()).isEmpty();
     }
 
     private JsonNode postRpc(String body) throws Exception {

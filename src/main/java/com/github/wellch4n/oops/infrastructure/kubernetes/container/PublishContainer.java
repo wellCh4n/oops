@@ -4,6 +4,7 @@ import com.github.wellch4n.oops.domain.application.Application;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig.DockerFileConfig;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
+import com.github.wellch4n.oops.domain.shared.BuildVariable;
 import com.github.wellch4n.oops.domain.shared.DockerFileType;
 import com.github.wellch4n.oops.infrastructure.config.PipelineCacheProperties;
 import io.fabric8.kubernetes.api.model.Container;
@@ -84,18 +85,31 @@ public class PublishContainer extends BaseContainer {
                 extraBudArgs.add(cacheTtl);
             }
         }
+        for (BuildVariable buildVariable : pipeline.buildVariables()) {
+            if (buildVariable == null) {
+                continue;
+            }
+            extraBudArgs.add("--build-arg");
+            extraBudArgs.add(buildVariable.name() + "="
+                    + escapeKubernetesExpansion(buildVariable.value()));
+        }
 
         // overlay, not vfs: vfs copies the whole tree for every layer, so a build of any size
         // spends minutes silently copying after its last log line, and the store grows to the
         // image size times the layer count. The store is on the emptyDir that
         // ContainerStorageVolume mounts here — on the container's own writable layer, where it
         // would otherwise sit, every write additionally pays an overlayfs copy-up.
+        //
+        // Extra buildah bud flags (registry cache flags and --build-arg pairs) travel as trailing
+        // positional arguments folded into ${1+"$@"}, never as shell text, so values reach buildah
+        // byte for byte whatever quotes, spaces or newlines they hold. ${1+"$@"} is the POSIX
+        // form that stays safe under `set -u` when no extra args are passed.
         String command = """
                 artifact="$1"
                 dockerfile="$2"
                 printf '%s' "$3" | base64 -d > /tmp/registries.conf
                 shift 3
-                buildah bud --storage-driver=overlay --tls-verify=false --isolation chroot --registries-conf /tmp/registries.conf "$@" -t "$artifact" -f "$dockerfile" /workspace
+                buildah bud --storage-driver=overlay --tls-verify=false --isolation chroot --registries-conf /tmp/registries.conf ${1+"$@"} -t "$artifact" -f "$dockerfile" /workspace
                 buildah push --storage-driver=overlay --tls-verify=false --registries-conf /tmp/registries.conf "$artifact"
                 """;
 

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import com.github.wellch4n.oops.application.dto.DeployCommand;
 import com.github.wellch4n.oops.application.dto.GitDeployStrategyParam;
+import com.github.wellch4n.oops.application.dto.ZipDeployStrategyParam;
 import com.github.wellch4n.oops.application.event.PipelineNotificationEvent;
 import com.github.wellch4n.oops.application.event.PipelineNotificationType;
 import com.github.wellch4n.oops.application.port.ApplicationRuntimeGateway;
@@ -26,16 +28,20 @@ import com.github.wellch4n.oops.domain.application.ApplicationAccessPolicy;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfigPolicy;
 import com.github.wellch4n.oops.domain.application.GitSourceConfig;
+import com.github.wellch4n.oops.domain.application.ZipSourceConfig;
 import com.github.wellch4n.oops.domain.delivery.DeployStrategyPolicy;
 import com.github.wellch4n.oops.domain.delivery.DeploymentConcurrencyPolicy;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
+import com.github.wellch4n.oops.domain.delivery.PipelineBuildConfig;
 import com.github.wellch4n.oops.domain.delivery.PipelineStateMachine;
 import com.github.wellch4n.oops.domain.environment.Environment;
 import com.github.wellch4n.oops.domain.shared.ApplicationSourceType;
+import com.github.wellch4n.oops.domain.shared.BuildVariable;
 import com.github.wellch4n.oops.domain.shared.DeployMode;
 import com.github.wellch4n.oops.domain.shared.Operator;
 import com.github.wellch4n.oops.domain.shared.PipelineStatus;
 import com.github.wellch4n.oops.domain.shared.UserRole;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -53,14 +59,16 @@ class DeploymentServiceBuildSubmitTests {
     private PipelineRepository pipelineRepository;
     private PipelineBuildExecutor pipelineBuildExecutor;
     private ApplicationEventPublisher eventPublisher;
+    private ApplicationRepository applicationRepository;
     private DeploymentService deploymentService;
+    private Application application;
 
     @BeforeEach
     void setUp() {
         pipelineRepository = mock(PipelineRepository.class);
         pipelineBuildExecutor = mock(PipelineBuildExecutor.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
-        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+        applicationRepository = mock(ApplicationRepository.class);
         EnvironmentService environmentService = mock(EnvironmentService.class);
         UserService userService = mock(UserService.class);
         ArtifactDeploymentExecutor artifactDeploymentExecutor = mock(ArtifactDeploymentExecutor.class);
@@ -78,13 +86,20 @@ class DeploymentServiceBuildSubmitTests {
                 new ArtifactDeployRunner(pipelineRepository, environmentService, eventPublisher,
                         artifactDeploymentExecutor, mock(ApplicationRuntimeGateway.class), PipelineStateMachine.getInstance()));
 
-        Application application = new Application();
+        application = new Application();
         application.setName(APP_NAME);
         application.setNamespace(NAMESPACE);
         application.setOwner(OPERATOR);
         ApplicationBuildConfig buildConfig = new ApplicationBuildConfig();
         buildConfig.setSourceType(ApplicationSourceType.GIT);
         buildConfig.setSourceConfig(new GitSourceConfig("https://github.com/org/demo.git"));
+        ApplicationBuildConfig.EnvironmentConfig prod = new ApplicationBuildConfig.EnvironmentConfig();
+        prod.setEnvironment(ENV);
+        prod.setBuildVariables(List.of(new BuildVariable("API_URL", "https://prod.example")));
+        ApplicationBuildConfig.EnvironmentConfig dev = new ApplicationBuildConfig.EnvironmentConfig();
+        dev.setEnvironment("dev");
+        dev.setBuildVariables(List.of(new BuildVariable("API_URL", "https://dev.example")));
+        buildConfig.setEnvironmentConfigs(List.of(prod, dev));
         application.updateBuildConfig(buildConfig, new ApplicationBuildConfigPolicy());
         when(applicationRepository.findAggregate(NAMESPACE, APP_NAME)).thenReturn(application);
         when(userService.findOperatorById(OPERATOR)).thenReturn(new Operator(OPERATOR, UserRole.USER, true));
@@ -141,5 +156,75 @@ class DeploymentServiceBuildSubmitTests {
         PipelineNotificationEvent event = eventCaptor.getValue();
         assertEquals(PipelineNotificationType.CREATED, event.type());
         assertEquals("registry.example.com/team/demo:" + NEW_ID, event.artifact());
+    }
+
+    @Test
+    void gitDeploySnapshotsTheTargetEnvironmentsBuildVariables() {
+        when(pipelineBuildExecutor.submit(any(), any(), any(), any()))
+                .thenReturn(new PipelineBuildSubmission(NEW_ID, "registry.example.com/team/demo:" + NEW_ID));
+
+        deploymentService.deployApplication(
+                NAMESPACE, APP_NAME,
+                new DeployCommand(ENV, DeployMode.IMMEDIATE, new GitDeployStrategyParam("main")), OPERATOR);
+
+        ArgumentCaptor<Pipeline> saved = ArgumentCaptor.forClass(Pipeline.class);
+        verify(pipelineRepository, atLeastOnce()).save(saved.capture());
+        Pipeline pipeline = saved.getAllValues().getFirst();
+        assertEquals(new PipelineBuildConfig(List.of(new BuildVariable("API_URL", "https://prod.example"))),
+                pipeline.getBuildConfig());
+    }
+
+    @Test
+    void laterEditsToTheApplicationDoNotChangeThePipelinesBuildSnapshot() {
+        when(pipelineBuildExecutor.submit(any(), any(), any(), any()))
+                .thenReturn(new PipelineBuildSubmission(NEW_ID, "registry.example.com/team/demo:" + NEW_ID));
+
+        deploymentService.deployApplication(
+                NAMESPACE, APP_NAME,
+                new DeployCommand(ENV, DeployMode.IMMEDIATE, new GitDeployStrategyParam("main")), OPERATOR);
+
+        ArgumentCaptor<Pipeline> saved = ArgumentCaptor.forClass(Pipeline.class);
+        verify(pipelineRepository, atLeastOnce()).save(saved.capture());
+        Pipeline pipeline = saved.getAllValues().getFirst();
+
+        ApplicationBuildConfig edited = new ApplicationBuildConfig();
+        edited.setSourceType(ApplicationSourceType.GIT);
+        edited.setSourceConfig(new GitSourceConfig("https://github.com/org/demo.git"));
+        ApplicationBuildConfig.EnvironmentConfig prod = new ApplicationBuildConfig.EnvironmentConfig();
+        prod.setEnvironment(ENV);
+        prod.setBuildVariables(List.of(new BuildVariable("API_URL", "https://edited.example")));
+        edited.setEnvironmentConfigs(List.of(prod));
+        application.updateBuildConfig(edited, new ApplicationBuildConfigPolicy());
+
+        assertEquals(List.of(new BuildVariable("API_URL", "https://edited.example")),
+                application.getBuildConfig().buildVariablesOf(ENV));
+        assertEquals(new PipelineBuildConfig(List.of(new BuildVariable("API_URL", "https://prod.example"))),
+                pipeline.getBuildConfig());
+    }
+
+    @Test
+    void zipDeploySnapshotsTheTargetEnvironmentsBuildVariables() {
+        ApplicationBuildConfig zipConfig = new ApplicationBuildConfig();
+        zipConfig.setSourceType(ApplicationSourceType.ZIP);
+        zipConfig.setSourceConfig(new ZipSourceConfig());
+        ApplicationBuildConfig.EnvironmentConfig prod = new ApplicationBuildConfig.EnvironmentConfig();
+        prod.setEnvironment(ENV);
+        prod.setBuildVariables(List.of(new BuildVariable("API_URL", "https://prod.example")));
+        zipConfig.setEnvironmentConfigs(List.of(prod));
+        application.updateBuildConfig(zipConfig, new ApplicationBuildConfigPolicy());
+
+        when(pipelineBuildExecutor.submit(any(), any(), any(), any()))
+                .thenReturn(new PipelineBuildSubmission(NEW_ID, "registry.example.com/team/demo:" + NEW_ID));
+
+        deploymentService.deployApplication(
+                NAMESPACE, APP_NAME,
+                new DeployCommand(ENV, DeployMode.IMMEDIATE,
+                        new ZipDeployStrategyParam("uploads/demo.zip", null, null)),
+                OPERATOR);
+
+        ArgumentCaptor<Pipeline> saved = ArgumentCaptor.forClass(Pipeline.class);
+        verify(pipelineRepository, atLeastOnce()).save(saved.capture());
+        assertEquals(new PipelineBuildConfig(List.of(new BuildVariable("API_URL", "https://prod.example"))),
+                saved.getAllValues().getFirst().getBuildConfig());
     }
 }

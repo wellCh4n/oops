@@ -8,9 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.github.wellch4n.oops.domain.application.Application;
 import com.github.wellch4n.oops.domain.application.ApplicationBuildConfig;
 import com.github.wellch4n.oops.domain.delivery.Pipeline;
+import com.github.wellch4n.oops.domain.delivery.PipelineBuildConfig;
+import com.github.wellch4n.oops.domain.shared.BuildVariable;
 import com.github.wellch4n.oops.domain.shared.DockerFileType;
+import io.fabric8.kubernetes.api.model.EnvVar;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -46,12 +50,98 @@ class PublishContainerTests {
 
         assertFalse(shellCommand.contains("cat >"));
         assertTrue(shellCommand.contains("base64 -d > /tmp/registries.conf"));
-        assertTrue(shellCommand.contains("-t \"$artifact\" -f \"$dockerfile\" /workspace"));
+        assertTrue(shellCommand.contains("${1+\"$@\"} -t \"$artifact\" -f \"$dockerfile\" /workspace"));
         assertTrue(shellCommand.contains("buildah push"));
         assertTrue(shellCommand.contains("printf '%s' \"$3\""));
         assertEquals("publish", container.getCommand().get(4));
         assertEquals("registry.example.com/team;touch /tmp/pwn/demo'app:pipe$(bad)", container.getCommand().get(5));
         assertEquals("Dockerfile with spaces; touch /tmp/pwn's", container.getCommand().get(6));
+    }
+
+    @Test
+    void passesBuildVariablesAsTrailingArgumentsNotShellText() {
+        Pipeline pipeline = pipeline("pipe");
+        pipeline.setBuildConfig(new PipelineBuildConfig(Arrays.asList(
+                new BuildVariable("API_URL", "https://api.test/?a=1&b=2"),
+                new BuildVariable("GREETING", "it's \"quoted\"; $(touch /tmp/pwn)"),
+                new BuildVariable("MULTILINE", "line1\nline2"),
+                new BuildVariable("EMPTY", null))));
+
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline,
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null);
+
+        List<String> command = container.getCommand();
+        assertFalse(command.get(3).contains("API_URL"));
+        assertFalse(command.get(3).contains("pwn"));
+        assertTrue(command.get(3).contains("${1+\"$@\"} -t \"$artifact\" -f \"$dockerfile\" /workspace"));
+        assertEquals(List.of(
+                "--build-arg", "API_URL=https://api.test/?a=1&b=2",
+                "--build-arg", "GREETING=it's \"quoted\"; $$(touch /tmp/pwn)",
+                "--build-arg", "MULTILINE=line1\nline2",
+                "--build-arg", "EMPTY="), command.subList(8, command.size()));
+        assertEquals(List.of("REGISTRY_AUTH_FILE"), commandEnvNames(container));
+    }
+
+    @Test
+    void combinesRegistryLayerCacheAndBuildVariablesPositionally() {
+        Pipeline pipeline = pipeline("pipe");
+        pipeline.setBuildConfig(new PipelineBuildConfig(List.of(
+                new BuildVariable("NODE_ENV", "production"))));
+
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline,
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null,
+                new PublishContainer.CacheConfig(true, "oops-build-cache", Duration.ofHours(24)));
+
+        assertEquals(List.of(
+                "--layers",
+                "--cache-from", "registry.example.com/team/oops-build-cache",
+                "--cache-to", "registry.example.com/team/oops-build-cache",
+                "--cache-ttl", "24h",
+                "--build-arg", "NODE_ENV=production"), container.getCommand().subList(8, container.getCommand().size()));
+    }
+
+    @Test
+    void pipelineBuildVariablesStayOutOfThePublishEnvironment() {
+        Pipeline pipeline = pipeline("pipe");
+        pipeline.setBuildConfig(new PipelineBuildConfig(List.of(
+                new BuildVariable("HTTP_PROXY", "http://proxy:3128"),
+                new BuildVariable("API_URL", "https://api.test"))));
+
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline,
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null);
+
+        assertEquals(List.of("REGISTRY_AUTH_FILE"), commandEnvNames(container));
+        assertEquals("/var/buildah/.docker/config.json", container.getEnv().getFirst().getValue());
+        assertFalse(container.getEnv().stream().anyMatch(env -> "HTTP_PROXY".equals(env.getName())));
+        assertFalse(container.getEnv().stream().anyMatch(env -> "API_URL".equals(env.getName())));
+    }
+
+    @Test
+    void aPipelineWithoutBuildConfigAddsNoArguments() {
+        PublishContainer container = new PublishContainer(
+                application("demo"),
+                null,
+                pipeline("pipe"),
+                "registry.example.com/team",
+                "quay.io/buildah/stable:v1.43.1",
+                null);
+
+        assertEquals(8, container.getCommand().size());
     }
 
     @Test
@@ -121,7 +211,7 @@ class PublishContainerTests {
 
         assertEquals("registry.cn-hangzhou.aliyuncs.com/my-ns/demo:pipe", container.getArtifact());
         assertEquals("registry.cn-hangzhou.aliyuncs.com/my-ns/demo:pipe", container.getCommand().get(5));
-        assertTrue(shellCommand.contains("\"$@\" -t \"$artifact\" -f \"$dockerfile\" /workspace"));
+        assertTrue(shellCommand.contains("${1+\"$@\"} -t \"$artifact\" -f \"$dockerfile\" /workspace"));
         assertFalse(shellCommand.contains("oops-build-cache"));
         assertFalse(shellCommand.contains("168h"));
         assertEquals(
@@ -236,5 +326,9 @@ class PublishContainerTests {
         Pipeline pipeline = new Pipeline();
         pipeline.setId(id);
         return pipeline;
+    }
+
+    private static List<String> commandEnvNames(PublishContainer container) {
+        return container.getEnv().stream().map(EnvVar::getName).toList();
     }
 }

@@ -1,5 +1,13 @@
 import { z } from "zod"
 import { NAME_MAX_LENGTH, NAME_REGEX } from "@/lib/utils"
+import {
+  BUILD_VARIABLE_ERROR,
+  BUILD_VARIABLE_NAME_PATTERN,
+  MAX_BUILD_VARIABLE_NAME_LENGTH,
+  MAX_BUILD_VARIABLE_VALUE_LENGTH,
+  MAX_BUILD_VARIABLES_PER_ENVIRONMENT,
+  isReservedBuildVariableName,
+} from "./build-variable-rules"
 
 export const getApplicationBasicSchema = (t?: (key: string) => string) => z.object({
   id: z.string().optional(),
@@ -24,6 +32,10 @@ export const getCreateApplicationSchema = (t?: (key: string) => string) => z.obj
   icon: z.string().optional(),
 })
 
+// This schema is built once, outside any component, so it cannot call t(). These messages are
+// translation keys instead; whoever shows them passes them through t(), which leaves the plain
+// English messages of the other rules untouched because it falls back to the key.
+
 export const applicationBuildSchema = z.object({
   sourceType: z.enum(["GIT", "ZIP", "IMAGE"]),
   repository: z.string().nullish(),
@@ -37,8 +49,47 @@ export const applicationBuildSchema = z.object({
   environmentConfigs: z.array(z.object({
     environment: z.string(),
     buildCommand: z.string().nullish(),
+    buildVariables: z.array(z.object({
+      name: z.string(),
+      value: z.string(),
+    })),
   })),
 }).superRefine((value, ctx) => {
+  // The name has to work both as a shell environment variable and as a Dockerfile ARG. An IMAGE
+  // application hides the whole section and saves none of it, so a half-typed row left behind
+  // there must not block the save.
+  const checkedConfigs = value.sourceType === "IMAGE" ? [] : value.environmentConfigs
+  checkedConfigs.forEach((config, configIndex) => {
+    const seen = new Set<string>()
+    config.buildVariables.forEach((variable, variableIndex) => {
+      const name = variable.name.trim()
+      const namePath = ["environmentConfigs", configIndex, "buildVariables", variableIndex, "name"]
+      const valuePath = ["environmentConfigs", configIndex, "buildVariables", variableIndex, "value"]
+      // Same order as ApplicationBuildConfigPolicy.normalizeBuildVariables: length, grammar,
+      // reserved names, then uniqueness of the trimmed name. Checks stay case-sensitive.
+      if (name.length > MAX_BUILD_VARIABLE_NAME_LENGTH) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: namePath, message: BUILD_VARIABLE_ERROR.nameTooLong })
+      } else if (!BUILD_VARIABLE_NAME_PATTERN.test(name)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: namePath, message: BUILD_VARIABLE_ERROR.nameInvalid })
+      } else if (isReservedBuildVariableName(name)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: namePath, message: BUILD_VARIABLE_ERROR.nameReserved })
+      } else if (seen.has(name)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: namePath, message: BUILD_VARIABLE_ERROR.nameDuplicate })
+      } else {
+        seen.add(name)
+      }
+      if (variable.value.length > MAX_BUILD_VARIABLE_VALUE_LENGTH) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: valuePath, message: BUILD_VARIABLE_ERROR.valueTooLong })
+      }
+    })
+    if (config.buildVariables.length > MAX_BUILD_VARIABLES_PER_ENVIRONMENT) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["environmentConfigs", configIndex, "buildVariables"],
+        message: BUILD_VARIABLE_ERROR.tooMany,
+      })
+    }
+  })
   if (value.sourceType === "GIT" && !value.repository?.trim()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["repository"], message: "Repository is required" })
   }
