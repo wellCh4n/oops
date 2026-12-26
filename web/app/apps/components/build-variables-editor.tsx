@@ -1,10 +1,11 @@
 "use client"
 
 import { Control, useFieldArray, useFormState } from "react-hook-form"
-import { Plus, Variable, X } from "lucide-react"
+import { Info, Plus, Variable, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useLanguage } from "@/contexts/language-context"
 import { ApplicationBuildFormValues } from "../schema"
 import { MAX_BUILD_VARIABLES_PER_ENVIRONMENT } from "../build-variable-rules"
@@ -45,11 +46,28 @@ export function BuildVariablesEditor({ control, environmentIndex }: BuildVariabl
 
   return (
     <div className="grid gap-2">
-      <Label className="flex items-center gap-1">
-        <Variable className="size-3.5" />
-        {t("apps.build.variables")}
-      </Label>
-      <p className="text-xs text-muted-foreground">{t("apps.build.variablesHint")}</p>
+      <div className="flex items-center gap-1.5">
+        <Label className="flex items-center gap-1">
+          <Variable className="size-3.5" />
+          {t("apps.build.variables")}
+        </Label>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground inline-flex items-center cursor-pointer"
+                aria-label={t("apps.build.variablesHint")}
+              />
+            }
+          >
+            <Info className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs">
+            {t("apps.build.variablesHint")}
+          </TooltipContent>
+        </Tooltip>
+      </div>
 
       {fields.map((field, index) => {
         const nameError = rowErrors?.[index]?.name?.message
