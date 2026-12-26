@@ -53,21 +53,40 @@ export const ApplicationRuntimeSpec = forwardRef<ApplicationTabHandle, Applicati
     timeoutSeconds: 3,
     failureThreshold: 3,
   }
+  const normalizeProbe = (probe?: {
+    enabled?: boolean | null
+    path?: string | null
+    initialDelaySeconds?: number | null
+    periodSeconds?: number | null
+    timeoutSeconds?: number | null
+    failureThreshold?: number | null
+  } | null) => ({
+    enabled: probe?.enabled ?? defaultProbe.enabled,
+    path: probe?.path ?? defaultProbe.path,
+    initialDelaySeconds: probe?.initialDelaySeconds ?? defaultProbe.initialDelaySeconds,
+    periodSeconds: probe?.periodSeconds ?? defaultProbe.periodSeconds,
+    timeoutSeconds: probe?.timeoutSeconds ?? defaultProbe.timeoutSeconds,
+    failureThreshold: probe?.failureThreshold ?? defaultProbe.failureThreshold,
+  })
+  const normalizeEnvironmentConfig = (
+    config: ApplicationRuntimeSpecFormValues["environmentConfigs"][number]
+  ) => ({
+    environment: config.environment,
+    replicas: config.replicas ?? undefined,
+    cpuRequest: config.cpuRequest ?? "",
+    cpuLimit: config.cpuLimit ?? "",
+    memoryRequest: config.memoryRequest ?? "",
+    memoryLimit: config.memoryLimit ?? "",
+  })
   const initialHealthCheck = {
-    liveness: {
-      ...defaultProbe,
-      ...initialRuntimeSpec?.healthCheck?.liveness,
-    },
-    readiness: {
-      ...defaultProbe,
-      ...initialRuntimeSpec?.healthCheck?.readiness,
-    },
+    liveness: normalizeProbe(initialRuntimeSpec?.healthCheck?.liveness),
+    readiness: normalizeProbe(initialRuntimeSpec?.healthCheck?.readiness),
   }
 
   const form = useForm<ApplicationRuntimeSpecFormValues>({
     resolver: zodResolver(applicationRuntimeSpecSchema),
     defaultValues: {
-      environmentConfigs: initialRuntimeSpec?.environmentConfigs ?? [],
+      environmentConfigs: (initialRuntimeSpec?.environmentConfigs ?? []).map(normalizeEnvironmentConfig),
       healthCheck: initialHealthCheck,
     },
     mode: "onChange",
@@ -132,16 +151,16 @@ export const ApplicationRuntimeSpec = forwardRef<ApplicationTabHandle, Applicati
       const existing = currentConfigs.find(
         (c) => c.environment === env.environment
       )
-      return (
-        existing || {
-          environment: env.environment,
-          replicas: 0,
-          cpuRequest: "",
-          cpuLimit: "",
-          memoryRequest: "",
-          memoryLimit: "",
-        }
-      )
+      return existing
+        ? normalizeEnvironmentConfig(existing)
+        : {
+            environment: env.environment,
+            replicas: 0,
+            cpuRequest: "",
+            cpuLimit: "",
+            memoryRequest: "",
+            memoryLimit: "",
+          }
     })
     const nextValues = {
       environmentConfigs: newConfigs,
@@ -268,7 +287,7 @@ interface SingleEnvironmentConfigProps {
   index: number
 }
 
-function ReplicasInput({ value, onChange }: { value: number | undefined, onChange: (v: number | undefined) => void }) {
+function ReplicasInput({ value, onChange }: { value: number | null | undefined, onChange: (v: number | undefined) => void }) {
   const text = value != null ? String(value) : ''
 
   const update = (raw: string) => {
@@ -312,7 +331,7 @@ function ReplicasInput({ value, onChange }: { value: number | undefined, onChang
   )
 }
 
-function NumberInput({ value, onChange, min = 0 }: { value: number | undefined, onChange: (v: number | undefined) => void, min?: number }) {
+function NumberInput({ value, onChange, min = 0 }: { value: number | null | undefined, onChange: (v: number | undefined) => void, min?: number }) {
   return (
     <Input
       type="number"
@@ -486,7 +505,7 @@ function SingleEnvironmentConfig({ index }: SingleEnvironmentConfigProps) {
               <FormLabel className="flex items-center gap-1"><Cpu className="size-3.5" />{t("apps.runtimeSpec.cpuRequest")}</FormLabel>
               <FormControl>
                 <div className="relative w-24">
-                  <Input {...field} autoComplete="off" className="pr-10" />
+                  <Input {...field} value={field.value ?? ""} autoComplete="off" className="pr-10" />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">core</span>
                 </div>
               </FormControl>
@@ -502,7 +521,7 @@ function SingleEnvironmentConfig({ index }: SingleEnvironmentConfigProps) {
               <FormLabel className="flex items-center gap-1"><Cpu className="size-3.5" />{t("apps.runtimeSpec.cpuLimit")}</FormLabel>
               <FormControl>
                 <div className="relative w-24">
-                  <Input {...field} autoComplete="off" className="pr-10" />
+                  <Input {...field} value={field.value ?? ""} autoComplete="off" className="pr-10" />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">core</span>
                 </div>
               </FormControl>
@@ -518,7 +537,7 @@ function SingleEnvironmentConfig({ index }: SingleEnvironmentConfigProps) {
               <FormLabel className="flex items-center gap-1"><MemoryStick className="size-3.5" />{t("apps.runtimeSpec.memRequest")}</FormLabel>
               <FormControl>
                 <div className="relative w-24">
-                  <Input {...field} autoComplete="off" className="pr-8" />
+                  <Input {...field} value={field.value ?? ""} autoComplete="off" className="pr-8" />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">Mi</span>
                 </div>
               </FormControl>
@@ -534,7 +553,7 @@ function SingleEnvironmentConfig({ index }: SingleEnvironmentConfigProps) {
               <FormLabel className="flex items-center gap-1"><MemoryStick className="size-3.5" />{t("apps.runtimeSpec.memLimit")}</FormLabel>
               <FormControl>
                 <div className="relative w-24">
-                  <Input {...field} autoComplete="off" className="pr-8" />
+                  <Input {...field} value={field.value ?? ""} autoComplete="off" className="pr-8" />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">Mi</span>
                 </div>
               </FormControl>

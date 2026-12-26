@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { applicationBuildSchema } from "./schema"
+import { applicationBuildSchema, applicationRuntimeSpecSchema } from "./schema"
 import {
   BUILD_VARIABLE_ERROR,
   MAX_BUILD_VARIABLE_NAME_LENGTH,
@@ -157,5 +157,63 @@ describe("applicationBuildSchema build variables", () => {
       ],
     })
     assert.equal(result.success, true)
+  })
+})
+
+describe("applicationRuntimeSpecSchema", () => {
+  it("accepts null, undefined, and empty string CPU/memory fields alongside null healthCheck fields", () => {
+    const result = applicationRuntimeSpecSchema.safeParse({
+      environmentConfigs: [
+        {
+          environment: "dev",
+          replicas: 1,
+          cpuRequest: null,
+          cpuLimit: null,
+          memoryRequest: null,
+          memoryLimit: null,
+        },
+        {
+          environment: "staging",
+          replicas: null,
+          cpuRequest: "",
+          cpuLimit: "",
+          memoryRequest: "",
+          memoryLimit: "",
+        },
+        {
+          environment: "prod",
+        },
+      ],
+      healthCheck: {
+        liveness: {
+          enabled: null,
+          path: null,
+          initialDelaySeconds: null,
+          periodSeconds: null,
+          timeoutSeconds: null,
+          failureThreshold: null,
+        },
+        readiness: null,
+      },
+    })
+    assert.equal(result.success, true)
+  })
+
+  it("still enforces probe path rules when a probe is enabled", () => {
+    const missingPath = applicationRuntimeSpecSchema.safeParse({
+      environmentConfigs: [{ environment: "dev", replicas: 1, cpuRequest: null, memoryLimit: "" }],
+      healthCheck: {
+        liveness: { enabled: true, path: "" },
+      },
+    })
+    assert.equal(missingPath.success, false)
+
+    const invalidPath = applicationRuntimeSpecSchema.safeParse({
+      environmentConfigs: [{ environment: "dev", replicas: 1 }],
+      healthCheck: {
+        readiness: { enabled: true, path: "healthz" },
+      },
+    })
+    assert.equal(invalidPath.success, false)
   })
 })

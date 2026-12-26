@@ -109,33 +109,36 @@ export const applicationBuildSchema = z.object({
   }
 })
 
+// Unset runtime-spec fields come back from the API as null rather than being omitted (e.g. after
+// StatefulSet reverse-sync when no CPU/memory request or limit is configured on the cluster, or
+// via API/MCP). Accept null as well as undefined so leaving resource fields empty never blocks saving.
 export const applicationRuntimeSpecSchema = z.object({
   environmentConfigs: z.array(z.object({
     environment: z.string(),
-    replicas: z.number().int().min(0).optional(),
-    cpuRequest: z.string().optional(),
-    cpuLimit: z.string().optional(),
-    memoryRequest: z.string().optional(),
-    memoryLimit: z.string().optional(),
+    replicas: z.number().int().min(0).nullish(),
+    cpuRequest: z.string().nullish(),
+    cpuLimit: z.string().nullish(),
+    memoryRequest: z.string().nullish(),
+    memoryLimit: z.string().nullish(),
   })),
   healthCheck: z.object({
     liveness: z.object({
-      enabled: z.boolean().optional(),
-      path: z.string().optional(),
-      initialDelaySeconds: z.number().int().min(0).optional(),
-      periodSeconds: z.number().int().min(1).optional(),
-      timeoutSeconds: z.number().int().min(1).optional(),
-      failureThreshold: z.number().int().min(1).optional(),
-    }).optional(),
+      enabled: z.boolean().nullish(),
+      path: z.string().nullish(),
+      initialDelaySeconds: z.number().int().min(0).nullish(),
+      periodSeconds: z.number().int().min(1).nullish(),
+      timeoutSeconds: z.number().int().min(1).nullish(),
+      failureThreshold: z.number().int().min(1).nullish(),
+    }).nullish(),
     readiness: z.object({
-      enabled: z.boolean().optional(),
-      path: z.string().optional(),
-      initialDelaySeconds: z.number().int().min(0).optional(),
-      periodSeconds: z.number().int().min(1).optional(),
-      timeoutSeconds: z.number().int().min(1).optional(),
-      failureThreshold: z.number().int().min(1).optional(),
-    }).optional(),
-  }).optional(),
+      enabled: z.boolean().nullish(),
+      path: z.string().nullish(),
+      initialDelaySeconds: z.number().int().min(0).nullish(),
+      periodSeconds: z.number().int().min(1).nullish(),
+      timeoutSeconds: z.number().int().min(1).nullish(),
+      failureThreshold: z.number().int().min(1).nullish(),
+    }).nullish(),
+  }).nullish(),
 }).superRefine((value, ctx) => {
   for (const probeName of ["liveness", "readiness"] as const) {
     const probe = value.healthCheck?.[probeName]

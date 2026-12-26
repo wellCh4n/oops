@@ -204,17 +204,19 @@ export interface ApplicationRuntimeSpec {
   id?: string
   namespace: string
   applicationName: string
-  environmentConfigs?: ApplicationRuntimeSpecEnvironmentConfig[]
-  healthCheck?: ApplicationRuntimeSpecHealthCheck
+  environmentConfigs?: ApplicationRuntimeSpecEnvironmentConfig[] | null
+  healthCheck?: ApplicationRuntimeSpecHealthCheck | null
 }
 
 export interface ApplicationRuntimeSpecEnvironmentConfig {
   environment: string
-  replicas?: number
-  cpuRequest?: string
-  cpuLimit?: string
-  memoryRequest?: string
-  memoryLimit?: string
+  // Every field besides environment can come back null from the API (e.g. when unset in the
+  // stored JSON blob or synced back from a cluster StatefulSet without CPU/memory limits).
+  replicas?: number | null
+  cpuRequest?: string | null
+  cpuLimit?: string | null
+  memoryRequest?: string | null
+  memoryLimit?: string | null
 }
 
 export interface ApplicationExpertConfig {
@@ -267,17 +269,17 @@ export interface PodMetricHistory {
 }
 
 interface ApplicationRuntimeSpecHealthCheck {
-  liveness?: ApplicationRuntimeSpecProbe
-  readiness?: ApplicationRuntimeSpecProbe
+  liveness?: ApplicationRuntimeSpecProbe | null
+  readiness?: ApplicationRuntimeSpecProbe | null
 }
 
 interface ApplicationRuntimeSpecProbe {
-  enabled?: boolean
-  path?: string
-  initialDelaySeconds?: number
-  periodSeconds?: number
-  timeoutSeconds?: number
-  failureThreshold?: number
+  enabled?: boolean | null
+  path?: string | null
+  initialDelaySeconds?: number | null
+  periodSeconds?: number | null
+  timeoutSeconds?: number | null
+  failureThreshold?: number | null
 }
 
 export interface ApplicationPodStatus {

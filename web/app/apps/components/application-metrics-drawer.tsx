@@ -98,7 +98,7 @@ interface ResourceGuides {
  * The runtime spec stores whatever the user typed into a "core"-suffixed input, which K8s accepts either as a bare
  * core count ("0.5") or a millicore quantity ("500m").
  */
-function parseCpuMillis(value: string | undefined): number | undefined {
+function parseCpuMillis(value: string | null | undefined): number | undefined {
   const text = value?.trim()
   if (!text) return undefined
   const millis = text.endsWith("m") ? Number(text.slice(0, -1)) : Number(text) * 1000
@@ -106,7 +106,7 @@ function parseCpuMillis(value: string | undefined): number | undefined {
 }
 
 /** Memory is stored as a bare MiB count — StatefulSetProcessor appends the "Mi" unit when building the container. */
-function parseMemoryBytes(value: string | undefined): number | undefined {
+function parseMemoryBytes(value: string | null | undefined): number | undefined {
   const text = value?.trim().replace(/Mi$/i, "")
   if (!text) return undefined
   const bytes = Number(text) * 1024 * 1024
