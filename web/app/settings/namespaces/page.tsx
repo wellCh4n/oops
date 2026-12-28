@@ -82,10 +82,12 @@ export default function NamespacesPage() {
     } finally {
       setLoading(false)
     }
-  }, [t])
+  }, [t, setLoading, setNamespaces])
 
   useEffect(() => {
-    void loadNamespaces()
+    void (async () => {
+      await loadNamespaces()
+    })()
   }, [loadNamespaces])
 
   const onSubmit = async (values: z.infer<typeof formSchema>) => {

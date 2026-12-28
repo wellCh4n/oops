@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = ROOT / "skills/oops/scripts/launcher.py"
-RUNTIME = ROOT / "src/main/resources/skill/oops.py"
+RUNTIME = ROOT / "assets/skill/oops.py"
 SCRIPT_PATH = "/openapi/skill/oops.py"
 
 

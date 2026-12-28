@@ -1,29 +1,16 @@
-spring:
-  application:
-    name: oops
-  task:
-    scheduling:
-      pool:
-        size: 3
-  datasource:
-    # ----- Scenario A: docker-compose.yml (bundled mysql via compose network) -----
-    url: jdbc:mysql://mysql:3306/oops?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8&useUnicode=true
-    username: oops
-    password: oops
-    # ----- Scenario B: docker-compose.local.yml (external mysql on host) -----
-    # url: jdbc:mysql://host.docker.internal:3306/oops?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8&useUnicode=true
-    # username: <your_user>
-    # password: <your_password>
-    driver-class-name: com.mysql.cj.jdbc.Driver
-  jpa:
-    hibernate:
-      ddl-auto: none
-    show-sql: false
-    open-in-view: false
-  flyway:
-    enabled: true
-    baseline-on-migrate: true
-    baseline-version: 1
+server:
+  port: 8080
+
+database:
+  # Standard go-sql-driver/mysql DSN. Timezone is handled by the driver via `loc=...`
+  # (e.g. loc=Local, loc=UTC, or loc=Asia%2FShanghai).
+  # ----- Scenario A: docker-compose.yml (bundled mysql via compose network) -----
+  dsn: "oops:oops@tcp(mysql:3306)/oops?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local"
+  # ----- Scenario B: docker-compose.local.yml (external mysql on host) -----
+  # dsn: "<your_user>:<your_password>@tcp(host.docker.internal:3306)/oops?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local"
+  max-open-conns: 25
+  max-idle-conns: 10
+  conn-max-lifetime: 30m
 
 oops:
   admin:
@@ -53,46 +40,26 @@ oops:
         - "*/__MACOSX/*"
         - .DS_Store
         - "*/.DS_Store"
-    # Buildah remote registry layer cache (buildah bud --layers --cache-from/--cache-to).
-    # Off by default: enabling it pushes intermediate layer images into {imageRepository}/{repository}
-    # using the environment's existing registry credentials; configure retention/GC on that repo.
     cache:
       enabled: false
       repository: oops-build-cache
       ttl: 168h
   metrics:
     history:
-      # Assumed scrape interval of the monitoring backend; decides the chart bucket width.
       interval-seconds: 30
-      # Longest range the usage charts may request.
       max-range-hours: 24
-      # Every cluster is expected to run a Prometheus-compatible backend at the same address, queried through
-      # that environment's API server proxy (its token needs services/proxy). The defaults below are where
-      # kube-prometheus-stack installs itself; VictoriaMetrics is usually monitoring/vmsingle:8428.
-      # Blank the namespace to hide the usage charts entirely.
       backend:
         namespace: monitoring
         service-name: prometheus-operated
         port: 9090
-    # Resource alerts. Off unless enabled is set to true here: alerting messages real people and queries a monitoring
-    # backend that not every cluster runs, so it waits to be asked for.
-    # One set of thresholds for the whole installation — there is nothing to configure per application. Once on, an
-    # application is covered by having CPU/memory limits set for an environment; without a limit there is no
-    # denominator for the percentage, so it is skipped.
-    # Notifications go to the application's owner over the configured external channel (e.g. Feishu).
     alert:
       enabled: false
-      # CPU and memory are not given the same threshold on purpose. Exceeding a memory limit is an OOMKill —
-      # discrete and fatal — so it warns earlier. Exceeding a CPU limit is throttling: latency degrades but nothing
-      # dies, so the bar is higher and the window longer.
       cpu:
         threshold-percent: 95
         sustained-minutes: 10
       memory:
         threshold-percent: 90
         sustained-minutes: 5
-      # How long a still-firing alert stays quiet before it is repeated. The scan runs every minute, so without this
-      # one sustained problem would send one message a minute.
       repeat-interval-minutes: 30
   pod-filesystem:
     max-download-size-bytes: 52428800
@@ -103,10 +70,6 @@ oops:
     app-id: cli_xxx
     app-secret: xxx
     redirect-uri: http://localhost:3000/auth/feishu/callback
-    # Disable an OOPS account when Feishu reports the person as having left the organisation.
-    # Off by default — it takes access away on a signal from outside OOPS, so it waits to be asked for.
-    # Requires the Feishu console's subscription method to be 长连接 (not 开发者服务器), the
-    # contact.user.deleted_v3 event subscribed, and one of the contact:contact*readonly permissions.
     sync-user-deactivation: false
   ide:
     enabled: false
@@ -134,12 +97,5 @@ oops:
     images:
       - python:3.12-slim
       - node:20-slim
-  # Optional extra prompt injected into AI agent channels (MCP instructions / get_platform_context
-  # and Skill CLI). For example, in mainland China environments you can instruct agents to configure
-  # domestic package mirrors (apt, apk, pip, npm, Go, Maven) inside Dockerfile RUN steps:
-  # agent:
-  #   prompt: |
-  #     当前构建环境在国内，编写 Dockerfile 时请为 apt/apk/pip/npm/Go/Maven 等包管理器配置国内镜像源
-  #     （如阿里云、清华源、npmmirror、goproxy.cn），不要改写 FROM 镜像地址。
   agent:
     prompt:

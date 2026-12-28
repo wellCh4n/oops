@@ -79,7 +79,7 @@ docker compose -f docker/docker-compose.yml up -d
 docker compose -f docker/docker-compose.build.yml up -d --build
 ```
 
-已有 MySQL — 先修改 `docker/application.yml` 中的 `spring.datasource` 配置：
+已有 MySQL — 先修改 `docker/application.yml` 中的 `database.dsn` 配置：
 
 ```bash
 docker compose -f docker/docker-compose.local.yml up -d --build
@@ -87,12 +87,12 @@ docker compose -f docker/docker-compose.local.yml up -d --build
 
 ### 从源码运行
 
-需要 JDK 25 和 Node.js 20+（搭配 pnpm）。
+需要 Go 1.27+ 和 Node.js 22+（搭配 pnpm）。
 
 ```bash
 # 后端
 cp config/application.yml.example config/application.yml
-./mvnw spring-boot:run
+go run ./cmd/oops
 
 # 前端
 cd web && pnpm install && pnpm dev

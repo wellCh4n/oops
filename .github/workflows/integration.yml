@@ -29,13 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # run.sh builds the jar itself when it is missing; this is here for the
-      # dependency cache, which is most of that build's time.
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-go@v5
         with:
-          distribution: temurin
-          java-version: "25"
-          cache: maven
+          go-version-file: go.mod
+          cache: true
 
       - name: Check the route inventory is current
         run: |

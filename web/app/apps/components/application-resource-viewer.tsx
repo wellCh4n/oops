@@ -34,7 +34,9 @@ export function useApplicationResources(namespace?: string, applicationName?: st
   }, [namespace, applicationName, environment])
 
   useEffect(() => {
-    reload()
+    void (async () => {
+      await reload()
+    })()
   }, [reload])
 
   return { resources, loading, error, reload }

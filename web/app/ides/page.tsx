@@ -116,9 +116,15 @@ function IDEPageContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedNamespace])
 
+  const sourceTypeKey = `${activeNamespace ?? ""}/${selectedApp ?? ""}`
+  const [sourceTypeQuery, setSourceTypeQuery] = useState(sourceTypeKey)
+  if (sourceTypeKey !== sourceTypeQuery) {
+    setSourceTypeQuery(sourceTypeKey)
+    setSourceType("GIT")
+  }
+
   useEffect(() => {
     if (!activeNamespace || !selectedApp) {
-      setSourceType("GIT")
       return
     }
     getApplicationBuildConfig(activeNamespace, selectedApp)
@@ -145,12 +151,19 @@ function IDEPageContent() {
     }
   }, [activeNamespace, selectedApp, activeEnv, t])
 
-  useEffect(() => {
-    if (activeEnv) {
-      fetchIDEs()
-    } else {
+  const [idesEnv, setIdesEnv] = useState(activeEnv)
+  if (activeEnv !== idesEnv) {
+    setIdesEnv(activeEnv)
+    if (!activeEnv) {
       setIdes([])
     }
+  }
+
+  useEffect(() => {
+    if (!activeEnv) return
+    void (async () => {
+      await fetchIDEs()
+    })()
   }, [activeEnv, fetchIDEs])
 
   const hasPendingIDEs = ides.some((ide) => !ide.ready)

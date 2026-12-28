@@ -120,7 +120,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   }, [open])
 
   // Reset state when closed
-  useEffect(() => {
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
     if (!open) {
       setInputValue("")
       setSelectedCommand(null)
@@ -128,18 +130,24 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
       setSearchQuery("")
       setCommandValue("")
     }
-  }, [open])
+  }
 
   // Auto-select the first app when the list loads or updates
-  useEffect(() => {
-    if (!selectedCommand) return
-    const firstValue = recentApp
+  const firstCommandValue = !selectedCommand
+    ? ""
+    : recentApp
       ? `${recentApp.namespace}/${recentApp.name}`
       : applications.length > 0
-      ? `${applications[0].namespace}/${applications[0].name}`
-      : ""
-    setCommandValue(firstValue)
-  }, [selectedCommand, recentApp, applications])
+        ? `${applications[0].namespace}/${applications[0].name}`
+        : ""
+  const commandSelectionKey = `${selectedCommand ?? ""}:${firstCommandValue}:${applications.length}`
+  const [commandSelection, setCommandSelection] = useState(commandSelectionKey)
+  if (commandSelectionKey !== commandSelection) {
+    setCommandSelection(commandSelectionKey)
+    if (selectedCommand) {
+      setCommandValue(firstCommandValue)
+    }
+  }
 
   const performSearch = useCallback(async (keyword: string) => {
     setLoading(true)
@@ -172,7 +180,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   // 初始加载空搜索以显示所有应用
   useEffect(() => {
     if (selectedCommand && applications.length === 0 && !loading && !searchQuery) {
-      performSearch("")
+      void (async () => {
+        await performSearch("")
+      })()
     }
   }, [selectedCommand, applications.length, loading, searchQuery, performSearch])
 

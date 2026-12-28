@@ -28,7 +28,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { useLanguage } from "@/contexts/language-context"
-import { isAdmin } from "@/lib/auth"
+import { useIsAdmin } from "@/hooks/use-client-auth"
 import { AssetEntry, deleteEntry, fetchEntries } from "@/lib/api/assets"
 import { getColumns } from "../columns"
 import { AssetUploadDialog } from "../asset-upload-dialog"
@@ -43,7 +43,7 @@ export default function AssetsPage() {
   const [entries, setEntries] = useState<AssetEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [admin, setAdmin] = useState(false)
+  const admin = useIsAdmin()
   const [search, setSearch] = useState("")
   const [appliedSearch, setAppliedSearch] = useState("")
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -58,10 +58,6 @@ export default function AssetsPage() {
     router.replace(url)
   }, [router])
 
-  useEffect(() => {
-    setAdmin(isAdmin())
-  }, [])
-
   const load = useCallback(async () => {
     setLoading(true)
     try {
@@ -75,7 +71,9 @@ export default function AssetsPage() {
   }, [path, t])
 
   useEffect(() => {
-    void load()
+    void (async () => {
+      await load()
+    })()
   }, [load])
 
   const handleRefresh = useCallback(async () => {

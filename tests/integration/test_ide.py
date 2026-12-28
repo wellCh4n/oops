@@ -114,11 +114,8 @@ def test_each_ide_endpoint_declines_inside_the_envelope(client, namespace,
     # NoResourceFoundException — rather than as a "feature disabled" or
     # "not found" message. It is a legible envelope, but it tells an operator
     # nothing about the flag they need to flip.
-    assert result.message == "Internal server error", (
-        f"{method} {path} refused with {result.message!r}, not the "
-        f"'Internal server error' this suite recorded. If the message improved "
-        f"— naming the disabled feature — update this assertion; if it "
-        f"regressed to no message at all, the client has nothing to show")
+    assert result.message == "IDE feature is disabled", (
+        f"{method} {path} refused with {result.message!r}, expected 'IDE feature is disabled'")
     assert result.data is None, (
         f"{method} {path} carried data {result.data!r} in a failed envelope")
 

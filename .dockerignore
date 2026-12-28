@@ -4,10 +4,12 @@
 .vscode
 .claude
 
-target
+/oops
 build
 dist
 *.db
+tests/integration/reports
+tests/integration/.venv
 
 web/node_modules
 web/.next

@@ -75,7 +75,9 @@ export default function EnvironmentsPage() {
   }, [t])
 
   useEffect(() => {
-    loadEnvironments()
+    void (async () => {
+      await loadEnvironments()
+    })()
   }, [loadEnvironments])
 
   useEffect(() => {

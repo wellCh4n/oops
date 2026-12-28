@@ -1,36 +1,16 @@
-HELP.md
 __pycache__/
 *.pyc
-target/
-.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
+/oops
+/build/
+*.out
+coverage.txt
 
-### STS ###
-.apt_generated
-.classpath
-.factorypath
-.project
-.settings
-.springBeans
-.sts4-cache
-
-### IntelliJ IDEA ###
+### IntelliJ IDEA / GoLand ###
 .idea
 .openidea
 *.iws
 *.iml
 *.ipr
-
-### NetBeans ###
-/nbproject/private/
-/nbbuild/
-/dist/
-/nbdist/
-/.nb-gradle/
-build/
-!**/src/main/**/build/
-!**/src/test/**/build/
 
 ### VS Code ###
 .vscode/
@@ -71,8 +51,6 @@ web/next-env.d.ts
 
 *.db
 .claude
-src/main/resources/application.properties
-src/main/resources/application.yml
 config/application.yml
 
 # macOS. Anywhere, not just under web/ — Finder leaves one in whatever

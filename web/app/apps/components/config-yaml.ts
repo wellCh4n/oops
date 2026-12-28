@@ -1,4 +1,4 @@
-import yaml from "js-yaml"
+import * as yaml from "js-yaml"
 
 // A single config item as edited in the form. `order` is implicit in array position; secrets are never
 // serialized to the OOPS YAML format (mirroring the dotenv export, which also omits secrets).

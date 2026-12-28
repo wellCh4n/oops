@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useLanguage } from "@/contexts/language-context"
-import { isAdmin } from "@/lib/auth"
+import { useIsAdmin } from "@/hooks/use-client-auth"
 import { Domain, fetchDomains } from "@/lib/api/domains"
 import { getColumns } from "./columns"
 import { DomainFormDialog } from "./domain-form-dialog"
@@ -25,17 +25,13 @@ export default function DomainsPage() {
   const { t } = useLanguage()
   const [domains, setDomains] = useState<Domain[]>([])
   const [loading, setLoading] = useState(true)
-  const [admin, setAdmin] = useState(false)
+  const admin = useIsAdmin()
   const [search, setSearch] = useState("")
   const [appliedSearch, setAppliedSearch] = useState("")
   const [environmentFilter, setEnvironmentFilter] = useState("all")
   const [formOpen, setFormOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<Domain | null>(null)
   const columns = useMemo(() => getColumns(t), [t])
-
-  useEffect(() => {
-    setAdmin(isAdmin())
-  }, [])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -50,7 +46,9 @@ export default function DomainsPage() {
   }, [t])
 
   useEffect(() => {
-    void load()
+    void (async () => {
+      await load()
+    })()
   }, [load])
 
   const environmentOptions = useMemo(() => {

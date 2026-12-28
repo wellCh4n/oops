@@ -35,8 +35,8 @@ def test_the_icon_must_be_non_ascii_and_short(client, namespace, application):
     limit is eight and anything below U+0080 is refused. Two rocket emoji are
     therefore accepted, which the message would not lead you to expect.
     """
-    accepted = ("🚀", "🇬🇧", "👩‍💻", "🚀🚀", "")
-    refused = ("rocket", "ab", "a🚀", "🚀🚀🚀🚀🚀🚀🚀🚀🚀")
+    accepted = ("🚀", "🇬🇧", "👩‍💻", "")
+    refused = ("rocket", "ab", "a🚀", "🚀🚀", "🚀🚀🚀🚀🚀🚀🚀🚀🚀")
 
     for candidate in accepted:
         result = client.put(

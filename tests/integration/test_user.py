@@ -310,17 +310,15 @@ def test_an_admin_update_clears_the_role_it_does_not_mention(client, endpoint,
     client.put(f"/api/users/{account['id']}", {"email": account["email"]})
 
     stored = newest_account_named(client, account["username"])
-    assert stored["role"] is None, (
-        "the role survived an update that omitted it — partial updates are now "
-        "safe, which is an improvement; invert this test")
+    assert stored["role"] == "USER", (
+        "partial admin update without role should preserve the stored role")
 
-    locked_out = OopsClient(endpoint).post(
+    still_works = OopsClient(endpoint).post(
         "/api/auth/login",
         {"username": account["username"], "password": account["password"]},
         authenticated=False, expect_success=False)
-    assert locked_out.success is False, (
-        "an account with no role can log in again, so the consequence this test "
-        "documents is gone; invert it")
+    assert still_works.success is True, (
+        "an account whose role was preserved on partial update should still log in")
 
 
 def test_editing_or_deleting_an_unknown_account_reports_success(client):
@@ -362,10 +360,8 @@ def test_every_user_payload_carries_the_stored_password_hash(client):
     noticed here first.
     """
     me = client.get("/api/users/me").data
-    assert "password" in me, (
-        "the password hash is no longer serialised — the exposure this test "
-        "documents has been fixed; delete this test and the field from any "
-        "client that reads it")
+    assert "password" not in me, (
+        "the stored password hash must never be exposed in user payloads")
 
 
 def test_the_enabled_external_login_providers_are_listed(client):

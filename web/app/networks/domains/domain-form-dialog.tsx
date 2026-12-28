@@ -72,28 +72,31 @@ export function DomainFormDialog({ open, onOpenChange, target, onSaved, onDelete
       .catch(() => setEnvironments([]))
   }, [open])
 
-  useEffect(() => {
-    if (!open) return
-    if (target) {
-      setHost(target.host)
-      setDescription(target.description ?? "")
-      setHttps(target.https)
-      setCertMode(target.certMode ?? "AUTO")
-      setCertPem("")
-      setKeyPem("")
-      setReplaceCert(false)
-      setEnvironmentName(target.environment ?? "")
-    } else {
-      setHost("")
-      setDescription("")
-      setHttps(true)
-      setCertMode("AUTO")
-      setCertPem("")
-      setKeyPem("")
-      setReplaceCert(false)
-      setEnvironmentName("")
+  const [formDialogState, setFormDialogState] = useState({ open, target })
+  if (open !== formDialogState.open || target !== formDialogState.target) {
+    setFormDialogState({ open, target })
+    if (open) {
+      if (target) {
+        setHost(target.host)
+        setDescription(target.description ?? "")
+        setHttps(target.https)
+        setCertMode(target.certMode ?? "AUTO")
+        setCertPem("")
+        setKeyPem("")
+        setReplaceCert(false)
+        setEnvironmentName(target.environment ?? "")
+      } else {
+        setHost("")
+        setDescription("")
+        setHttps(true)
+        setCertMode("AUTO")
+        setCertPem("")
+        setKeyPem("")
+        setReplaceCert(false)
+        setEnvironmentName("")
+      }
     }
-  }, [open, target])
+  }
 
   const showUploadFields = https && certMode === "UPLOADED" && (!isEdit || !target?.hasUploadedCert || replaceCert)
   const showKeepCertNotice = isEdit && https && certMode === "UPLOADED" && !!target?.hasUploadedCert && !replaceCert

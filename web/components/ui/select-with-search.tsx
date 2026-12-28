@@ -61,9 +61,11 @@ export function SelectWithSearch({
     options.find((o) => o.value === value) ??
     initialOptions.find((o) => o.value === value)
 
-  React.useEffect(() => {
+  const [optionsFromProps, setOptionsFromProps] = React.useState(initialOptions)
+  if (initialOptions !== optionsFromProps) {
+    setOptionsFromProps(initialOptions)
     setOptions(initialOptions)
-  }, [initialOptions])
+  }
 
   const doSearch = React.useCallback(
     async (q: string) => {

@@ -12,7 +12,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { DataTable } from "@/components/ui/data-table"
 import { Pagination } from "@/components/ui/pagination"
 import { toast } from "sonner"
-import { isAdmin } from "@/lib/auth"
+import { useIsAdmin } from "@/hooks/use-client-auth"
 import { getColumns } from "./columns"
 import { ContentPage } from "@/components/content-page"
 import { TableForm } from "@/components/ui/table-form"
@@ -35,7 +35,7 @@ export default function UsersPage() {
   const [showConfirm, setShowConfirm] = useState(false)
   const [loading, setLoading] = useState(false)
   const [tableLoading, setTableLoading] = useState(true)
-  const [admin, setAdmin] = useState(false)
+  const admin = useIsAdmin()
   const [search, setSearch] = useState("")
   const [appliedSearch, setAppliedSearch] = useState("")
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
@@ -52,10 +52,6 @@ export default function UsersPage() {
   const [pwdLoading, setPwdLoading] = useState(false)
   const { t } = useLanguage()
 
-  useEffect(() => {
-    setAdmin(isAdmin())
-  }, [])
-
   const loadUsers = useCallback(async () => {
     setTableLoading(true)
     try {
@@ -71,7 +67,9 @@ export default function UsersPage() {
   }, [t, appliedSearch, page, size])
 
   useEffect(() => {
-    loadUsers()
+    void (async () => {
+      await loadUsers()
+    })()
   }, [loadUsers])
 
   async function handleCreate(e: React.FormEvent) {

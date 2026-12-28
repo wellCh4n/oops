@@ -52,12 +52,14 @@ export function BranchPicker({
 
   // Branches are environment-scoped (the git credential lives on the environment), so anything
   // fetched for a previous environment is dropped.
-  React.useEffect(() => {
-    requestIdRef.current += 1
+  const branchScopeKey = `${namespace}/${applicationName}/${env ?? ""}`
+  const [branchScope, setBranchScope] = React.useState(branchScopeKey)
+  if (branchScopeKey !== branchScope) {
+    setBranchScope(branchScopeKey)
     setBranches([])
     setFailed(false)
     setOpen(false)
-  }, [env, namespace, applicationName])
+  }
 
   React.useEffect(() => {
     if (!open) return
@@ -93,7 +95,9 @@ export function BranchPicker({
   // Load once per environment so the commit next to the input shows without opening the list.
   React.useEffect(() => {
     if (!env || disabled) return
-    loadBranches()
+    void (async () => {
+      await loadBranches()
+    })()
   }, [env, disabled, loadBranches])
 
   React.useEffect(() => {

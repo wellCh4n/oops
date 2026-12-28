@@ -79,7 +79,7 @@ Bundled MySQL:
 docker compose -f docker/docker-compose.build.yml up -d --build
 ```
 
-Existing MySQL — edit `spring.datasource` in `docker/application.yml` first:
+Existing MySQL — edit `database.dsn` in `docker/application.yml` first:
 
 ```bash
 docker compose -f docker/docker-compose.local.yml up -d --build
@@ -87,12 +87,12 @@ docker compose -f docker/docker-compose.local.yml up -d --build
 
 ### Run from source
 
-Requires JDK 25 and Node.js 20+ with pnpm.
+Requires Go 1.27+ and Node.js 22+ with pnpm.
 
 ```bash
 # Backend
 cp config/application.yml.example config/application.yml
-./mvnw spring-boot:run
+go run ./cmd/oops
 
 # Frontend
 cd web && pnpm install && pnpm dev

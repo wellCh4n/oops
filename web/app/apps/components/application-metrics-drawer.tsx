@@ -145,11 +145,15 @@ export function ApplicationMetricsDrawer({
     ApplicationRuntimeSpecEnvironmentConfig | null
   >(null)
 
-  useEffect(() => {
-    if (!open) return
-    setRange(initialRange)
-    setAggregation(initialAggregation)
-  }, [open, namespace, applicationName, environment, initialRange, initialAggregation])
+  const drawerResetKey = `${open}:${namespace}:${applicationName}:${environment}:${initialRange}:${initialAggregation}`
+  const [drawerReset, setDrawerReset] = useState(drawerResetKey)
+  if (drawerResetKey !== drawerReset) {
+    setDrawerReset(drawerResetKey)
+    if (open) {
+      setRange(initialRange)
+      setAggregation(initialAggregation)
+    }
+  }
 
   const load = useCallback(
     async (showSpinner: boolean): Promise<boolean> => {
