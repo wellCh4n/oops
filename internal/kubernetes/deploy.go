@@ -134,8 +134,10 @@ func (g *Gateway) Deploy(
 		Containers:         []v1.Container{main},
 		ImagePullSecrets:   []v1.LocalObjectReference{{Name: "dockerhub"}},
 	}
-	if e = applyExpert(ctx, c, &pod, value(expert)); e != nil {
-		return e
+	if expert != nil {
+		if e = applyExpert(ctx, c, &pod, *expert); e != nil {
+			return e
+		}
 	}
 	if e = injectConfig(ctx, c, ns, name, &pod); e != nil {
 		return e

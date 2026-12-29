@@ -182,7 +182,10 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 		if err != nil {
 			return err
 		}
-		allDomains, _ := r.domains.FindAll(ctx)
+		allDomains, err := r.domains.FindAll(ctx)
+		if err != nil {
+			return err
+		}
 		return r.deployer.Deploy(ctx, p, app, env, rtSpec, hc, svcCfg, expCfg, rolloutState, allDomains)
 	}()
 

@@ -273,7 +273,7 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 	type updateBuildIn struct {
 		Namespace          string                           `json:"namespace"`
 		ApplicationName    string                           `json:"applicationName"`
-		SourceType         string                           `json:"sourceType,omitempty"`
+		SourceType         string                           `json:"sourceType"`
 		Repository         string                           `json:"repository,omitempty"`
 		Image              string                           `json:"image,omitempty"`
 		DockerfileType     string                           `json:"dockerfileType,omitempty"`
@@ -286,6 +286,14 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 		Name:        "update_application_build",
 		Description: "Configure how an application is built or sourced (GIT, ZIP, or IMAGE).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateBuildIn) (*mcp.CallToolResult, any, error) {
+		rawSource := strings.ToUpper(strings.TrimSpace(in.SourceType))
+		if rawSource == "" {
+			return nil, nil, apperr.New("Missing required parameter: sourceType")
+		}
+		st := domain.ApplicationSourceType(rawSource)
+		if st != domain.SourceTypeGit && st != domain.SourceTypeZip && st != domain.SourceTypeImage {
+			return nil, nil, apperr.Newf("Invalid sourceType: %s", in.SourceType)
+		}
 		var df *domain.DockerFileConfig
 		if in.DockerfileType != "" || in.DockerfilePath != "" || in.DockerfileContent != "" {
 			dfType := domain.DockerFileType(strings.ToUpper(strings.TrimSpace(in.DockerfileType)))
@@ -294,7 +302,6 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 			}
 			df = &domain.DockerFileConfig{Type: dfType, Path: in.DockerfilePath, Content: in.DockerfileContent}
 		}
-		st := domain.ApplicationSourceType(strings.ToUpper(strings.TrimSpace(in.SourceType)))
 		if err := deps.Applications.UpdateBuildConfig(ctx, in.Namespace, in.ApplicationName, service.BuildConfigInput{
 			SourceType:         st,
 			Repository:         in.Repository,
@@ -309,16 +316,19 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 	})
 
 	type updateEnvsIn struct {
-		Namespace       string   `json:"namespace"`
-		ApplicationName string   `json:"applicationName"`
-		Environments    []string `json:"environments"`
+		Namespace       string    `json:"namespace"`
+		ApplicationName string    `json:"applicationName"`
+		Environments    *[]string `json:"environments"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_application_environments",
 		Description: "Set the full list of environments bound to an application.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateEnvsIn) (*mcp.CallToolResult, any, error) {
-		bindings := make([]service.EnvironmentBindingInput, 0, len(in.Environments))
-		for _, e := range in.Environments {
+		if in.Environments == nil {
+			return nil, nil, apperr.New("Missing required parameter: environments")
+		}
+		bindings := make([]service.EnvironmentBindingInput, 0, len(*in.Environments))
+		for _, e := range *in.Environments {
 			bindings = append(bindings, service.EnvironmentBindingInput{Environment: e})
 		}
 		if err := deps.Applications.UpdateEnvironments(ctx, in.Namespace, in.ApplicationName, bindings); err != nil {

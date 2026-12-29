@@ -137,7 +137,7 @@ func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *d
 	if err != nil {
 		return nil, g.failList(env, repositoryURL, err)
 	}
-	session, err := c.NewUploadPackSession(ep, auth)
+	session, err := openUploadPackSession(listCtx, c, ep, auth)
 	if err != nil {
 		return nil, g.failList(env, repositoryURL, err)
 	}
@@ -168,6 +168,34 @@ func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *d
 	}
 	sort.Slice(views, func(i, j int) bool { return views[i].Name < views[j].Name })
 	return views, nil
+}
+
+func openUploadPackSession(
+	ctx context.Context,
+	c transport.Transport,
+	ep *transport.Endpoint,
+	auth transport.AuthMethod,
+) (transport.UploadPackSession, error) {
+	type result struct {
+		session transport.UploadPackSession
+		err     error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		s, err := c.NewUploadPackSession(ep, auth)
+		ch <- result{session: s, err: err}
+	}()
+	select {
+	case r := <-ch:
+		return r.session, r.err
+	case <-ctx.Done():
+		go func() {
+			if r := <-ch; r.session != nil {
+				_ = r.session.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
 }
 
 func (g *GoGitRepositoryGateway) failList(env *domain.Environment, repositoryURL string, err error) error {

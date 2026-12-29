@@ -1151,7 +1151,10 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 	if err != nil {
 		return nil, err
 	}
-	allDomains, _ := s.domains.FindAll(ctx)
+	allDomains, err := s.domains.FindAll(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, plan := range plans {
 		cmds := make([]domain.UpdateConfigMapCommand, 0, len(plan.cmItems))
@@ -1184,7 +1187,10 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 			continue
 		}
 		if len(cmds) > 0 {
-			_ = s.cmGW.UpdateConfigMap(ctx, plan.env, target, name, cmds)
+			if err := s.cmGW.UpdateConfigMap(ctx, plan.env, target, name, cmds); err != nil {
+				failedEnvs = append(failedEnvs, plan.envName)
+				continue
+			}
 		}
 		if err := s.runtimeGW.DeleteWorkload(ctx, plan.env, namespace, name); err != nil {
 			failedEnvs = append(failedEnvs, plan.envName)
