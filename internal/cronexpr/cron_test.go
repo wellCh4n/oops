@@ -1,4 +1,4 @@
-package cronutil
+package cronexpr
 
 import (
 	"testing"

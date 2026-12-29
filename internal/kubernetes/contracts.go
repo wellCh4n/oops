@@ -19,6 +19,6 @@ var (
 	_ port.PodLogStreamGateway            = (*Gateway)(nil)
 	_ port.TerminalSessionGateway         = (*Gateway)(nil)
 	_ port.PodFileSystemGateway           = (*Gateway)(nil)
-	_ port.IdeGateway                     = (*Gateway)(nil)
+	_ port.IDEGateway                     = (*Gateway)(nil)
 	_ port.SandboxExecutionGateway        = (*SandboxGateway)(nil)
 )

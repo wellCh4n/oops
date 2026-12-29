@@ -32,7 +32,7 @@ type Deps struct {
 	Nodes               *service.NodeService
 	ServiceAccounts     *service.ServiceAccountService
 	ResourceUsage       *service.ResourceUsageService
-	IDEs                *service.IdeService
+	IDEs                *service.IDEService
 	Assets              *service.StaticAssetService
 	Sandboxes           *service.SandboxService
 	ObjectStorage       port.ObjectStorage

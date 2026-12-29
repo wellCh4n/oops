@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/wellch4n/oops/internal/bizerr"
-	"github.com/wellch4n/oops/internal/cronutil"
+	"github.com/wellch4n/oops/internal/cronexpr"
 	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/service"
 )
@@ -92,7 +92,7 @@ func (h *Handler) externalCallback(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) cronNext(w http.ResponseWriter, r *http.Request) {
 	expression := queryString(r, "expression")
-	if !cronutil.IsValid(expression) {
+	if !cronexpr.IsValid(expression) {
 		writeFailure(w, "Invalid cron expression")
 		return
 	}
@@ -103,7 +103,7 @@ func (h *Handler) cronNext(w http.ResponseWriter, r *http.Request) {
 	if count > 5 {
 		count = 5
 	}
-	runs, err := cronutil.NextRuns(expression, time.Now(), count)
+	runs, err := cronexpr.NextRuns(expression, time.Now(), count)
 	if err != nil {
 		writeFailure(w, "Invalid cron expression")
 		return

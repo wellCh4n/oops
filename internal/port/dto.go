@@ -182,13 +182,13 @@ type AssetEntry struct {
 	SignedURL    *string    `json:"signedUrl"`
 }
 
-type IdeConfigDto struct {
+type IDEConfig struct {
 	Settings   string `json:"settings"`
 	Env        string `json:"env"`
 	Extensions string `json:"extensions"`
 }
 
-type CreateIdeCommand struct {
+type CreateIDECommand struct {
 	Name       string `json:"name"`
 	Branch     string `json:"branch"`
 	Settings   string `json:"settings"`
@@ -196,7 +196,7 @@ type CreateIdeCommand struct {
 	Extensions string `json:"extensions"`
 }
 
-type IdeDto struct {
+type IDEView struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Host      string `json:"host"`
@@ -270,7 +270,7 @@ type NamespaceMigrationResult struct {
 	FailedEnvironments   []string `json:"failedEnvironments"`
 }
 
-type LastSuccessfulPipelineDto struct {
+type LastSuccessfulPipeline struct {
 	DeployMode      domain.DeployMode            `json:"deployMode"`
 	RolloutStrategy domain.RolloutStrategy       `json:"rolloutStrategy"`
 	PublishType     domain.ApplicationSourceType `json:"publishType"`

@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/wellch4n/oops/internal/bizerr"
-	"github.com/wellch4n/oops/internal/cronutil"
+	"github.com/wellch4n/oops/internal/cronexpr"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/k8sutil"
+	"github.com/wellch4n/oops/internal/k8smeta"
 	"github.com/wellch4n/oops/internal/port"
 )
 
@@ -32,13 +32,13 @@ type ApplicationView struct {
 }
 
 type ApplicationProfileCommand struct {
-	Name          string                      `json:"name"`
-	Description   string                      `json:"description"`
-	Icon          *string                     `json:"icon"`
-	Namespace     string                      `json:"namespace"`
-	Owner         string                      `json:"owner"`
-	Collaborators []string                    `json:"collaborators"`
-	Environments  *[]EnvironmentBindingInput  `json:"environments"`
+	Name          string                     `json:"name"`
+	Description   string                     `json:"description"`
+	Icon          *string                    `json:"icon"`
+	Namespace     string                     `json:"namespace"`
+	Owner         string                     `json:"owner"`
+	Collaborators []string                   `json:"collaborators"`
+	Environments  *[]EnvironmentBindingInput `json:"environments"`
 }
 
 type EnvironmentBindingInput struct {
@@ -84,15 +84,15 @@ type ExpertConfigInput struct {
 // --- ApplicationService ---
 
 type ApplicationService struct {
-	apps         port.ApplicationRepository
-	envs         port.EnvironmentRepository
-	domains      port.DomainRepository
-	pipelines    port.PipelineRepository
-	users        *UserService
-	runtimeGW    port.ApplicationRuntimeGateway
-	expertGW     port.ApplicationExpertConfigGateway
-	metricsGW    port.ApplicationMetricsGateway
-	podLogGW     port.PodLogStreamGateway
+	apps      port.ApplicationRepository
+	envs      port.EnvironmentRepository
+	domains   port.DomainRepository
+	pipelines port.PipelineRepository
+	users     *UserService
+	runtimeGW port.ApplicationRuntimeGateway
+	expertGW  port.ApplicationExpertConfigGateway
+	metricsGW port.ApplicationMetricsGateway
+	podLogGW  port.PodLogStreamGateway
 }
 
 func NewApplicationService(
@@ -256,7 +256,7 @@ func (s *ApplicationService) toListViews(ctx context.Context, apps []*domain.App
 }
 
 func (s *ApplicationService) CreateApplication(ctx context.Context, namespace string, cmd ApplicationProfileCommand, creatorUserID string) (string, error) {
-	if err := k8sutil.CheckResourceName(cmd.Name); err != nil {
+	if err := k8smeta.CheckResourceName(cmd.Name); err != nil {
 		return "", err
 	}
 	owner, err := s.normalizeOwner(ctx, creatorUserID)
@@ -547,7 +547,7 @@ func (s *ApplicationService) UpdateExpertConfig(ctx context.Context, namespace, 
 		return err
 	}
 	for _, cfg := range cmd.EnvironmentConfigs {
-		if cfg.ScheduledRestartEnabled && !cronutil.IsValid(cfg.ScheduledRestartCron) {
+		if cfg.ScheduledRestartEnabled && !cronexpr.IsValid(cfg.ScheduledRestartCron) {
 			return bizerr.Newf("Invalid cron expression: %s", cfg.ScheduledRestartCron)
 		}
 	}

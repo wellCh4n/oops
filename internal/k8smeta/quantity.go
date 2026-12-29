@@ -1,4 +1,4 @@
-package k8sutil
+package k8smeta
 
 import (
 	"math"

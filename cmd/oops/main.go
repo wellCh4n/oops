@@ -168,7 +168,7 @@ func run() error {
 	podFSService := service.NewPodFileSystemService(envRepo, k8sGW, cfg.Oops.PodFilesystem)
 	metricHistoryService := service.NewPodMetricHistoryService(metricHistoryProvider, envRepo, cfg.Oops.Metrics.History)
 	resourceUsageService := service.NewResourceUsageService(envRepo, appRepo, userService, resourceUsageProvider, k8sGW)
-	ideService := service.NewIdeService(cfg.Oops.IDE.Enabled, envRepo, appRepo, k8sGW)
+	ideService := service.NewIDEService(cfg.Oops.IDE.Enabled, envRepo, appRepo, k8sGW)
 	staticAssetService := service.NewStaticAssetService(objStorage, cfg.Oops.ObjectStorage)
 	sandboxService := service.NewSandboxService(envRepo, sandboxGW, userService, cfg.Oops.Sandbox)
 

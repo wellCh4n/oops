@@ -239,7 +239,7 @@ func (h *Handler) createIDE(w http.ResponseWriter, r *http.Request) {
 		writeError(w, bizerr.New("IDE feature is disabled"))
 		return
 	}
-	var cmd port.CreateIdeCommand
+	var cmd port.CreateIDECommand
 	if err := decodeJSON(r, &cmd); err != nil {
 		writeError(w, err)
 		return

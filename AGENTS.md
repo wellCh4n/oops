@@ -18,7 +18,7 @@ The backend follows a clean layered architecture:
 - **`cmd/oops/main.go`**: Composition root, CLI flags (`--config`, `--port`), startup migrations, default admin bootstrap, K8s informer reconcile, schedulers, Feishu event client, HTTP/WS/SSE/MCP server, and graceful shutdown.
 - **`internal/domain/`**: Pure domain model split by aggregate (`application`, `delivery`, `environment`, `routing`, `identity`, `sandbox`, `shared`) with zero framework or K8s SDK dependencies.
 - **`internal/port/`**: Repository interfaces, external gateway interfaces (K8s, Git, Registry, S3, Metrics, Feishu), `NamedLockRegistry`, and shared application DTOs.
-- **`internal/service/`**: Application services (use cases) and in-process async/sync event dispatcher (`events.go`, `user_service.go`, `environment_service.go`, `application_service.go`, `deployment_service.go`, `ops_service.go`).
+- **`internal/service/`**: Application services (use cases) and in-process async/sync event dispatcher (`events.go`, `user_service.go`, `environment_service.go`, `application_service.go`, `deployment_service.go`, `node_service.go`, `git_service.go`, `podfs_service.go`, `metrics_service.go`, `ide_service.go`, `asset_service.go`, `sandbox_service.go`).
 - **`internal/store/`**: MySQL persistence (`database/sql` + `jmoiron/sqlx` + `go-sql-driver/mysql`), Goose migrations (`migrations/`), AES-256-GCM secret column encryption, JSON column codecs, and the dedicated-connection `MysqlNamedLockRegistry`.
 - **`internal/kubernetes/`**: Official Kubernetes `client-go` adapters (`ClientPool`, Traefik `v1alpha1` CRDs, `InformerManager` with live StatefulSet reverse-sync, Buildah pipeline builder, deploy processor chain with `RolloutUnsticker`, runtime/configmap/node/metrics/IDE/sandbox gateways, SSE log streaming, WebSocket TTY exec, PodFS).
 - **`internal/metrics/`**, **`internal/storage/`**, **`internal/gitclient/`**, **`internal/registry/`**, **`internal/feishu/`**: Prometheus API-server-proxy metrics & alerts, AWS SDK v2 S3 presigned uploads/assets, `go-git` branch listing, OCI `/v2/` registry validation, and Feishu OAuth / card messaging / WebSocket event client.
@@ -27,7 +27,7 @@ The backend follows a clean layered architecture:
   - `httpapi/` — `chi` router serving `/api/**`, dual-mapped `/openapi/**`, Skill CLI (`/openapi/skill/oops.py`), SSE streams, WebSocket terminals, and `/mcp`
   - `mcp/` — Stateless Streamable HTTP MCP server (`github.com/modelcontextprotocol/go-sdk`)
   - `sse/` & `ws/` — SSE keepalive/flush adapter and Gorilla WebSocket terminal bridge
-- **`internal/config/`**, **`internal/crypto/`**, **`internal/cronutil/`**, **`internal/k8sutil/`**, **`internal/bizerr/`**: YAML config loading, AES/JWT/bcrypt/NanoID/PEM helpers, 5-field cron evaluator, K8s resource quantity/name helpers, and business error types.
+- **`internal/config/`**, **`internal/crypto/`**, **`internal/cronexpr/`**, **`internal/k8smeta/`**, **`internal/bizerr/`**: YAML config loading, AES/JWT/bcrypt/NanoID/PEM helpers, 5-field cron evaluator, K8s resource quantity/name helpers, and business error types.
 - **`migrations/`** & **`assets/`**: Embedded SQL migrations (`00001_initial_schema.sql`), `ide-default-config.json`, and `skill/oops.py`.
 
 **Multi-host support**: Environment entity stores K8s API server credentials, allowing management of multiple clusters.
@@ -444,7 +444,7 @@ MySQL and all other OOPS settings are provided in `application.yml`. All compose
 
 ## Testing
 
-- **Backend unit & race tests**: `go test -race ./...` covers `config`, `crypto`, `cronutil`, `k8sutil`, `domain`, `store` (unit + MySQL integration via `OOPS_TEST_MYSQL_DSN`), `kubernetes` (fake client-go + dynamic client), `metrics`, `storage`, `gitclient`, `registry`, `feishu`, `service`, `scheduler`, `transport/httpapi`, and `transport/mcp`.
+- **Backend unit & race tests**: `go test -race ./...` covers `config`, `crypto`, `cronexpr`, `k8smeta`, `domain`, `store` (unit + MySQL integration via `OOPS_TEST_MYSQL_DSN`), `kubernetes` (fake client-go + dynamic client), `metrics`, `storage`, `gitclient`, `registry`, `feishu`, `service`, `scheduler`, `transport/httpapi`, and `transport/mcp`.
 - **Frontend tests**: `cd web && pnpm test && pnpm lint && pnpm build`.
 - **Skill CLI tests**: `python3 -m unittest discover -s tests/skill -p 'test_*.py' -v`.
 - **End-to-end integration suite**: `tests/integration/run.sh` (supports `--contract`, `--module ...`, and full k3s cluster runs; optional `OOPS_TEST_MYSQL_PORT` and `OOPS_TEST_BACKEND_PORT` overrides).

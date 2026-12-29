@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/wellch4n/oops/internal/cronutil"
+	"github.com/wellch4n/oops/internal/cronexpr"
 	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/port"
 )
@@ -95,7 +95,7 @@ func (j *ScheduledRestartJob) Scan(ctx context.Context, now time.Time) {
 			if !ec.ScheduledRestartEnabled || strings.TrimSpace(ec.ScheduledRestartCron) == "" {
 				continue
 			}
-			matched, err := cronutil.MatchesMinute(ec.ScheduledRestartCron, now)
+			matched, err := cronexpr.MatchesMinute(ec.ScheduledRestartCron, now)
 			if err != nil || !matched {
 				continue
 			}

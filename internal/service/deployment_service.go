@@ -518,12 +518,12 @@ func (s *PipelineService) GetPipelineDetail(ctx context.Context, namespace, appN
 	return &views[0], nil
 }
 
-func (s *PipelineService) GetLastSuccessfulPipeline(ctx context.Context, namespace, appName string) (*port.LastSuccessfulPipelineDto, error) {
+func (s *PipelineService) GetLastSuccessfulPipeline(ctx context.Context, namespace, appName string) (*port.LastSuccessfulPipeline, error) {
 	p, err := s.pipelines.FindLatestByStatus(ctx, namespace, appName, domain.PipelineStatusSucceeded)
 	if err != nil || p == nil {
 		return nil, err
 	}
-	return &port.LastSuccessfulPipelineDto{
+	return &port.LastSuccessfulPipeline{
 		DeployMode:      p.DeployMode,
 		RolloutStrategy: p.EffectiveRolloutStrategy(),
 		PublishType:     p.PublishType,

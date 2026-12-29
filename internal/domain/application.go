@@ -11,25 +11,25 @@ import (
 	"unicode"
 
 	"github.com/wellch4n/oops/internal/bizerr"
-	"github.com/wellch4n/oops/internal/k8sutil"
+	"github.com/wellch4n/oops/internal/k8smeta"
 )
 
 const (
-	IconMaxCodePoints             = 16
-	MaxBuildVariablesPerEnv       = 50
-	MaxBuildVariableNameLength    = 128
-	MaxBuildVariableValueLength   = 4096
-	DefaultServiceAccount         = "default"
-	DefaultProbePath              = "/"
-	DefaultProbeInitialDelaySec   = 30
-	DefaultProbePeriodSec         = 10
-	DefaultProbeTimeoutSec        = 3
-	DefaultProbeFailureThreshold  = 3
+	IconMaxCodePoints            = 16
+	MaxBuildVariablesPerEnv      = 50
+	MaxBuildVariableNameLength   = 128
+	MaxBuildVariableValueLength  = 4096
+	DefaultServiceAccount        = "default"
+	DefaultProbePath             = "/"
+	DefaultProbeInitialDelaySec  = 30
+	DefaultProbePeriodSec        = 10
+	DefaultProbeTimeoutSec       = 3
+	DefaultProbeFailureThreshold = 3
 )
 
 var (
-	buildVariableNameRe          = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	reservedBuildVariableNames   = map[string]struct{}{
+	buildVariableNameRe        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	reservedBuildVariableNames = map[string]struct{}{
 		"PATH": {}, "HOME": {}, "SHELL": {}, "ENV": {}, "BASH_ENV": {}, "IFS": {}, "REGISTRY_AUTH_FILE": {},
 	}
 	reservedBuildVariablePrefixes = []string{"LD_", "GIT_", "CONTAINERS_", "BUILDAH_", "STORAGE_"}
@@ -679,10 +679,10 @@ func (s *ApplicationRuntimeSpec) SyncEnvironmentConfig(environment string, repli
 		if s.EnvironmentConfigs[i].Environment == environment {
 			existing := &s.EnvironmentConfigs[i]
 			replicasSame := intPtrEqual(existing.Replicas, replicas)
-			cpuReqSame := k8sutil.SameCPU(existing.CPURequest, cpuReq)
-			cpuLimSame := k8sutil.SameCPU(existing.CPULimit, cpuLim)
-			memReqSame := k8sutil.SameMemoryMiB(existing.MemoryRequest, memReq)
-			memLimSame := k8sutil.SameMemoryMiB(existing.MemoryLimit, memLim)
+			cpuReqSame := k8smeta.SameCPU(existing.CPURequest, cpuReq)
+			cpuLimSame := k8smeta.SameCPU(existing.CPULimit, cpuLim)
+			memReqSame := k8smeta.SameMemoryMiB(existing.MemoryRequest, memReq)
+			memLimSame := k8smeta.SameMemoryMiB(existing.MemoryLimit, memLim)
 			if replicasSame && cpuReqSame && cpuLimSame && memReqSame && memLimSame {
 				return false
 			}
@@ -949,11 +949,11 @@ func AllocationFromRuntimeSpec(cfg *RuntimeEnvironmentConfig) ApplicationResourc
 	}
 	var cpuReq, cpuLim, cpuAlloc *int64
 	var cpuFromLim bool
-	if millis, ok := k8sutil.ToMillicores(cfg.CPURequest); ok && millis > 0 {
+	if millis, ok := k8smeta.ToMillicores(cfg.CPURequest); ok && millis > 0 {
 		v := millis * int64(replicas)
 		cpuReq = &v
 	}
-	if millis, ok := k8sutil.ToMillicores(cfg.CPULimit); ok && millis > 0 {
+	if millis, ok := k8smeta.ToMillicores(cfg.CPULimit); ok && millis > 0 {
 		v := millis * int64(replicas)
 		cpuLim = &v
 	}
@@ -966,11 +966,11 @@ func AllocationFromRuntimeSpec(cfg *RuntimeEnvironmentConfig) ApplicationResourc
 
 	var memReq, memLim, memAlloc *int64
 	var memFromLim bool
-	if b, ok := k8sutil.ToMemoryBytes(cfg.MemoryRequest); ok && b > 0 {
+	if b, ok := k8smeta.ToMemoryBytes(cfg.MemoryRequest); ok && b > 0 {
 		v := b * int64(replicas)
 		memReq = &v
 	}
-	if b, ok := k8sutil.ToMemoryBytes(cfg.MemoryLimit); ok && b > 0 {
+	if b, ok := k8smeta.ToMemoryBytes(cfg.MemoryLimit); ok && b > 0 {
 		v := b * int64(replicas)
 		memLim = &v
 	}

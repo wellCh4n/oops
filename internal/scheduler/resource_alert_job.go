@@ -10,7 +10,7 @@ import (
 	"github.com/wellch4n/oops/internal/bizerr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/k8sutil"
+	"github.com/wellch4n/oops/internal/k8smeta"
 	"github.com/wellch4n/oops/internal/port"
 	"github.com/wellch4n/oops/internal/service"
 )
@@ -102,7 +102,7 @@ func (j *ResourceAlertScanJob) Scan(ctx context.Context) {
 			if ec == nil {
 				continue
 			}
-			if limit, ok := k8sutil.ToMillicores(ec.CPULimit); ok && limit > 0 {
+			if limit, ok := k8smeta.ToMillicores(ec.CPULimit); ok && limit > 0 {
 				th := limit * int64(j.cfg.CPU.ThresholdPercent) / 100
 				if th > 0 {
 					mins := max(1, j.cfg.CPU.SustainedMinutes)
@@ -114,7 +114,7 @@ func (j *ResourceAlertScanJob) Scan(ctx context.Context) {
 					})
 				}
 			}
-			if limit, ok := k8sutil.ToMemoryBytes(ec.MemoryLimit); ok && limit > 0 {
+			if limit, ok := k8smeta.ToMemoryBytes(ec.MemoryLimit); ok && limit > 0 {
 				th := limit * int64(j.cfg.Memory.ThresholdPercent) / 100
 				if th > 0 {
 					mins := max(1, j.cfg.Memory.SustainedMinutes)

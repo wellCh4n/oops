@@ -167,11 +167,11 @@ type PodFileSystemGateway interface {
 	CreateDirectory(ctx context.Context, env *domain.Environment, namespace, podName, container, path string) error
 }
 
-type IdeGateway interface {
-	GetDefaultIDEConfig(ctx context.Context, env *domain.Environment) (*IdeConfigDto, error)
-	Create(ctx context.Context, namespace, appName string, env *domain.Environment, app *domain.Application, buildConfig *domain.ApplicationBuildConfig, req CreateIdeCommand) (string, error)
+type IDEGateway interface {
+	GetDefaultIDEConfig(ctx context.Context, env *domain.Environment) (*IDEConfig, error)
+	Create(ctx context.Context, namespace, appName string, env *domain.Environment, app *domain.Application, buildConfig *domain.ApplicationBuildConfig, req CreateIDECommand) (string, error)
 	Delete(ctx context.Context, env *domain.Environment, name string) error
-	List(ctx context.Context, env *domain.Environment, appName string) ([]IdeDto, error)
+	List(ctx context.Context, env *domain.Environment, appName string) ([]IDEView, error)
 }
 
 type SandboxExecutionResult struct {
@@ -255,11 +255,11 @@ type ApplicationKey struct {
 }
 
 type ReplicaUsageStats struct {
-	Ordinal        int
-	CPUAvgMillis   *int64
-	CPUPeakMillis  *int64
-	MemAvgBytes    *int64
-	MemPeakBytes   *int64
+	Ordinal       int
+	CPUAvgMillis  *int64
+	CPUPeakMillis *int64
+	MemAvgBytes   *int64
+	MemPeakBytes  *int64
 }
 
 func (r ReplicaUsageStats) HasAnyMetric() bool {

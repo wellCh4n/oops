@@ -87,9 +87,9 @@ type MetricsConfig struct {
 }
 
 type MetricsHistoryConfig struct {
-	IntervalSeconds int                   `yaml:"interval-seconds"`
-	MaxRangeHours   int                   `yaml:"max-range-hours"`
-	Backend         MetricsBackendConfig  `yaml:"backend"`
+	IntervalSeconds int                  `yaml:"interval-seconds"`
+	MaxRangeHours   int                  `yaml:"max-range-hours"`
+	Backend         MetricsBackendConfig `yaml:"backend"`
 }
 
 type MetricsBackendConfig struct {
@@ -99,10 +99,10 @@ type MetricsBackendConfig struct {
 }
 
 type MetricsAlertConfig struct {
-	Enabled               bool                   `yaml:"enabled"`
-	CPU                   MetricThresholdConfig  `yaml:"cpu"`
-	Memory                MetricThresholdConfig  `yaml:"memory"`
-	RepeatIntervalMinutes int                    `yaml:"repeat-interval-minutes"`
+	Enabled               bool                  `yaml:"enabled"`
+	CPU                   MetricThresholdConfig `yaml:"cpu"`
+	Memory                MetricThresholdConfig `yaml:"memory"`
+	RepeatIntervalMinutes int                   `yaml:"repeat-interval-minutes"`
 }
 
 type MetricThresholdConfig struct {

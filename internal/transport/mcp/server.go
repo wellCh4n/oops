@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -672,5 +671,3 @@ func registerPipelineTools(s *mcp.Server, deps Deps) {
 		return jsonResult(map[string]any{"stopped": true, "pipelineId": in.PipelineID})
 	})
 }
-
-var _ = fmt.Sprintf

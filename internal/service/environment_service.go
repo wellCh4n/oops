@@ -8,7 +8,7 @@ import (
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/k8sutil"
+	"github.com/wellch4n/oops/internal/k8smeta"
 	"github.com/wellch4n/oops/internal/port"
 )
 
@@ -27,7 +27,7 @@ func (s *NamespaceService) GetNamespaces(ctx context.Context) ([]*domain.Namespa
 }
 
 func (s *NamespaceService) CreateNamespace(ctx context.Context, name, description string) error {
-	if err := k8sutil.CheckResourceName(name); err != nil {
+	if err := k8smeta.CheckResourceName(name); err != nil {
 		return err
 	}
 	existing, err := s.repo.FindByName(ctx, name)
@@ -101,7 +101,7 @@ func (s *EnvironmentService) GetEnvironmentByID(ctx context.Context, id string) 
 }
 
 func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *domain.Environment) (*domain.Environment, error) {
-	if err := k8sutil.CheckEnvironmentName(env.Name); err != nil {
+	if err := k8smeta.CheckEnvironmentName(env.Name); err != nil {
 		return nil, err
 	}
 	existing, err := s.repo.FindByName(ctx, env.Name)

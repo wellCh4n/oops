@@ -16,7 +16,7 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/k8sutil"
+	"github.com/wellch4n/oops/internal/k8smeta"
 	"github.com/wellch4n/oops/internal/port"
 )
 
@@ -227,7 +227,7 @@ func injectConfig(ctx context.Context, c *ClientBundle, ns, name string, pod *v1
 		} else {
 			vol.ConfigMap = &v1.ConfigMapVolumeSource{LocalObjectReference: v1.LocalObjectReference{Name: files}, Items: keys}
 		}
-		vol.Name = fmt.Sprintf("%s-%s-%d", prefix, k8sutil.SanitizeDNSLabel(item.Key, 50), len(pod.Volumes))
+		vol.Name = fmt.Sprintf("%s-%s-%d", prefix, k8smeta.SanitizeDNSLabel(item.Key, 50), len(pod.Volumes))
 		pod.Volumes = append(pod.Volumes, vol)
 		main.VolumeMounts = append(main.VolumeMounts, v1.VolumeMount{Name: vol.Name, MountPath: mount, SubPath: file, ReadOnly: true})
 	}

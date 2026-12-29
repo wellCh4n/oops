@@ -80,7 +80,7 @@ func TestIDE(t *testing.T) {
 	check(t, e)
 	equal(t, cm.Data["settings.json"], defaults.Settings)
 	b := &domain.ApplicationBuildConfig{SourceConfig: domain.NewGitSourceConfig("https://git/repo")}
-	id, e := g.Create(ctx, "team", "shop", env, &domain.Application{Name: "shop"}, b, port.CreateIdeCommand{
+	id, e := g.Create(ctx, "team", "shop", env, &domain.Application{Name: "shop"}, b, port.CreateIDECommand{
 		Name:       "workspace",
 		Branch:     "main",
 		Settings:   `{"theme":"a'b"}`,
