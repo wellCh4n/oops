@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 
 	"github.com/wellch4n/oops/internal/domain"
 )
@@ -30,8 +31,22 @@ func scanUser(s row) (*domain.User, error) {
 	return u, err
 }
 
+func uniqueUser(ctx context.Context, q dbtx, query string, args ...any) (*domain.User, error) {
+	items, err := many(ctx, q, scanUser, query+" LIMIT 2", args...)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	if len(items) > 1 {
+		return nil, fmt.Errorf("query returned more than one user")
+	}
+	return items[0], nil
+}
+
 func (r *UserRepository) FindByUsername(ctx context.Context, value string) (*domain.User, error) {
-	return one(ctx, r.db, scanUser, selectUser+" WHERE username=?", value)
+	return uniqueUser(ctx, r.db, selectUser+" WHERE username=?", value)
 }
 
 func (r *UserRepository) FindByID(ctx context.Context, value string) (*domain.User, error) {
@@ -39,7 +54,7 @@ func (r *UserRepository) FindByID(ctx context.Context, value string) (*domain.Us
 }
 
 func (r *UserRepository) FindByEmail(ctx context.Context, value string) (*domain.User, error) {
-	return one(ctx, r.db, scanUser, selectUser+" WHERE email=?", value)
+	return uniqueUser(ctx, r.db, selectUser+" WHERE email=?", value)
 }
 
 func (r *UserRepository) FindByAccessToken(ctx context.Context, value string) (*domain.User, error) {
