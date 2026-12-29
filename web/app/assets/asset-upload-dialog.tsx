@@ -31,14 +31,21 @@ export function AssetUploadDialog({ open, onOpenChange, path, onUploaded }: Prop
   const [submitting, setSubmitting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
+  const [dialogState, setDialogState] = useState({ open, path })
+  if (open !== dialogState.open || path !== dialogState.path) {
+    setDialogState({ open, path })
     if (open) {
       setTargetPath(path)
-      return
+    } else {
+      setFiles(null)
     }
-    setFiles(null)
-    if (fileInputRef.current) fileInputRef.current.value = ""
-  }, [open, path])
+  }
+
+  useEffect(() => {
+    if (!open && fileInputRef.current) {
+      fileInputRef.current.value = ""
+    }
+  }, [open])
 
   const handleUpload = async () => {
     if (!files || files.length === 0) return

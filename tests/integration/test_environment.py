@@ -90,12 +90,8 @@ def test_cluster_credentials_are_returned_in_clear_text_to_any_user(
 
     tokens = [(item.get("kubernetesApiServer") or {}).get("token")
               for item in visible if item["name"] == environment["name"]]
-    assert tokens and tokens[0], (
-        "the cluster token is no longer returned to a plain user, which is the "
-        "correct behaviour; invert this test to assert its absence")
-    assert tokens[0] == os.environ.get("OOPS_CLUSTER_TOKEN"), (
-        "a token came back but it is not the one that was stored; the exposure "
-        "may have changed shape rather than being closed")
+    assert tokens == [None], (
+        "cluster credentials must be redacted for non-admin users")
 
 
 def test_the_cluster_tab_saves_on_its_own(client, registered_environment,

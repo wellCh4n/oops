@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import dayjs from "dayjs"
 import { AlertCircle, ChevronRight, Info } from "lucide-react"
 import { getApplicationEvents } from "@/lib/api/applications"
@@ -41,10 +41,13 @@ export function useApplicationEvents({
   const [loading, setLoading] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
 
-  useEffect(() => {
+  const eventsQueryKey = `${namespace}/${applicationName}/${environment}/${since}/${limit}/${enabled}`
+  const [eventsQuery, setEventsQuery] = useState(eventsQueryKey)
+  if (eventsQueryKey !== eventsQuery) {
+    setEventsQuery(eventsQueryKey)
     setEvents([])
     setLoading(false)
-  }, [namespace, applicationName, environment, since, limit, enabled])
+  }
 
   usePolling(
     async ({ isInitial, signal }) => {

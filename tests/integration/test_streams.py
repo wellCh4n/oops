@@ -224,6 +224,32 @@ def test_pod_log_stream_replays_stamped_batches(client, namespace, environment,
     assert first_batch.id == lines[-1]["time"], (first_batch.id, lines[-1])
 
 
+def test_pod_log_retention_and_download(client, namespace, environment,
+                                        deployed_application):
+    """Retention metadata and raw log download complement the live SSE stream."""
+    application, _ = deployed_application
+    pod = wait_until(
+        lambda: first_running_pod(client, namespace, application, environment),
+        timeout=180, interval=5, description="a running pod to appear")
+
+    retention = client.get(
+        f"/api/namespaces/{namespace}/applications/{application}"
+        f"/pods/{pod}/log/retention?environment={environment}").data
+    assert isinstance(retention, dict), retention
+    assert set(retention) >= {"maxFileSize", "maxFiles"}, retention
+
+    download = client.raw(
+        "GET",
+        f"/api/namespaces/{namespace}/applications/{application}"
+        f"/pods/{pod}/log/download?environment={environment}")
+    assert download.status_code == 200, download.text[:200]
+    assert "text/plain" in download.headers.get("Content-Type", ""), (
+        download.headers.get("Content-Type"))
+    assert ".log" in download.headers.get("Content-Disposition", ""), (
+        download.headers.get("Content-Disposition"))
+    assert download.text.strip(), "downloaded pod log was empty"
+
+
 def test_pod_log_stream_of_an_unknown_pod_is_an_error_then_end(
         client, namespace, environment, deployed_application):
     """A pod that is gone gets a reason and an `end`, so the browser's

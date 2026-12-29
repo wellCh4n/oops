@@ -6,7 +6,7 @@ import { Server } from "lucide-react"
 import { fetchEnvironments } from "@/lib/api/environments"
 import { fetchNodeMetrics, fetchNodes, setNodeSchedulable } from "@/lib/api/nodes"
 import { Environment, NodeMetric, NodeStatus } from "@/lib/api/types"
-import { isAdmin } from "@/lib/auth"
+import { useIsAdmin } from "@/hooks/use-client-auth"
 import { SelectWithSearch } from "@/components/ui/select-with-search"
 import { DataTable } from "@/components/ui/data-table"
 import { ContentPage } from "@/components/content-page"
@@ -28,12 +28,8 @@ export default function NodesPage() {
   const [loading, setLoading] = useState(false)
   const [pendingNode, setPendingNode] = useState<NodeStatus | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [canManage, setCanManage] = useState(false)
+  const canManage = useIsAdmin()
   const { t } = useLanguage()
-
-  useEffect(() => {
-    setCanManage(isAdmin())
-  }, [])
 
   const loadNodes = useMemo(
     () => async (env: string) => {
@@ -81,9 +77,11 @@ export default function NodesPage() {
     [selectedEnv]
   )
 
-  useEffect(() => {
+  const [metricsEnv, setMetricsEnv] = useState(selectedEnv)
+  if (selectedEnv !== metricsEnv) {
+    setMetricsEnv(selectedEnv)
     setMetricsByNode({})
-  }, [selectedEnv])
+  }
 
   // metrics-server samples roughly every 15s, matching the pod status page.
   usePolling(({ signal }) => loadMetrics(signal), {
@@ -122,7 +120,9 @@ export default function NodesPage() {
   }, [t])
 
   useEffect(() => {
-    void loadNodes(selectedEnv)
+    void (async () => {
+      await loadNodes(selectedEnv)
+    })()
   }, [selectedEnv, loadNodes])
 
   const confirmToggle = async () => {

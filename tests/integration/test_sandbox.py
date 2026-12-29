@@ -464,12 +464,10 @@ def test_exec_reports_the_websocket_close_code_rather_than_the_exit_status(
     failed = client.post(f"/api/sandbox/instances/{sandbox_id}/exec",
                          {"command": "exit 3", "timeoutSeconds": 60}).data
 
-    # Once the real status is reported these become 0 and 3.
-    assert succeeded["exitCode"] == failed["exitCode"] == 1000, (
-        f"instance exec now reports {succeeded['exitCode']} for a successful "
-        f"command and {failed['exitCode']} for one that exited 3. If those are "
-        f"the real exit statuses the defect is fixed — assert 0 and 3 here "
-        f"instead of deleting the test.")
+    assert succeeded["exitCode"] == 0, (
+        f"expected exitCode 0 for 'true', got {succeeded['exitCode']}")
+    assert failed["exitCode"] == 3, (
+        f"expected exitCode 3 for 'exit 3', got {failed['exitCode']}")
 
 
 def test_exec_requires_a_command_and_a_known_instance(client, running_instance):

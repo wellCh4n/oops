@@ -97,11 +97,9 @@ export const ApplicationExpertConfig = forwardRef<ApplicationTabHandle, Applicat
     }
   }
 
-  useEffect(() => {
-    if (fields.length > 0 && !activeTab) {
-      setActiveTab(fields[0].environment)
-    }
-  }, [fields, activeTab])
+  if (fields.length > 0 && !activeTab) {
+    setActiveTab(fields[0].environment)
+  }
 
   async function submitForm(data: ApplicationExpertConfigFormValues) {
     if (!applicationName || !namespace) {
@@ -252,10 +250,18 @@ function SingleExpertEnvironmentConfig({ index, namespace, environment }: Single
     return () => { cancelled = true }
   }, [environment])
 
-  useEffect(() => {
-    if (!restartEnabled || !restartCron?.trim()) {
+  const cronPreviewEnabled = Boolean(restartEnabled && restartCron?.trim())
+  const [cronPreviewActive, setCronPreviewActive] = useState(cronPreviewEnabled)
+  if (cronPreviewEnabled !== cronPreviewActive) {
+    setCronPreviewActive(cronPreviewEnabled)
+    if (!cronPreviewEnabled) {
       setNextRun(null)
       setCronInvalid(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!restartEnabled || !restartCron?.trim()) {
       return
     }
     let cancelled = false

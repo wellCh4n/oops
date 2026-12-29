@@ -3,648 +3,678 @@
     "method": "DELETE",
     "path": "/api/assets",
     "key": "DELETE /api/assets",
-    "controller": "StaticAssetController"
+    "controller": "mountAPI"
   },
   {
     "method": "DELETE",
     "path": "/api/domains/{id}",
     "key": "DELETE /api/domains/{}",
-    "controller": "DomainController"
+    "controller": "mountAPI"
   },
   {
     "method": "DELETE",
     "path": "/api/environments/{id}",
     "key": "DELETE /api/environments/{}",
-    "controller": "EnvironmentController"
+    "controller": "mountAPI"
   },
   {
     "method": "DELETE",
     "path": "/api/namespaces/{namespace}/applications/{name}",
     "key": "DELETE /api/namespaces/{}/applications/{}",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "DELETE",
     "path": "/api/namespaces/{namespace}/applications/{application}/ides/{name}",
     "key": "DELETE /api/namespaces/{}/applications/{}/ides/{}",
-    "controller": "IdeController"
+    "controller": "mountIDEs"
   },
   {
     "method": "DELETE",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/files",
     "key": "DELETE /api/namespaces/{}/applications/{}/pods/{}/files",
-    "controller": "PodFileSystemController"
+    "controller": "mountPodFiles"
   },
   {
     "method": "DELETE",
     "path": "/api/sandbox/instances/{id}",
     "key": "DELETE /api/sandbox/instances/{}",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "DELETE",
     "path": "/api/sandbox/instances/{id}/files",
     "key": "DELETE /api/sandbox/instances/{}/files",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "DELETE",
     "path": "/api/users/{id}",
     "key": "DELETE /api/users/{}",
-    "controller": "UserController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/assets",
     "key": "GET /api/assets",
-    "controller": "StaticAssetController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/auth/external/providers",
     "key": "GET /api/auth/external/providers",
-    "controller": "ExternalAccountController"
+    "controller": "NewRouter"
   },
   {
     "method": "GET",
     "path": "/api/cron/next",
     "key": "GET /api/cron/next",
-    "controller": "CronController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/domains",
     "key": "GET /api/domains",
-    "controller": "DomainController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/domains/{id}",
     "key": "GET /api/domains/{}",
-    "controller": "DomainController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/environments",
     "key": "GET /api/environments",
-    "controller": "EnvironmentController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/environments/{id}",
     "key": "GET /api/environments/{}",
-    "controller": "EnvironmentController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/features",
     "key": "GET /api/features",
-    "controller": "FeaturesController"
+    "controller": "NewRouter"
   },
   {
     "method": "GET",
     "path": "/api/health",
     "key": "GET /api/health",
-    "controller": "HealthController"
+    "controller": "NewRouter"
   },
   {
     "method": "GET",
     "path": "/api/namespaces",
     "key": "GET /api/namespaces",
-    "controller": "NamespaceController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications",
     "key": "GET /api/namespaces/{}/applications",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/active-deployments",
     "key": "GET /api/namespaces/{}/applications/active-deployments",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}",
     "key": "GET /api/namespaces/{}/applications/{}",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/branches",
     "key": "GET /api/namespaces/{}/applications/{}/branches",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/build/config",
     "key": "GET /api/namespaces/{}/applications/{}/build/config",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{applicationName}/configmaps",
     "key": "GET /api/namespaces/{}/applications/{}/configmaps",
-    "controller": "ConfigMapController"
+    "controller": "mountConfigMaps"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/current-image",
     "key": "GET /api/namespaces/{}/applications/{}/current-image",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/environments",
     "key": "GET /api/namespaces/{}/applications/{}/environments",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/events",
     "key": "GET /api/namespaces/{}/applications/{}/events",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/expert-config",
     "key": "GET /api/namespaces/{}/applications/{}/expert-config",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{application}/ides",
     "key": "GET /api/namespaces/{}/applications/{}/ides",
-    "controller": "IdeController"
+    "controller": "mountIDEs"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{application}/ides/config/default",
     "key": "GET /api/namespaces/{}/applications/{}/ides/config/default",
-    "controller": "IdeController"
+    "controller": "mountIDEs"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/last-successful-pipeline",
     "key": "GET /api/namespaces/{}/applications/{}/last-successful-pipeline",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/metrics",
     "key": "GET /api/namespaces/{}/applications/{}/metrics",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/metrics/history",
     "key": "GET /api/namespaces/{}/applications/{}/metrics/history",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/pipelines",
     "key": "GET /api/namespaces/{}/applications/{}/pipelines",
-    "controller": "PipelineController"
+    "controller": "mountPipelines"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/pipelines/{id}",
     "key": "GET /api/namespaces/{}/applications/{}/pipelines/{}",
-    "controller": "PipelineController"
+    "controller": "mountPipelines"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/pipelines/{id}/log",
     "key": "GET /api/namespaces/{}/applications/{}/pipelines/{}/log",
-    "controller": "PipelineController"
+    "controller": "mountPipelines"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/pipelines/{id}/steps/watch",
     "key": "GET /api/namespaces/{}/applications/{}/pipelines/{}/steps/watch",
-    "controller": "PipelineController"
+    "controller": "mountPipelines"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/files",
     "key": "GET /api/namespaces/{}/applications/{}/pods/{}/files",
-    "controller": "PodFileSystemController"
+    "controller": "mountPodFiles"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/files/content",
     "key": "GET /api/namespaces/{}/applications/{}/pods/{}/files/content",
-    "controller": "PodFileSystemController"
+    "controller": "mountPodFiles"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/files/download",
     "key": "GET /api/namespaces/{}/applications/{}/pods/{}/files/download",
-    "controller": "PodFileSystemController"
+    "controller": "mountPodFiles"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/log",
     "key": "GET /api/namespaces/{}/applications/{}/pods/{}/log",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/log/download",
+    "key": "GET /api/namespaces/{}/applications/{}/pods/{}/log/download",
+    "controller": "mountApplications"
+  },
+  {
+    "method": "GET",
+    "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/log/retention",
+    "key": "GET /api/namespaces/{}/applications/{}/pods/{}/log/retention",
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/resources",
     "key": "GET /api/namespaces/{}/applications/{}/resources",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/runtime-spec",
     "key": "GET /api/namespaces/{}/applications/{}/runtime-spec",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/service",
     "key": "GET /api/namespaces/{}/applications/{}/service",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/service/cluster-domain",
     "key": "GET /api/namespaces/{}/applications/{}/service/cluster-domain",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/service/host-check",
     "key": "GET /api/namespaces/{}/applications/{}/service/host-check",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/status",
     "key": "GET /api/namespaces/{}/applications/{}/status",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/status/watch",
     "key": "GET /api/namespaces/{}/applications/{}/status/watch",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "GET",
     "path": "/api/namespaces/{namespace}/service-accounts",
     "key": "GET /api/namespaces/{}/service-accounts",
-    "controller": "ServiceAccountController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/nodes",
     "key": "GET /api/nodes",
-    "controller": "NodeController"
+    "controller": "mountAPI"
+  },
+  {
+    "method": "GET",
+    "path": "/api/nodes/metrics",
+    "key": "GET /api/nodes/metrics",
+    "controller": "mountAPI"
+  },
+  {
+    "method": "GET",
+    "path": "/api/resources/usage",
+    "key": "GET /api/resources/usage",
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/sandbox/images",
     "key": "GET /api/sandbox/images",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "GET",
     "path": "/api/sandbox/instances",
     "key": "GET /api/sandbox/instances",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "GET",
     "path": "/api/sandbox/instances/{id}",
     "key": "GET /api/sandbox/instances/{}",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "GET",
     "path": "/api/sandbox/instances/{id}/files",
     "key": "GET /api/sandbox/instances/{}/files",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "GET",
     "path": "/api/sandbox/instances/{id}/files/content",
     "key": "GET /api/sandbox/instances/{}/files/content",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "GET",
     "path": "/api/sandbox/instances/{id}/files/download",
     "key": "GET /api/sandbox/instances/{}/files/download",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "GET",
     "path": "/api/search/applications",
     "key": "GET /api/search/applications",
-    "controller": "SearchController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/users",
     "key": "GET /api/users",
-    "controller": "UserController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/users/me",
     "key": "GET /api/users/me",
-    "controller": "UserController"
+    "controller": "mountAPI"
   },
   {
     "method": "GET",
     "path": "/api/users/page",
     "key": "GET /api/users/page",
-    "controller": "UserController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/assets/upload-url",
     "key": "POST /api/assets/upload-url",
-    "controller": "StaticAssetController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/auth/login",
     "key": "POST /api/auth/login",
-    "controller": "AuthController"
+    "controller": "NewRouter"
   },
   {
     "method": "POST",
     "path": "/api/domains",
     "key": "POST /api/domains",
-    "controller": "DomainController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/environments",
     "key": "POST /api/environments",
-    "controller": "EnvironmentController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/image-repositories/validations",
     "key": "POST /api/image-repositories/validations",
-    "controller": "ImageRepositoryController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/index/applications",
     "key": "POST /api/index/applications",
-    "controller": "IndexController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/index/pipelines",
     "key": "POST /api/index/pipelines",
-    "controller": "IndexController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/kubernetes/namespaces",
     "key": "POST /api/kubernetes/namespaces",
-    "controller": "KubernetesController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/kubernetes/validations",
     "key": "POST /api/kubernetes/validations",
-    "controller": "KubernetesController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/namespaces",
     "key": "POST /api/namespaces",
-    "controller": "NamespaceController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/namespaces/{namespace}/applications",
     "key": "POST /api/namespaces/{}/applications",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "POST",
     "path": "/api/namespaces/{namespace}/applications/{name}/deployments",
     "key": "POST /api/namespaces/{}/applications/{}/deployments",
-    "controller": "DeploymentController"
+    "controller": "mountDeployments"
   },
   {
     "method": "POST",
     "path": "/api/namespaces/{namespace}/applications/{name}/deployments/source-upload",
     "key": "POST /api/namespaces/{}/applications/{}/deployments/source-upload",
-    "controller": "DeploymentController"
+    "controller": "mountDeployments"
   },
   {
     "method": "POST",
     "path": "/api/namespaces/{namespace}/applications/{application}/ides",
     "key": "POST /api/namespaces/{}/applications/{}/ides",
-    "controller": "IdeController"
+    "controller": "mountIDEs"
   },
   {
     "method": "POST",
     "path": "/api/namespaces/{namespace}/applications/{name}/namespace-migration",
     "key": "POST /api/namespaces/{}/applications/{}/namespace-migration",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "POST",
     "path": "/api/namespaces/{namespace}/applications/{name}/pipelines/{id}/rollback",
     "key": "POST /api/namespaces/{}/applications/{}/pipelines/{}/rollback",
-    "controller": "PipelineController"
+    "controller": "mountPipelines"
+  },
+  {
+    "method": "POST",
+    "path": "/api/namespaces/{namespace}/applications/{name}/pipelines/{id}/rollout",
+    "key": "POST /api/namespaces/{}/applications/{}/pipelines/{}/rollout",
+    "controller": "mountPipelines"
   },
   {
     "method": "POST",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/files/directory",
     "key": "POST /api/namespaces/{}/applications/{}/pods/{}/files/directory",
-    "controller": "PodFileSystemController"
+    "controller": "mountPodFiles"
   },
   {
     "method": "POST",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/files/rename",
     "key": "POST /api/namespaces/{}/applications/{}/pods/{}/files/rename",
-    "controller": "PodFileSystemController"
+    "controller": "mountPodFiles"
   },
   {
     "method": "POST",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/files/upload",
     "key": "POST /api/namespaces/{}/applications/{}/pods/{}/files/upload",
-    "controller": "PodFileSystemController"
+    "controller": "mountPodFiles"
   },
   {
     "method": "POST",
     "path": "/api/nodes/{name}/schedulable",
     "key": "POST /api/nodes/{}/schedulable",
-    "controller": "NodeController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/sandbox/executions",
     "key": "POST /api/sandbox/executions",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "POST",
     "path": "/api/sandbox/instances",
     "key": "POST /api/sandbox/instances",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "POST",
     "path": "/api/sandbox/instances/{id}/exec",
     "key": "POST /api/sandbox/instances/{}/exec",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "POST",
     "path": "/api/sandbox/instances/{id}/files/directory",
     "key": "POST /api/sandbox/instances/{}/files/directory",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "POST",
     "path": "/api/sandbox/instances/{id}/files/rename",
     "key": "POST /api/sandbox/instances/{}/files/rename",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "POST",
     "path": "/api/sandbox/instances/{id}/files/upload",
     "key": "POST /api/sandbox/instances/{}/files/upload",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "POST",
     "path": "/api/users",
     "key": "POST /api/users",
-    "controller": "UserController"
+    "controller": "mountAPI"
   },
   {
     "method": "POST",
     "path": "/api/users/me/access-token/reset",
     "key": "POST /api/users/me/access-token/reset",
-    "controller": "UserController"
+    "controller": "mountAPI"
   },
   {
     "method": "PUT",
     "path": "/api/domains/{id}",
     "key": "PUT /api/domains/{}",
-    "controller": "DomainController"
+    "controller": "mountAPI"
   },
   {
     "method": "PUT",
     "path": "/api/environments/{id}/cluster",
     "key": "PUT /api/environments/{}/cluster",
-    "controller": "EnvironmentController"
+    "controller": "mountAPI"
   },
   {
     "method": "PUT",
     "path": "/api/environments/{id}/credentials",
     "key": "PUT /api/environments/{}/credentials",
-    "controller": "EnvironmentController"
+    "controller": "mountAPI"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces",
     "key": "PUT /api/namespaces",
-    "controller": "NamespaceController"
+    "controller": "mountAPI"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}",
     "key": "PUT /api/namespaces/{}/applications/{}",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}/build/config",
     "key": "PUT /api/namespaces/{}/applications/{}/build/config",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{applicationName}/configmaps",
     "key": "PUT /api/namespaces/{}/applications/{}/configmaps",
-    "controller": "ConfigMapController"
+    "controller": "mountConfigMaps"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}/environments",
     "key": "PUT /api/namespaces/{}/applications/{}/environments",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}/expert-config",
     "key": "PUT /api/namespaces/{}/applications/{}/expert-config",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}/pipelines/{id}/deploy",
     "key": "PUT /api/namespaces/{}/applications/{}/pipelines/{}/deploy",
-    "controller": "PipelineController"
+    "controller": "mountPipelines"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}/pipelines/{id}/stop",
     "key": "PUT /api/namespaces/{}/applications/{}/pipelines/{}/stop",
-    "controller": "PipelineController"
+    "controller": "mountPipelines"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/files/content",
     "key": "PUT /api/namespaces/{}/applications/{}/pods/{}/files/content",
-    "controller": "PodFileSystemController"
+    "controller": "mountPodFiles"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}/pods/{pod}/restart",
     "key": "PUT /api/namespaces/{}/applications/{}/pods/{}/restart",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}/runtime-spec",
     "key": "PUT /api/namespaces/{}/applications/{}/runtime-spec",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "PUT",
     "path": "/api/namespaces/{namespace}/applications/{name}/service",
     "key": "PUT /api/namespaces/{}/applications/{}/service",
-    "controller": "ApplicationController"
+    "controller": "mountApplications"
   },
   {
     "method": "PUT",
     "path": "/api/sandbox/instances/{id}/files/content",
     "key": "PUT /api/sandbox/instances/{}/files/content",
-    "controller": "SandboxController"
+    "controller": "mountSandbox"
   },
   {
     "method": "PUT",
     "path": "/api/users/me",
     "key": "PUT /api/users/me",
-    "controller": "UserController"
+    "controller": "mountAPI"
   },
   {
     "method": "PUT",
     "path": "/api/users/me/password",
     "key": "PUT /api/users/me/password",
-    "controller": "UserController"
+    "controller": "mountAPI"
   },
   {
     "method": "PUT",
     "path": "/api/users/{id}",
     "key": "PUT /api/users/{}",
-    "controller": "UserController"
+    "controller": "mountAPI"
   }
 ]

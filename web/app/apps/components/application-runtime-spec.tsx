@@ -1,6 +1,6 @@
 "use client"
 
-import { forwardRef, useCallback, useEffect, useState } from "react"
+import { forwardRef, useCallback, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import {
   Form,
@@ -177,11 +177,9 @@ export const ApplicationRuntimeSpec = forwardRef<ApplicationTabHandle, Applicati
   }
 
   // Initialize activeTab
-  useEffect(() => {
-    if (fields.length > 0 && !activeTab) {
-      setActiveTab(resolvePreferredEnv(fields))
-    }
-  }, [fields, activeTab, resolvePreferredEnv])
+  if (fields.length > 0 && !activeTab) {
+    setActiveTab(resolvePreferredEnv(fields))
+  }
 
   async function submitForm(data: ApplicationRuntimeSpecFormValues) {
     if (!applicationId || !applicationName || !namespace) {

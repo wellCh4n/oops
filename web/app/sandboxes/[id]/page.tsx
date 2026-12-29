@@ -63,7 +63,9 @@ export default function SandboxDetailPage() {
   }, [sandboxId, t])
 
   useEffect(() => {
-    fetchSandbox()
+    void (async () => {
+      await fetchSandbox()
+    })()
   }, [fetchSandbox])
 
   const shouldPollSandbox =

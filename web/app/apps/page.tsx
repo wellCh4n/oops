@@ -80,14 +80,35 @@ function AppsContent() {
   }, [router, searchParams])
 
   // Browser navigation (back, a shared link) changes the keyword under the input: follow it.
-  useEffect(() => {
+  const [keywordFromUrl, setKeywordFromUrl] = useState(keyword)
+  if (keyword !== keywordFromUrl) {
+    setKeywordFromUrl(keyword)
     setSearchQuery(keyword)
-  }, [keyword])
+  }
+
+  const fetchData = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await getApplications(selectedNamespace, keyword || undefined, page, size, ownerOnly)
+      if (res.data) {
+        setApplications(res.data.data)
+        setTotalPages(res.data.totalPages)
+        setTotal(res.data.total)
+      }
+    } catch (error) {
+      console.error("Failed to fetch applications:", error)
+      toast.error(t("apps.fetchError"))
+      setApplications([])
+    } finally {
+      setLoading(false)
+    }
+  }, [selectedNamespace, keyword, page, size, ownerOnly, t])
 
   useEffect(() => {
-    fetchData()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNamespace, keyword, page, size, ownerOnly])
+    void (async () => {
+      await fetchData()
+    })()
+  }, [fetchData])
 
   // The deploying marks refresh on their own, independently of the application list: a poll
   // that fails is simply skipped, leaving the marks that are already on screen in place.
@@ -120,24 +141,6 @@ function AppsContent() {
       return
     }
     updateParams({ keyword: nextKeyword, page: "1" })
-  }
-
-  const fetchData = async () => {
-    setLoading(true)
-    try {
-      const res = await getApplications(selectedNamespace, keyword || undefined, page, size, ownerOnly)
-      if (res.data) {
-        setApplications(res.data.data)
-        setTotalPages(res.data.totalPages)
-        setTotal(res.data.total)
-      }
-    } catch (error) {
-      console.error("Failed to fetch applications:", error)
-      toast.error(t("apps.fetchError"))
-      setApplications([])
-    } finally {
-      setLoading(false)
-    }
   }
 
   return (

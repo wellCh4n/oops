@@ -27,15 +27,12 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      # run.sh builds the jar itself when it is missing; this is here for the
-      # dependency cache, which is most of that build's time.
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-go@v7
         with:
-          distribution: temurin
-          java-version: "25"
-          cache: maven
+          go-version-file: go.mod
+          cache: true
 
       - name: Check the route inventory is current
         run: |
@@ -65,7 +62,7 @@ jobs:
 
       - name: Publish the report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: integration-report
           path: tests/integration/reports/

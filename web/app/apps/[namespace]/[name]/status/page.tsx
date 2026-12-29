@@ -126,11 +126,17 @@ function ApplicationStatusContent() {
   }, [namespace, name, envParam, pathname, router, searchParams, t])
 
   // Subscribe to pod status via SSE when environment changes
+  const [statusEnv, setStatusEnv] = useState(selectedEnv)
+  if (selectedEnv !== statusEnv) {
+    setStatusEnv(selectedEnv)
+    if (selectedEnv) {
+      setLoading(true)
+      setPodStatuses([])
+    }
+  }
+
   useEffect(() => {
     if (!selectedEnv) return
-
-    setLoading(true)
-    setPodStatuses([])
 
     // Fetch cluster domain (one-shot)
     getClusterDomain(namespace, name, selectedEnv)
@@ -179,11 +185,13 @@ function ApplicationStatusContent() {
     }
   }, [namespace, name, selectedEnv])
 
-  useEffect(() => {
+  const [metricsEnv, setMetricsEnv] = useState(selectedEnv)
+  if (selectedEnv !== metricsEnv) {
+    setMetricsEnv(selectedEnv)
     if (!selectedEnv) {
       setMetricsByPod({})
     }
-  }, [selectedEnv])
+  }
 
   // metrics-server samples roughly every 15s, so polling faster gains no fresher data.
   usePolling(loadMetrics, {

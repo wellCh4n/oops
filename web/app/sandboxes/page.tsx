@@ -125,7 +125,9 @@ function SandboxesContent() {
   }, [envFilter, t])
 
   useEffect(() => {
-    fetchSandboxes()
+    void (async () => {
+      await fetchSandboxes()
+    })()
   }, [fetchSandboxes])
 
   const hasPendingSandboxes = sandboxes.some(

@@ -264,52 +264,52 @@ step_done
 
 # -- backend ------------------------------------------------------------------
 
-JAR="${REPO}/target/oops-0.0.1-SNAPSHOT.jar"
-build_jar() { cd "$REPO" && ./mvnw -DskipTests -Dpmd.skip=true package; }
+DOCKER_ARCH="$(docker info --format '{{.Architecture}}' 2>/dev/null || uname -m)"
+case "$DOCKER_ARCH" in
+  aarch64|arm64) GO_TARGET_ARCH="arm64" ;;
+  x86_64|amd64)  GO_TARGET_ARCH="amd64" ;;
+  *)             GO_TARGET_ARCH="amd64" ;;
+esac
+BIN="${REPO}/build/oops-linux"
+build_bin() {
+  mkdir -p "${REPO}/build"
+  (cd "$REPO" && GOOS=linux GOARCH="$GO_TARGET_ARCH" CGO_ENABLED=0 go build -trimpath -o "$BIN" ./cmd/oops)
+}
 
-step_begin "backend jar"
-if [ -f "$JAR" ]; then
-  step_cached
-else
-  step_run "${LOGS}/build.log" build_jar || {
-    step_failed "the backend did not build; see ${LOGS}/build.log"; exit 1; }
-  step_done
-fi
+step_begin "backend binary"
+step_run "${LOGS}/build.log" build_bin || {
+  step_failed "the backend did not build; see ${LOGS}/build.log"; exit 1; }
+step_done
 
-# An IANA name, not the %Z abbreviation: "CST" is ambiguous and the JVM ignores
-# it, leaving the container on UTC. Timestamps are a naive local wall clock in
-# this product, so a container in the wrong zone shifts every stored value.
+# An IANA name, not the %Z abbreviation: "CST" is ambiguous.
 HOST_TIMEZONE="$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||')"
 HOST_TIMEZONE="${HOST_TIMEZONE:-${TZ:-UTC}}"
 
+BACKEND_PORT="${OOPS_TEST_BACKEND_PORT:-8080}"
+export OOPS_ENDPOINT="${OOPS_ENDPOINT:-http://localhost:${BACKEND_PORT}}"
+
 await_backend() {
-  # Polled from here rather than by a container healthcheck: the temurin image
-  # has no curl, wget or jshell, so nothing inside it can make the request.
   local attempt
   for attempt in $(seq 1 90); do
     if [ "$(curl -s -o /dev/null -w '%{http_code}' \
-          -X POST http://localhost:8080/api/auth/login \
+          -X POST "${OOPS_ENDPOINT}/api/auth/login" \
           -H 'Content-Type: application/json' \
           -d '{"username":"admin","password":"admin123"}' 2>/dev/null)" = "200" ]; then
-      echo "answering on :8080, and the default admin can log in"
+      echo "answering on :${BACKEND_PORT}, and the default admin can log in"
       return 0
     fi
     docker ps -q -f "name=^${BACKEND_CONTAINER}$" | grep -q . || {
       echo "the container is gone — see the log below"; return 1; }
-    # Spring takes a while, and migrations take longer on a fresh database.
-    # Saying so beats two silent minutes.
     [ $((attempt % 10)) -eq 0 ] && echo "still starting ($((attempt * 2))s)"
     sleep 2
   done
-  echo "no answer on :8080 after 180s"
+  echo "no answer on :${BACKEND_PORT} after 180s"
   return 1
 }
 
 step_begin "backend"
-# Defined in docker-compose.yml behind a profile, so the image, mounts and
-# dependency on a healthy MySQL all live in one declarative place.
 step_run "${LOGS}/backend-start.log" \
-  env OOPS_JAR="$JAR" OOPS_TZ="$HOST_TIMEZONE" \
+  env OOPS_BIN="$BIN" OOPS_TZ="$HOST_TIMEZONE" \
   "${COMPOSE[@]}" --profile backend up -d backend || {
     step_failed "the backend container did not start"; exit 1; }
 step_run "${LOGS}/backend-start.log" await_backend || {

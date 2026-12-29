@@ -20,7 +20,7 @@ import {
   Environment,
   ResourceUsageRange,
 } from "@/lib/api/types"
-import { getUserId, isAdmin } from "@/lib/auth"
+import { useIsAdmin, useUserId } from "@/hooks/use-client-auth"
 import { ContentPage } from "@/components/content-page"
 import { DataTable } from "@/components/ui/data-table"
 import { TableForm } from "@/components/ui/table-form"
@@ -223,8 +223,8 @@ function ResourcesContent() {
   })
   const [loading, setLoading] = useState(false)
   const [monitoringUnavailable, setMonitoringUnavailable] = useState(false)
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
-  const [adminUser, setAdminUser] = useState(false)
+  const currentUserId = useUserId()
+  const adminUser = useIsAdmin()
   const [unrankedOpen, setUnrankedOpen] = useState(false)
   const [chartTarget, setChartTarget] = useState<{ namespace: string; applicationName: string } | null>(null)
 
@@ -250,14 +250,11 @@ function ResourcesContent() {
     return environments[0]?.name ?? ""
   }, [urlEnv, environments])
 
-  useEffect(() => {
-    setCurrentUserId(getUserId())
-    setAdminUser(isAdmin())
-  }, [])
-
-  useEffect(() => {
+  const [keywordFromUrl, setKeywordFromUrl] = useState(keyword)
+  if (keyword !== keywordFromUrl) {
+    setKeywordFromUrl(keyword)
     setSearchDraft(keyword)
-  }, [keyword])
+  }
 
   const updateParams = useCallback(
     (updates: Record<string, string>) => {
@@ -333,7 +330,9 @@ function ResourcesContent() {
   useEffect(() => {
     if (!selectedEnv) return
     const controller = new AbortController()
-    void loadUsage(selectedEnv, range, controller.signal)
+    void (async () => {
+      await loadUsage(selectedEnv, range, controller.signal)
+    })()
     return () => controller.abort()
   }, [selectedEnv, range, loadUsage])
 

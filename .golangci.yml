@@ -1,0 +1,29 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - govet
+    - ineffassign
+    - misspell
+    - staticcheck
+    - unused
+  settings:
+    staticcheck:
+      checks:
+        - all
+        - -ST1000 # package comments not required on internal packages
+        - -ST1003 # preserve domain identifiers that mirror API/K8s names
+        - -ST1005 # user-facing apperr messages may start with capital letters
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - unused
+
+formatters:
+  enable:
+    - gofmt

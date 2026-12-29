@@ -104,15 +104,17 @@ function EnvironmentEditPageContent() {
 
   // Watch for changes to invalidate validation status
   useEffect(() => {
-    const subscription = form.watch((_, { name }) => {
-      if (name?.startsWith("kubernetesApiServer") || name === "workNamespace") {
-        setIsK8sValidated(false)
-      }
-      if (name?.startsWith("imageRepository")) {
-        setIsRepoValidated(false)
-      }
+    return form.subscribe({
+      formState: { values: true },
+      callback: ({ name }) => {
+        if (name?.startsWith("kubernetesApiServer") || name === "workNamespace") {
+          setIsK8sValidated(false)
+        }
+        if (name?.startsWith("imageRepository")) {
+          setIsRepoValidated(false)
+        }
+      },
     })
-    return () => subscription.unsubscribe()
   }, [form])
 
   useEffect(() => {

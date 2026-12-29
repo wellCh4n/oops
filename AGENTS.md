@@ -8,39 +8,40 @@ OOPS is a Kubernetes-based PaaS (Platform as a Service) for deploying applicatio
 
 ## Architecture
 
-### Backend (Spring Boot)
+### Backend (Go)
 
-**Java version:** 25  
-**Spring Boot:** 4.2.0
+**Go version:** 1.27  
+**Module:** `github.com/wellch4n/oops`
 
-The backend follows a **DDD layered architecture** under `com.github.wellch4n.oops`:
+The backend follows a clean layered architecture:
 
-- **`interfaces/`**: REST controllers (`interfaces/rest/`, including dual-mapped `/api` + selected `/openapi` endpoints), WebSocket handlers (`interfaces/websocket/`), and interface DTOs. `GlobalExceptionHandler` lives here.
-- **`application/`**: Application services (use cases), DTOs, Spring events, and **ports** (`application/port/repository`, `application/port/external`) — interfaces that infrastructure implements.
-- **`domain/`**: Pure domain model split by aggregate (`application`, `delivery`, `environment`, `identity`, `namespace`, `routing`, `sandbox`) plus shared value types (`domain/shared`). Repository interfaces are defined as application ports under `application/port/repository`, not in `domain/`.
-- **`infrastructure/`**: Adapters and integrations
-  - `infrastructure/persistence/jpa/` — JPA entities, repositories, attribute converters, mappers
-  - `infrastructure/kubernetes/` — Fabric8 client glue (`KubernetesClients`, `KubernetesClientPool`), `task/` (`ArtifactDeployTask`, `PipelineExecuteTask`), `task/processor/` (deploy processor chain), `container/`, `pod/`, `crds/`, `stream/`, `volume/`, `ide/`, `sandbox/`
-  - `infrastructure/external/feishu/` — Feishu (Lark) OAuth + messaging
-  - `infrastructure/objectstorage/` — S3-compatible storage for ZIP source uploads and static assets
-  - `infrastructure/scheduler/` — `@Scheduled` jobs (e.g. `PipelineInstanceScanJob`)
-  - `infrastructure/lock/` — `NamedLockRegistry` and its MySQL `GET_LOCK` implementation, which lets several backend servers share the scheduled jobs (see **Multi-server coordination**)
-  - `infrastructure/config/` — Spring config beans, `@ConfigurationProperties` classes, `SpringContext` static accessor, security filters (`JwtAuthFilter`, `OpenApiAuthFilter`), and startup initializers (`UserInitializer` seeds the default admin)
-- **`shared/`**: Cross-cutting utilities and exceptions (`BizException`).
+- **`cmd/oops/main.go`**: Composition root, CLI flags (`--config`, `--port`), startup migrations, default admin bootstrap, K8s informer reconcile, schedulers, Feishu event client, HTTP/WS/SSE/MCP server, and graceful shutdown.
+- **`internal/domain/`**: Pure domain model, value objects, read models, pagination, and transport-neutral stream contracts (`application`, `delivery`, `environment`, `routing`, `identity`, `sandbox`, `shared`, `views`, `specs`, `external`, `stream`, `pagination`) with zero framework or K8s SDK dependencies.
+- **`internal/service/`**: Application services (use cases), consumer-defined repository/gateway interfaces (`interfaces.go`), and in-process async/sync event dispatcher (`events.go`, `user_service.go`, `environment_service.go`, `application_service.go`, `deployment_service.go`, `node_service.go`, `git_service.go`, `podfs_service.go`, `metrics_service.go`, `ide_service.go`, `asset_service.go`, `sandbox_service.go`).
+- **`internal/store/`**: MySQL persistence (stdlib `database/sql` + `go-sql-driver/mysql`), Goose migrations (`migrations/`), AES-256-GCM secret column encryption, JSON column codecs, and the dedicated-connection `MysqlNamedLockRegistry`.
+- **`internal/kubernetes/`**: Official Kubernetes `client-go` adapters (`ClientPool`, Traefik `v1alpha1` CRDs, `InformerManager` with live StatefulSet reverse-sync, Buildah pipeline builder, deploy processor chain with `RolloutUnsticker`, runtime/configmap/node/metrics/IDE/sandbox gateways, SSE log streaming, WebSocket TTY exec, PodFS).
+- **`internal/metrics/`**, **`internal/storage/`**, **`internal/gitclient/`**, **`internal/registry/`**, **`internal/feishu/`**: Prometheus API-server-proxy metrics & alerts, AWS SDK v2 S3 presigned uploads/assets, `go-git` branch listing, OCI `/v2/` registry validation, and Feishu OAuth / card messaging / WebSocket event client.
+- **`internal/scheduler/`**: Background schedulers (`PipelineInstanceScanJob`, `ScheduledRestartJob`, `ResourceAlertScanJob`) and minimal consumer interfaces (`interfaces.go`), coordinated via `NamedLockRegistry`.
+- **`internal/transport/`**:
+  - `httpapi/` — `chi` router serving `/api/**`, dual-mapped `/openapi/**`, Skill CLI (`/openapi/skill/oops.py`), SSE streams, WebSocket terminals, and `/mcp`
+  - `mcp/` — Stateless Streamable HTTP MCP server (`github.com/modelcontextprotocol/go-sdk`)
+  - `sse/` & `ws/` — SSE keepalive/flush adapter and Gorilla WebSocket terminal bridge
+- **`internal/config/`**, **`internal/crypto/`**, **`internal/cronexpr/`**, **`internal/k8smeta/`**, **`internal/apperr/`**: YAML config loading, AES/JWT/bcrypt/NanoID/PEM helpers, 5-field cron evaluator, K8s resource quantity/name helpers, and application error types.
+- **`migrations/`** & **`assets/`**: Embedded SQL migrations (`00001_initial_schema.sql`), `ide-default-config.json`, and `skill/oops.py`.
 
 **Multi-host support**: Environment entity stores K8s API server credentials, allowing management of multiple clusters.
 
 Key technologies:
-- Fabric8 Kubernetes client for K8s operations
-- MySQL for persistence (external)
-- JWT-based authentication with Feishu (Lark) external auth support
-- WebSocket for terminals; server-sent events (SSE) for pipeline build logs, pod logs and pod status
-- Spring Data JPA with Hibernate
+- Official Kubernetes `client-go` (v0.38) for all cluster operations, informers, exec, logs, and metrics
+- MySQL 8.x via stdlib `database/sql` + `go-sql-driver/mysql` + `goose` (all timezone handling delegated strictly to the MySQL driver DSN `parseTime=true&loc=...`, never converted in application code)
+- `chi` v5 HTTP router, Gorilla WebSocket for terminals, SSE for pipeline/pod logs and status watch
+- Official `modelcontextprotocol/go-sdk` for the stateless `/mcp` server
+- JWT-based authentication (`golang-jwt/jwt/v5`) with Feishu (Lark) OAuth and event long-connection support
 
 ### Frontend (Next.js)
 
-**Next.js:** 16.2.12  
-**React:** 19.2.3  
+**Next.js:** 16.5.3  
+**React:** 19.3.1  
 **Package manager:** pnpm
 
 Key directories:
@@ -67,19 +68,21 @@ Key technologies:
 
 ```bash
 # Run the application (requires config/application.yml — cp from config/application.yml.example)
-./mvnw spring-boot:run
+go run ./cmd/oops
 
-# Build JAR
-./mvnw package -DskipTests
+# Build static binary
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o oops ./cmd/oops
 
-# Run tests
-./mvnw test
+# Vet & run all unit tests with race detector
+go vet ./...
+go test -race ./...
 
-# Run single test class
-./mvnw test -Dtest=ClassName
+# Run a single package or test
+go test -v ./internal/service -run TestName
 
-# Run single test method
-./mvnw test -Dtest=ClassName#methodName
+# Run MySQL persistence integration tests (requires a reachable MySQL 8.x)
+OOPS_TEST_MYSQL_DSN="root:root@tcp(127.0.0.1:3306)/oops?parseTime=true&loc=Local&multiStatements=true" \
+  go test -v -race ./internal/store -run '^TestMySQL$'
 ```
 
 ### Frontend
@@ -123,18 +126,18 @@ Three compose/runtime layouts live under `docker/`:
   ```bash
   docker build -f docker/all-in-one/Dockerfile -t oops .
   ```
-  Uses [docker/all-in-one/Dockerfile](docker/all-in-one/Dockerfile), [docker/all-in-one/nginx.conf](docker/all-in-one/nginx.conf), and [docker/all-in-one/entrypoint.sh](docker/all-in-one/entrypoint.sh). Mount your `application.yml` at `/app/config/application.yml` (Spring Boot default external-config path) or set `SPRING_CONFIG_LOCATION` for a custom path. Requires an external MySQL — configure it in the mounted yml.
+  Uses [docker/all-in-one/Dockerfile](docker/all-in-one/Dockerfile), [docker/all-in-one/nginx.conf](docker/all-in-one/nginx.conf), and [docker/all-in-one/entrypoint.sh](docker/all-in-one/entrypoint.sh). Mount your `application.yml` at `/app/config/application.yml` or pass `--config` / `OOPS_CONFIG` (legacy `SPRING_CONFIG_LOCATION` is also recognized for compatibility). Requires an external MySQL — configure it in the mounted yml.
 
 ## Configuration
 
 OOPS uses a single `application.yml` for all configuration. There are two checked-in templates:
 
-- `config/application.yml.example` → cp to `config/application.yml` for local dev (`./mvnw spring-boot:run` or IDE Run). Spring Boot's default external-config search path includes `./config/` (relative to the working directory), so the file is picked up automatically when launched from the project root. The runtime file is gitignored and is outside `src/main/resources/`, so dev secrets never end up in the packaged JAR.
-- `docker/application.yml.example` → cp to `docker/application.yml` for any docker-compose stack. All compose files bind-mount `./application.yml` to `/app/config/application.yml`; the template's datasource block carries commented "scenario A / scenario B" alternatives for bundled vs external MySQL.
+- `config/application.yml.example` → cp to `config/application.yml` for local dev (`go run ./cmd/oops`). The Go binary loads `./config/application.yml` automatically when launched from the project root. The runtime file is gitignored.
+- `docker/application.yml.example` → cp to `docker/application.yml` for any docker-compose stack. All compose files bind-mount `./application.yml` to `/app/config/application.yml`; the template's `database` block carries commented "scenario A / scenario B" alternatives for bundled vs external MySQL.
 
 Key properties to configure:
 
-- `spring.datasource.*`: MySQL JDBC URL / username / password
+- `database.dsn` (or legacy `spring.datasource.*` fallback): MySQL driver DSN with `parseTime=true&loc=...` — timezone handling is delegated strictly to `go-sql-driver/mysql`, never converted in Go application code
 - `oops.admin.password`: default admin password (replaces the legacy `ADMIN_PASSWORD` env var)
 - `oops.jwt.secret`: JWT signing key (min 32 chars)
 - `oops.crypto.secret-key`: encryption key for environment K8s tokens
@@ -256,7 +259,7 @@ IDE-specific `oops.ide.*` properties:
 
 IDE StatefulSet name: `{applicationName}-ide-{ideId}`. On delete, only the StatefulSet is deleted — Service and IngressRoute are cascade-deleted by K8s via `ownerReference`. IDE IngressRoutes set `syntax: "v3"` (application IngressRoutes do not).
 
-Default IDE config (extensions, settings) is stored at `src/main/resources/ide-default-config.json`. An environment-scoped `ide-config` ConfigMap in the work namespace overrides it and is auto-created on first `getDefaultIDEConfig()` call.
+Default IDE config (extensions, settings) is stored at `assets/ide-default-config.json` (embedded via `assets/embed.go`). An environment-scoped `ide-config` ConfigMap in the work namespace overrides it and is auto-created on first `GetDefaultIDEConfig()` call.
 
 ### Application Ownership & Collaborators
 `Application` has an `owner` field (User NanoId) and a `List<ApplicationCollaborator> collaborators`. `createApplication` stamps the caller's `userId` as `owner` automatically. `ApplicationResponse` includes both `owner` (ID) and `ownerName` (resolved via `UserService.getUsernameMapByIds()`).
@@ -344,12 +347,9 @@ All entities extend `BaseDataObject` which auto-generates a 24-char NanoId via `
 Token claims: `sub` = username, `userId` (custom), `role` (`ADMIN` or `USER`). `JwtAuthFilter` falls back to DB lookup by username if `userId` claim is absent (backward compat). `AuthUserPrincipal` is a record `(String userId, String username)` implementing `Principal`; Spring method security uses `ROLE_ADMIN` / `ROLE_USER`.
 
 ### Kubernetes Client
-The `domain` layer holds no Fabric8 dependency — `Environment.KubernetesApiServer` is just a config holder (`url`, `token`). Fabric8 `KubernetesClient` instances are constructed in `infrastructure/kubernetes/KubernetesClients.from(apiServer)`. Most gateway adapters use `KubernetesClientPool`, a Caffeine cache keyed by `url|token` with `expireAfterAccess(10 minutes)` and a removal listener that closes clients. Short-lived tasks, validation/migration code, and WebSocket streams may still create direct clients and must close them via try-with-resources or `afterConnectionClosed`.
+The `internal/domain` layer holds no `client-go` dependency — `domain.KubernetesApiServer` is just a config holder (`URL`, `Token`). `client-go` clients are constructed in `internal/kubernetes` via `ClientPool` (TTL cache keyed by `url|token`, 10-minute idle eviction) or `NewDirectClient` for short-lived tasks, validation/migration, log streams, and WebSocket terminals.
 
-`application` and `interfaces` layers must NOT import `io.fabric8.*` or anything under `infrastructure.kubernetes.*`. Instead, they call K8s through `application/port/external` gateway interfaces (`ClusterNodeGateway`, `ApplicationRuntimeGateway`, `PipelineLogStreamGateway`, `TerminalSessionGateway`, etc.), each implemented by a `Kubernetes*Gateway` adapter in `infrastructure/kubernetes/`.
-
-### Non-Bean Task Objects
-`PipelineExecuteTask` is instantiated manually (not as a Spring bean) and uses `SpringContext.getBean()` to pull repositories from the application context. Follow this pattern for other manually-instantiated task objects.
+`internal/service` and `internal/transport` must NOT import `k8s.io/client-go` or `internal/kubernetes`. Instead, each consumer defines the minimal interface it needs (e.g. `internal/service/interfaces.go`, `internal/scheduler/interfaces.go`, `internal/transport/ws.TerminalOpener`), satisfied implicitly by concrete structs in `internal/kubernetes/`.
 
 ## WebSocket Protocols
 
@@ -420,49 +420,41 @@ Triggered by pressing `/` (outside input/textarea). Two-stage: select command (S
 
 ## Database Migrations
 
-OOPS uses Flyway to apply schema and data migrations automatically during application startup.
+OOPS uses **Goose** (`github.com/pressly/goose/v3`) with embedded SQL files under `migrations/` to apply migrations automatically during startup (`store.Migrate`).
 
-- MySQL migrations live in `src/main/resources/db/migration/`
-- Migration files must be append-only and named like `V2__add_pipeline_index.sql`
-- Existing databases without Flyway history are baselined at version `1`; new databases run `V1__baseline_schema.sql`
-- Hibernate DDL generation is disabled with `spring.jpa.hibernate.ddl-auto=none`
-- `V22__unify_environment_naming.sql` renames the `environment_name` columns and the
-  `environmentName` JSON keys to `environment`. Its column renames are guarded on
-  `information_schema`, because a database that ran the 3.0 Go release already carries the new
-  names while its `flyway_schema_history` stopped at V21 — the migration must be a no-op there
-- `V23__widen_enum_columns_to_varchar.sql` turns the `@Enumerated(STRING)` columns
-  (`source_type`, `publish_type`, `cert_mode`, `provider`, `role`) into `varchar(255)`. A database
-  that predates Flyway got them from Hibernate's DDL as native MySQL `ENUM(...)` columns frozen at
-  the constants of the day, so adding a constant (`IMAGE`) failed with "Data truncated for column"
-  and rolled the save back, even though `V1__baseline_schema.sql` documents them as varchar. Never
-  declare a new enum-backed column as `ENUM`, for the same reason
+- Upgrading from the Java backend requires running the latest Java version (Flyway V26) first. Consequently, `migrations/00001_initial_schema.sql` is an idempotent `CREATE TABLE IF NOT EXISTS` snapshot of the complete V26 schema (all 14 tables and indexes), so it safely creates tables on a fresh database and no-ops on an already-migrated V26 database.
+- Future schema changes must be added as append-only numbered Goose SQL files (`00002_...sql`, etc.).
+- Never declare a new enum-backed column as a MySQL `ENUM(...)` — always use `varchar(255)`.
+- Never perform timezone conversions in Go code; rely on the MySQL driver's `loc` parameter in `database.dsn` (`parseTime=true&loc=Local` or `Asia%2FShanghai`, etc.).
 
 ## Configuration Notes
 
-Default admin credentials: `admin` / `oops.admin.password` from `application.yml` (defaults to `admin123` if unset), created by `UserInitializer` on first startup if no admin exists.
+Default admin credentials: `admin` / `oops.admin.password` from `application.yml` (defaults to `admin123` if unset), created on first startup if no admin exists.
 
-MySQL and all other OOPS settings are provided in `application.yml`. All compose stacks bind-mount `docker/application.yml` to `/app/config/application.yml`; `docker-compose.yml` and `docker-compose.build.yml` expect scenario A (bundled `mysql` service hostname), while `docker-compose.local.yml` expects scenario B (external MySQL via `host.docker.internal` or any reachable host). There is no `.env` file in this project — `OOPS_*` / `SPRING_*` env vars are no longer used.
+MySQL and all other OOPS settings are provided in `application.yml`. All compose stacks bind-mount `docker/application.yml` to `/app/config/application.yml`; `docker-compose.yml` and `docker-compose.build.yml` expect scenario A (bundled `mysql` service hostname), while `docker-compose.local.yml` expects scenario B (external MySQL via `host.docker.internal` or any reachable host).
 
-**All-in-one container** (`docker/all-in-one/`): Nginx (port 80) reverse-proxies `/api/` and `/openapi/` to Spring Boot (port 8080) and `/` to Next.js (port 3000). Runtime image is `node:20-slim` (not a JVM base image) — the JDK is copied from the Maven builder stage. `NEXT_PUBLIC_API_URL=/api` and `TZ=Asia/Shanghai` are set. The entrypoint monitors all three PIDs (Java, Node, Nginx); if any process dies it kills the others and exits non-zero.
+**All-in-one container** (`docker/all-in-one/`): Nginx (port 80) reverse-proxies `/api/`, `/openapi/`, and `/mcp` to the Go backend (port 8080) and `/` to Next.js (port 3000). Runtime image is `node:22-slim` with the statically linked `/app/oops` Go binary copied from the `golang:1.27-alpine` builder stage. `NEXT_PUBLIC_API_URL=/api` and `TZ=Asia/Shanghai` are set. The entrypoint monitors all three PIDs (Go backend, Node, Nginx); if any process dies it kills the others and exits non-zero.
 
-**Multi-service stack**: `docker/docker-compose.yml` uses prebuilt backend/frontend images; `docker/docker-compose.build.yml` and `docker/docker-compose.local.yml` build locally. The backend runtime image from [docker/Dockerfile.backend](docker/Dockerfile.backend) is `eclipse-temurin:25-jre-alpine`; the frontend runtime image from [docker/Dockerfile.frontend](docker/Dockerfile.frontend) is `node:20-slim`; nginx uses `nginx:1.27-alpine` with [docker/nginx.conf](docker/nginx.conf) bind-mounted to `/etc/nginx/conf.d/default.conf`. Upstreams use Docker DNS service names (`backend:8080`, `frontend:3000`).
+**Multi-service stack**: `docker/docker-compose.yml` uses prebuilt backend/frontend images; `docker/docker-compose.build.yml` and `docker/docker-compose.local.yml` build locally. The backend runtime image from [docker/Dockerfile.backend](docker/Dockerfile.backend) is `alpine:3.21` (~70MB with the statically linked Go binary); the frontend runtime image from [docker/Dockerfile.frontend](docker/Dockerfile.frontend) is `node:22-slim`; nginx uses `nginx:1.27-alpine` with [docker/nginx.conf](docker/nginx.conf) bind-mounted to `/etc/nginx/conf.d/default.conf`. Upstreams use Docker DNS service names (`backend:8080`, `frontend:3000`).
 
-**Config injection precedence**: `SPRING_CONFIG_LOCATION` env → `/app/config/application.yml` (compose mount point — Spring Boot's default external-config path when `WORKDIR=/app`) → classpath defaults. Note: the runtime `application.yml` lives in the project's top-level `./config/` directory, which is outside `src/main/resources/`, so it never ends up in the packaged JAR.
+**Config injection precedence**: `--config` flag → `OOPS_CONFIG` env → legacy `SPRING_CONFIG_LOCATION` env → `./config/application.yml` → built-in defaults.
 
 **Nginx**: `client_max_body_size 50m`. `proxy_read_timeout 1h` and `add_header X-Accel-Buffering no` on `/api/` and `/openapi/` for streaming/WebSocket. Both `nginx.conf` files share these settings.
 
 ## Testing
 
-The project has focused backend tests under `src/test/java/com/github/wellch4n/oops/` covering the smoke context, pipeline state machine, concurrency guard, rollback, rollout health verification, persistence mapping, and publish container behavior. No frontend tests currently exist. New backend tests go in the matching package under `src/test/java/com/github/wellch4n/oops/`.
+- **Backend unit & race tests**: `go test -race ./...` covers `config`, `crypto`, `cronexpr`, `k8smeta`, `domain`, `store` (unit + MySQL integration via `OOPS_TEST_MYSQL_DSN`), `kubernetes` (fake client-go + dynamic client), `metrics`, `storage`, `gitclient`, `registry`, `feishu`, `service`, `scheduler`, `transport/httpapi`, and `transport/mcp`.
+- **Frontend tests**: `cd web && pnpm test && pnpm lint && pnpm build`.
+- **Skill CLI tests**: `python3 -m unittest discover -s tests/skill -p 'test_*.py' -v`.
+- **End-to-end integration suite**: `tests/integration/run.sh` (supports `--contract`, `--module ...`, and full k3s cluster runs; optional `OOPS_TEST_MYSQL_PORT` and `OOPS_TEST_BACKEND_PORT` overrides).
 
 ## Code Style
 
 ### Backend
-- Lombok for boilerplate reduction
-- Constructor injection for dependencies
-- Virtual threads for concurrent tasks (`Thread.ofVirtual()`, `Thread.startVirtualThread()`)
-- **Use full descriptive variable names** — readability over brevity. Avoid single-letter names like `e`, `n`, `ss`, `cs`, `c`. Prefer `environment`, `name`, `statefulSet`, `containerStatus`, `container`.
-- **Avoid fully-qualified class names** — use imports instead of inline qualifiers like `java.util.stream.Collectors.toSet()` or `io.fabric8.kubernetes.api.model.Pod`. Only exception is when two classes with the same simple name are used in the same file and renaming is not practical.
+- Idiomatic Go (`gofmt`, `go vet`, explicit error handling, `context.Context` propagation, race-free concurrency).
+- Consumer-defined interfaces: callers declare minimal interfaces for dependencies they invoke; concrete infrastructure packages (`store`, `kubernetes`, `feishu`, `storage`, `metrics`, `gitclient`) return concrete structs and never import interface packages.
+- Constructor-based dependency injection wired in `cmd/oops/main.go`.
+- Clear descriptive identifiers and clean package boundaries (`domain` and `service` never import `k8s.io/client-go`, `database/sql`, or HTTP transport packages).
 
 ### Frontend
 - ESLint config in `web/eslint.config.mjs`
@@ -474,7 +466,7 @@ The project has focused backend tests under `src/test/java/com/github/wellch4n/o
 
 ## Repo-Vendored Deploy CLI
 
-`skills/oops/SKILL.md` ships a Python launcher (`skills/oops/scripts/launcher.py`) for end-to-end deploys: create app → configure build → bind env → set service → set runtime → trigger pipeline → wait for rollout. The business CLI lives in `src/main/resources/skill/oops.py` and ships inside the backend JAR; change that file when adding commands. `SkillScriptController` serves its SHA-256 at `GET /openapi/skill/oops.py/hash` and its exact source bytes at `GET /openapi/skill/oops.py`, both authenticated with the normal OpenAPI token and marked `no-store`. Before every business command, the launcher checks the hash, downloads changed source, verifies it and atomically caches it by endpoint under `~/.oops/cache/skill/`; update failures stop execution instead of using stale code. Only local `auth set/status` and unconfigured bootstrap help skip the check. Existing skill installations must adopt the launcher once; later business-script changes follow the connected server automatically. The launcher protocol and local auth/config format are stable compatibility contracts. It targets the `/openapi/**` surface and is the preferred entry point when an agent needs to drive OOPS programmatically — prefer it over hand-rolled curl chains. The skill enforces a per-step confirmation policy for write actions.
+`skills/oops/SKILL.md` ships a Python launcher (`skills/oops/scripts/launcher.py`) for end-to-end deploys: create app → configure build → bind env → set service → set runtime → trigger pipeline → wait for rollout. The business CLI lives in `assets/skill/oops.py` and ships embedded inside the Go binary; change that file when adding commands. `SkillScriptController` serves its SHA-256 at `GET /openapi/skill/oops.py/hash` and its exact source bytes at `GET /openapi/skill/oops.py`, both authenticated with the normal OpenAPI token and marked `no-store`. Before every business command, the launcher checks the hash, downloads changed source, verifies it and atomically caches it by endpoint under `~/.oops/cache/skill/`; update failures stop execution instead of using stale code. Only local `auth set/status` and unconfigured bootstrap help skip the check. Existing skill installations must adopt the launcher once; later business-script changes follow the connected server automatically. The launcher protocol and local auth/config format are stable compatibility contracts. It targets the `/openapi/**` surface and is the preferred entry point when an agent needs to drive OOPS programmatically — prefer it over hand-rolled curl chains. The skill enforces a per-step confirmation policy for write actions.
 
 ## Collaboration
 

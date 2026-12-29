@@ -168,14 +168,22 @@ function PipelinesContent() {
   }, [selectedNamespace, activeNamespace, selectedApp, effectiveEnv, mine, page, size, t])
 
   useEffect(() => {
-    fetchPipelines()
+    void (async () => {
+      await fetchPipelines()
+    })()
   }, [fetchPipelines])
 
   // Load the current live image to highlight which pipeline is deployed.
   // Only meaningful when a concrete environment is selected.
+  const currentImageKey = `${activeNamespace ?? ""}/${selectedApp ?? ""}/${effectiveEnv}`
+  const [currentImageQuery, setCurrentImageQuery] = useState(currentImageKey)
+  if (currentImageKey !== currentImageQuery) {
+    setCurrentImageQuery(currentImageKey)
+    setCurrentPipelineId(null)
+  }
+
   useEffect(() => {
     if (!activeNamespace || !selectedApp || effectiveEnv === "all") {
-      setCurrentPipelineId(null)
       return
     }
     const load = async () => {
