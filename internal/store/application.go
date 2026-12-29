@@ -6,10 +6,7 @@ import (
 	"strings"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
-
-var _ port.ApplicationRepository = (*ApplicationRepository)(nil)
 
 type ApplicationRepository struct{ db *sql.DB }
 
@@ -26,7 +23,7 @@ func scanApp(s row) (*domain.Application, error) {
 	return a, err
 }
 
-func (r *ApplicationRepository) FindPageByNamespaceAndKeywordOrderedByOwner(ctx context.Context, namespace, keyword, currentUserID, ownerID string, page, size int) (port.PageResult[*domain.Application], error) {
+func (r *ApplicationRepository) FindPageByNamespaceAndKeywordOrderedByOwner(ctx context.Context, namespace, keyword, currentUserID, ownerID string, page, size int) (domain.PageResult[*domain.Application], error) {
 	from := "FROM application a WHERE (LOWER(a.name) LIKE LOWER(?) OR LOWER(COALESCE(a.description,'')) LIKE LOWER(?))"
 	args := []any{"%" + keyword + "%", "%" + keyword + "%"}
 	if namespace != "" && !strings.EqualFold(namespace, "all") {

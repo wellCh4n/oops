@@ -4,11 +4,11 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/wellch4n/oops/internal/port"
+	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/transport/sse"
 )
 
-func serveSSE(w http.ResponseWriter, r *http.Request, start func(sink port.EventStreamSink) (io.Closer, error)) {
+func serveSSE(w http.ResponseWriter, r *http.Request, start func(sink domain.EventStreamSink) (io.Closer, error)) {
 	stream, err := sse.NewStream(w, r)
 	if err != nil {
 		writeError(w, err)
@@ -27,8 +27,8 @@ func serveSSE(w http.ResponseWriter, r *http.Request, start func(sink port.Event
 	stream.Wait()
 }
 
-func serveSSENoCloser(w http.ResponseWriter, r *http.Request, start func(sink port.EventStreamSink) error) {
-	serveSSE(w, r, func(sink port.EventStreamSink) (io.Closer, error) {
+func serveSSENoCloser(w http.ResponseWriter, r *http.Request, start func(sink domain.EventStreamSink) error) {
+	serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
 		return nil, start(sink)
 	})
 }

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 )
 
 type prometheusResponse struct {
@@ -26,14 +26,14 @@ type prometheusSeries struct {
 func parsePrometheusBody(body string) (*prometheusResponse, error) {
 	var root prometheusResponse
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
-		return nil, bizerr.Wrap("Monitoring backend returned a malformed response", err)
+		return nil, apperr.Wrap("Monitoring backend returned a malformed response", err)
 	}
 	if root.Status != "success" {
 		errorText := root.Error
 		if errorText == "" {
 			errorText = "unknown error"
 		}
-		return nil, bizerr.New("Monitoring query rejected: " + errorText)
+		return nil, apperr.New("Monitoring query rejected: " + errorText)
 	}
 	return &root, nil
 }

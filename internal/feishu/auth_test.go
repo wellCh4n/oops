@@ -14,7 +14,6 @@ import (
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func TestLoginURLContainsAppIDAndRedirect(t *testing.T) {
@@ -149,21 +148,11 @@ func newMemoryUsers() *memoryUsers {
 	return &memoryUsers{byID: map[string]*domain.User{}, byEmail: map[string]*domain.User{}}
 }
 
-func (m *memoryUsers) FindByUsername(context.Context, string) (*domain.User, error) { return nil, nil }
 func (m *memoryUsers) FindByID(_ context.Context, id string) (*domain.User, error) {
 	return m.byID[id], nil
 }
 func (m *memoryUsers) FindByEmail(_ context.Context, email string) (*domain.User, error) {
 	return m.byEmail[email], nil
-}
-func (m *memoryUsers) FindByAccessToken(context.Context, string) (*domain.User, error) {
-	return nil, nil
-}
-func (m *memoryUsers) FindAllByIDs(context.Context, []string) ([]*domain.User, error) {
-	return nil, nil
-}
-func (m *memoryUsers) FindByUsernameOrEmail(context.Context, string) (*domain.User, error) {
-	return nil, nil
 }
 func (m *memoryUsers) Save(_ context.Context, user *domain.User) (*domain.User, error) {
 	m.byID[user.ID] = user
@@ -171,17 +160,6 @@ func (m *memoryUsers) Save(_ context.Context, user *domain.User) (*domain.User, 
 		m.byEmail[user.Email] = user
 	}
 	return user, nil
-}
-func (m *memoryUsers) FindAll(context.Context) ([]*domain.User, error) { return nil, nil }
-func (m *memoryUsers) FindPage(context.Context, string, int, int) (port.PageResult[*domain.User], error) {
-	return port.PageResult[*domain.User]{}, nil
-}
-func (m *memoryUsers) DeleteByID(context.Context, string) error { return nil }
-func (m *memoryUsers) ExistsByRole(context.Context, domain.UserRole) (bool, error) {
-	return false, nil
-}
-func (m *memoryUsers) CountEnabledByRole(context.Context, domain.UserRole) (int64, error) {
-	return 0, nil
 }
 
 type memoryAccounts struct {

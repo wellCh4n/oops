@@ -1,14 +1,26 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
-	"github.com/wellch4n/oops/internal/port"
+	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/service"
 )
+
+// UploadStorage is the minimal object storage surface used by deployment source uploads.
+type UploadStorage interface {
+	IsEnabled() bool
+	CreateUpload(ctx context.Context, namespace, appName string, cmd domain.ObjectStorageUploadCommand) (*domain.ObjectStorageUploadResult, error)
+}
+
+// TerminalOpener opens an interactive container TTY session.
+type TerminalOpener interface {
+	Open(ctx context.Context, env *domain.Environment, namespace, podName, container string, sink domain.StreamSink) (domain.TerminalSession, error)
+}
 
 // Deps holds every collaborator the HTTP router needs.
 type Deps struct {
@@ -35,8 +47,8 @@ type Deps struct {
 	IDEs                *service.IDEService
 	Assets              *service.StaticAssetService
 	Sandboxes           *service.SandboxService
-	ObjectStorage       port.ObjectStorage
-	Terminals           port.TerminalSessionGateway
+	ObjectStorage       UploadStorage
+	Terminals           TerminalOpener
 	MCPHandler          http.Handler
 }
 

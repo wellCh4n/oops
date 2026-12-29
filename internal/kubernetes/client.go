@@ -20,10 +20,9 @@ import (
 	"k8s.io/client-go/rest"
 	metricsv "k8s.io/metrics/pkg/client/clientset/versioned"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 // ClientBundle owns one transport. Streaming clients never share connection
@@ -72,7 +71,7 @@ func (t translatingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 		if errors.Is(e, context.Canceled) {
 			return nil, e
 		}
-		return nil, bizerr.EnvironmentUnreachable("Failed to reach Kubernetes API server: "+e.Error(), e)
+		return nil, apperr.EnvironmentUnreachable("Failed to reach Kubernetes API server: "+e.Error(), e)
 	}
 	r.Body = &responseBody{r.Body, done}
 	return r, nil
@@ -84,7 +83,7 @@ func NewDirectClient(api *domain.KubernetesApiServer) (*ClientBundle, error) {
 
 func newClient(api *domain.KubernetesApiServer, timeout time.Duration) (*ClientBundle, error) {
 	if api == nil || strings.TrimSpace(api.URL) == "" {
-		return nil, bizerr.EnvironmentUnreachable("Kubernetes API server is not configured", nil)
+		return nil, apperr.EnvironmentUnreachable("Kubernetes API server is not configured", nil)
 	}
 	cfg := &rest.Config{
 		Host:            api.URL,
@@ -166,7 +165,7 @@ func (p *ClientPool) evict(now time.Time) {
 
 func (p *ClientPool) Get(api *domain.KubernetesApiServer) (*ClientBundle, error) {
 	if api == nil {
-		return nil, bizerr.EnvironmentUnreachable("Kubernetes API server is not configured", nil)
+		return nil, apperr.EnvironmentUnreachable("Kubernetes API server is not configured", nil)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -206,20 +205,25 @@ func (p *ClientPool) Close() error {
 
 type ImageRepoValidator func(context.Context, *domain.ImageRepository) bool
 
-// Gateway implements the Kubernetes ports except SandboxExecutionGateway,
-// whose Stream method has a different signature.
+// DownloadURLResolver resolves a ZIP source key into a downloadable URL for build pods.
+type DownloadURLResolver interface {
+	ResolveDownloadURL(ctx context.Context, repository string) (string, error)
+}
+
+// Gateway provides Kubernetes cluster operations for builds, deployments,
+// runtime management, logs, exec terminals, pod files, and IDEs.
 type Gateway struct {
 	Pool              *ClientPool
 	Informers         *InformerManager
 	Config            config.OopsConfig
-	Storage           port.ObjectStorage
+	Storage           DownloadURLResolver
 	ValidateImageRepo ImageRepoValidator
 }
 
 // NewGateway starts informers lazily. Call Informers.Reconcile at startup
 // to monitor changes in environments that have not served a request yet.
 // The caller owns pool and closes it after closing the gateway.
-func NewGateway(pool *ClientPool, cfg config.OopsConfig, storage port.ObjectStorage, validate ImageRepoValidator) *Gateway {
+func NewGateway(pool *ClientPool, cfg config.OopsConfig, storage DownloadURLResolver, validate ImageRepoValidator) *Gateway {
 	return &Gateway{
 		Pool:              pool,
 		Informers:         NewInformerManager(pool),

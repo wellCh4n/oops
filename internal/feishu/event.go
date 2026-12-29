@@ -10,11 +10,10 @@ import (
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 // EventHandler receives provider-neutral deactivation events.
-type EventHandler func(event port.ExternalUserDeactivatedEvent)
+type EventHandler func(event domain.ExternalUserDeactivatedEvent)
 
 // EventClient receives Feishu event subscriptions over the SDK long connection.
 type EventClient struct {
@@ -79,7 +78,7 @@ func (c *EventClient) onUserDeleted(event *larkcontact.P2UserDeletedV3) {
 	if c.handler == nil {
 		return
 	}
-	c.handler(port.ExternalUserDeactivatedEvent{
+	c.handler(domain.ExternalUserDeactivatedEvent{
 		Provider:       domain.ProviderFeishu,
 		ProviderUserID: *deleted.UserId,
 		Email:          resolveDeletedEmail(deleted),

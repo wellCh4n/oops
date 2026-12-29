@@ -17,7 +17,6 @@ import (
 
 	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/k8smeta"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 const (
@@ -40,7 +39,7 @@ func annotation[T any](m meta.ObjectMeta, key string) map[string]T {
 }
 
 type configEntry struct {
-	port.ConfigMapItem
+	domain.ConfigMapItem
 	order int
 }
 
@@ -59,7 +58,7 @@ func readConfig(ctx context.Context, c *ClientBundle, ns, name string, files boo
 				index = *item.Order
 			}
 			out = append(out, configEntry{
-				port.ConfigMapItem{
+				domain.ConfigMapItem{
 					Key:       key,
 					Value:     v,
 					Secret:    secret,
@@ -91,7 +90,7 @@ func readConfig(ctx context.Context, c *ClientBundle, ns, name string, files boo
 	return out, nil
 }
 
-func (g *Gateway) GetConfigMaps(ctx context.Context, env *domain.Environment, ns, name string) ([]port.ConfigMapItem, error) {
+func (g *Gateway) GetConfigMaps(ctx context.Context, env *domain.Environment, ns, name string) ([]domain.ConfigMapItem, error) {
 	c, e := g.client(env)
 	if e != nil {
 		return nil, e
@@ -108,7 +107,7 @@ func (g *Gateway) GetConfigMaps(ctx context.Context, env *domain.Environment, ns
 	slices.SortFunc(entries, func(a, b configEntry) int {
 		return cmp.Or(cmp.Compare(a.order, b.order), strings.Compare(a.Key, b.Key))
 	})
-	items := make([]port.ConfigMapItem, len(entries))
+	items := make([]domain.ConfigMapItem, len(entries))
 	for i, v := range entries {
 		items[i] = v.ConfigMapItem
 	}
@@ -122,7 +121,7 @@ func owner(s *apps.StatefulSet) []meta.OwnerReference {
 	return []meta.OwnerReference{*meta.NewControllerRef(s, apps.SchemeGroupVersion.WithKind("StatefulSet"))}
 }
 
-func (g *Gateway) UpdateConfigMap(ctx context.Context, env *domain.Environment, ns, name string, items []port.UpdateConfigMapCommand) error {
+func (g *Gateway) UpdateConfigMap(ctx context.Context, env *domain.Environment, ns, name string, items []domain.UpdateConfigMapCommand) error {
 	c, e := g.client(env)
 	if e != nil {
 		return e

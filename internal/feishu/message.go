@@ -11,25 +11,29 @@ import (
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 const cardTag = "tag"
 
+// UserAccountFinder looks up a linked external account for an OOPS user.
+type UserAccountFinder interface {
+	FindByProviderAndUserID(ctx context.Context, provider domain.ExternalAccountProvider, userID string) (*domain.ExternalAccount, error)
+}
+
 // MessageStrategy sends interactive Feishu cards to linked users.
 type MessageStrategy struct {
 	config   config.FeishuConfig
-	accounts port.ExternalAccountRepository
+	accounts UserAccountFinder
 	client   *lark.Client
 }
 
 // NewMessageStrategy constructs a Feishu message strategy.
-func NewMessageStrategy(cfg config.FeishuConfig, accounts port.ExternalAccountRepository) *MessageStrategy {
+func NewMessageStrategy(cfg config.FeishuConfig, accounts UserAccountFinder) *MessageStrategy {
 	return NewMessageStrategyWithClient(cfg, accounts, lark.NewClient(cfg.AppID, cfg.AppSecret))
 }
 
 // NewMessageStrategyWithClient constructs a Feishu message strategy with a custom SDK client.
-func NewMessageStrategyWithClient(cfg config.FeishuConfig, accounts port.ExternalAccountRepository, client *lark.Client) *MessageStrategy {
+func NewMessageStrategyWithClient(cfg config.FeishuConfig, accounts UserAccountFinder, client *lark.Client) *MessageStrategy {
 	return &MessageStrategy{config: cfg, accounts: accounts, client: client}
 }
 
@@ -41,7 +45,7 @@ func (s *MessageStrategy) IsEnabled() bool {
 	return s.config.Enabled
 }
 
-func (s *MessageStrategy) SendToUser(ctx context.Context, userID string, msg port.ExternalUserMessage) error {
+func (s *MessageStrategy) SendToUser(ctx context.Context, userID string, msg domain.ExternalUserMessage) error {
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(msg.Title) == "" {
 		return nil
 	}
@@ -79,7 +83,7 @@ func (s *MessageStrategy) SendToUser(ctx context.Context, userID string, msg por
 }
 
 // BuildCard formats an ExternalUserMessage as a Feishu interactive card.
-func BuildCard(message port.ExternalUserMessage) map[string]any {
+func BuildCard(message domain.ExternalUserMessage) map[string]any {
 	card := map[string]any{
 		"header": map[string]any{
 			"template": resolveTemplate(message.Level),
@@ -105,7 +109,7 @@ func BuildCard(message port.ExternalUserMessage) map[string]any {
 	return card
 }
 
-func buildFactFields(facts []port.ExternalUserFact) []map[string]any {
+func buildFactFields(facts []domain.ExternalUserFact) []map[string]any {
 	fields := make([]map[string]any, 0, len(facts))
 	for _, fact := range facts {
 		if strings.TrimSpace(fact.Label) == "" {
@@ -127,19 +131,17 @@ func markdown(content string) map[string]any {
 	return map[string]any{cardTag: "lark_md", "content": content}
 }
 
-func resolveTemplate(level port.ExternalMessageLevel) string {
+func resolveTemplate(level domain.ExternalMessageLevel) string {
 	switch level {
-	case port.MessageLevelSuccess:
+	case domain.MessageLevelSuccess:
 		return "green"
-	case port.MessageLevelError:
+	case domain.MessageLevelError:
 		return "red"
-	case port.MessageLevelWarning:
+	case domain.MessageLevelWarning:
 		return "orange"
-	case port.MessageLevelNeutral:
+	case domain.MessageLevelNeutral:
 		return "grey"
 	default:
 		return "blue"
 	}
 }
-
-var _ port.ExternalMessageStrategy = (*MessageStrategy)(nil)

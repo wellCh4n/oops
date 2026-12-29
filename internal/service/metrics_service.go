@@ -8,10 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 var (
@@ -20,22 +19,22 @@ var (
 )
 
 type PodMetricHistoryService struct {
-	provider port.PodMetricHistoryProvider
-	envs     port.EnvironmentRepository
+	provider PodMetricHistoryProvider
+	envs     EnvironmentRepository
 	cfg      config.MetricsHistoryConfig
 }
 
-func NewPodMetricHistoryService(provider port.PodMetricHistoryProvider, envs port.EnvironmentRepository, cfg config.MetricsHistoryConfig) *PodMetricHistoryService {
+func NewPodMetricHistoryService(provider PodMetricHistoryProvider, envs EnvironmentRepository, cfg config.MetricsHistoryConfig) *PodMetricHistoryService {
 	return &PodMetricHistoryService{provider: provider, envs: envs, cfg: cfg}
 }
 
-func (s *PodMetricHistoryService) GetHistory(ctx context.Context, namespace, appName, envName, rangeStr, aggregation string) (*port.PodMetricHistory, error) {
+func (s *PodMetricHistoryService) GetHistory(ctx context.Context, namespace, appName, envName, rangeStr, aggregation string) (*domain.PodMetricHistory, error) {
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil {
 		return nil, err
 	}
 	if env == nil {
-		return nil, bizerr.Newf("Environment not found: %s", envName)
+		return nil, apperr.Newf("Environment not found: %s", envName)
 	}
 	window, err := s.parseRange(rangeStr)
 	if err != nil {
@@ -52,7 +51,7 @@ func (s *PodMetricHistoryService) GetHistory(ctx context.Context, namespace, app
 		return nil, err
 	}
 	sort.Slice(series, func(i, j int) bool { return series[i].PodName < series[j].PodName })
-	return &port.PodMetricHistory{
+	return &domain.PodMetricHistory{
 		IntervalSeconds: bucketSec,
 		Aggregation:     strings.ToLower(string(mode)),
 		Series:          series,
@@ -79,11 +78,11 @@ func (s *PodMetricHistoryService) parseRange(raw string) (time.Duration, error) 
 	}
 	m := historyRangeRe.FindStringSubmatch(strings.ToLower(strings.TrimSpace(raw)))
 	if len(m) != 3 {
-		return 0, bizerr.Newf("Unsupported range: %s", raw)
+		return 0, apperr.Newf("Unsupported range: %s", raw)
 	}
 	amount, _ := strconv.ParseInt(m[1], 10, 64)
 	if amount <= 0 {
-		return 0, bizerr.Newf("Unsupported range: %s", raw)
+		return 0, apperr.Newf("Unsupported range: %s", raw)
 	}
 	var window time.Duration
 	if m[2] == "h" {
@@ -114,19 +113,19 @@ func parseMetricAggregation(raw string) domain.MetricAggregation {
 }
 
 type ResourceUsageService struct {
-	envs     port.EnvironmentRepository
-	apps     port.ApplicationRepository
+	envs     EnvironmentRepository
+	apps     ApplicationRepository
 	users    *UserService
-	provider port.EnvironmentResourceUsageProvider
-	nodeGW   port.ClusterNodeGateway
+	provider EnvironmentResourceUsageProvider
+	nodeGW   ClusterNodeGateway
 }
 
 func NewResourceUsageService(
-	envs port.EnvironmentRepository,
-	apps port.ApplicationRepository,
+	envs EnvironmentRepository,
+	apps ApplicationRepository,
 	users *UserService,
-	provider port.EnvironmentResourceUsageProvider,
-	nodeGW port.ClusterNodeGateway,
+	provider EnvironmentResourceUsageProvider,
+	nodeGW ClusterNodeGateway,
 ) *ResourceUsageService {
 	return &ResourceUsageService{
 		envs:     envs,
@@ -137,13 +136,13 @@ func NewResourceUsageService(
 	}
 }
 
-func (s *ResourceUsageService) GetEnvironmentUsage(ctx context.Context, envName, rangeStr string) (*port.EnvironmentResourceUsageReport, error) {
+func (s *ResourceUsageService) GetEnvironmentUsage(ctx context.Context, envName, rangeStr string) (*domain.EnvironmentResourceUsageReport, error) {
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil {
 		return nil, err
 	}
 	if env == nil {
-		return nil, bizerr.Newf("Environment not found: %s", envName)
+		return nil, apperr.Newf("Environment not found: %s", envName)
 	}
 	normalizedRange := strings.ToLower(strings.TrimSpace(rangeStr))
 	if normalizedRange == "" {
@@ -182,7 +181,7 @@ func (s *ResourceUsageService) GetEnvironmentUsage(ctx context.Context, envName,
 			rtCfg = app.RuntimeSpec.FindEnvironmentConfig(envName)
 		}
 		alloc := domain.AllocationFromRuntimeSpec(rtCfg)
-		replicas := replicaMetrics[port.ApplicationKey{Namespace: app.Namespace, ApplicationName: app.Name}]
+		replicas := replicaMetrics[domain.ApplicationKey{Namespace: app.Namespace, ApplicationName: app.Name}]
 		var reported int
 		var cpuAvg, cpuPeak, memAvg, memPeak int64
 		var hasCPUAvg, hasCPUPeak, hasMemAvg, hasMemPeak bool
@@ -252,11 +251,11 @@ func (s *ResourceUsageService) GetEnvironmentUsage(ctx context.Context, envName,
 		return a.app.Name < b.app.Name
 	})
 
-	items := make([]port.ApplicationResourceUsage, 0, len(assessed))
+	items := make([]domain.ApplicationResourceUsage, 0, len(assessed))
 	for _, item := range assessed {
 		a := item.assessment
 		al := a.Allocation
-		items = append(items, port.ApplicationResourceUsage{
+		items = append(items, domain.ApplicationResourceUsage{
 			Namespace:                 item.app.Namespace,
 			ApplicationName:           item.app.Name,
 			Description:               item.app.Description,
@@ -294,7 +293,7 @@ func (s *ResourceUsageService) GetEnvironmentUsage(ctx context.Context, envName,
 		capCPU = &c
 		capMem = &m
 	}
-	return &port.EnvironmentResourceUsageReport{
+	return &domain.EnvironmentResourceUsageReport{
 		Environment:                 envName,
 		Range:                       normalizedRange,
 		ClusterCPUAllocatableMillis: capCPU,
@@ -326,11 +325,11 @@ func (s *ResourceUsageService) resolveClusterCapacity(ctx context.Context, env *
 func parseUsageRange(raw string) (time.Duration, error) {
 	m := usageRangeRe.FindStringSubmatch(raw)
 	if len(m) != 3 {
-		return 0, bizerr.Newf("Unsupported range: %s", raw)
+		return 0, apperr.Newf("Unsupported range: %s", raw)
 	}
 	amount, _ := strconv.ParseInt(m[1], 10, 64)
 	if amount <= 0 {
-		return 0, bizerr.Newf("Unsupported range: %s", raw)
+		return 0, apperr.Newf("Unsupported range: %s", raw)
 	}
 	var window time.Duration
 	switch m[2] {

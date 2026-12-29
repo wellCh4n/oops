@@ -7,12 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/cronexpr"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/k8smeta"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 // --- Application DTOs / Commands ---
@@ -84,27 +83,27 @@ type ExpertConfigInput struct {
 // --- ApplicationService ---
 
 type ApplicationService struct {
-	apps      port.ApplicationRepository
-	envs      port.EnvironmentRepository
-	domains   port.DomainRepository
-	pipelines port.PipelineRepository
+	apps      ApplicationRepository
+	envs      EnvironmentRepository
+	domains   DomainRepository
+	pipelines PipelineRepository
 	users     *UserService
-	runtimeGW port.ApplicationRuntimeGateway
-	expertGW  port.ApplicationExpertConfigGateway
-	metricsGW port.ApplicationMetricsGateway
-	podLogGW  port.PodLogStreamGateway
+	runtimeGW ApplicationRuntimeGateway
+	expertGW  ApplicationExpertConfigGateway
+	metricsGW ApplicationMetricsGateway
+	podLogGW  PodLogStreamGateway
 }
 
 func NewApplicationService(
-	apps port.ApplicationRepository,
-	envs port.EnvironmentRepository,
-	domains port.DomainRepository,
-	pipelines port.PipelineRepository,
+	apps ApplicationRepository,
+	envs EnvironmentRepository,
+	domains DomainRepository,
+	pipelines PipelineRepository,
 	users *UserService,
-	runtimeGW port.ApplicationRuntimeGateway,
-	expertGW port.ApplicationExpertConfigGateway,
-	metricsGW port.ApplicationMetricsGateway,
-	podLogGW port.PodLogStreamGateway,
+	runtimeGW ApplicationRuntimeGateway,
+	expertGW ApplicationExpertConfigGateway,
+	metricsGW ApplicationMetricsGateway,
+	podLogGW PodLogStreamGateway,
 ) *ApplicationService {
 	return &ApplicationService{
 		apps:      apps,
@@ -157,20 +156,20 @@ func (s *ApplicationService) GetApplicationView(ctx context.Context, namespace, 
 	}, nil
 }
 
-func (s *ApplicationService) GetApplicationsPage(ctx context.Context, namespace, keyword string, page, size int, currentUserID string, ownerOnly bool) (port.PageResult[ApplicationView], error) {
+func (s *ApplicationService) GetApplicationsPage(ctx context.Context, namespace, keyword string, page, size int, currentUserID string, ownerOnly bool) (domain.PageResult[ApplicationView], error) {
 	ownerID := ""
 	if ownerOnly {
 		ownerID = currentUserID
 	}
 	res, err := s.apps.FindPageByNamespaceAndKeywordOrderedByOwner(ctx, namespace, strings.TrimSpace(keyword), currentUserID, ownerID, page, size)
 	if err != nil {
-		return port.PageResult[ApplicationView]{}, err
+		return domain.PageResult[ApplicationView]{}, err
 	}
 	views, err := s.toListViews(ctx, res.Data)
 	if err != nil {
-		return port.PageResult[ApplicationView]{}, err
+		return domain.PageResult[ApplicationView]{}, err
 	}
-	return port.PageResult[ApplicationView]{
+	return domain.PageResult[ApplicationView]{
 		Total:      res.Total,
 		Data:       views,
 		Size:       res.Size,
@@ -275,7 +274,7 @@ func (s *ApplicationService) CreateApplication(ctx context.Context, namespace st
 	saved, err := s.apps.SaveBasic(ctx, app)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "duplicate") || strings.Contains(err.Error(), "1062") {
-			return "", bizerr.New("Application name already exists")
+			return "", apperr.New("Application name already exists")
 		}
 		return "", err
 	}
@@ -318,7 +317,7 @@ func (s *ApplicationService) DeleteApplication(ctx context.Context, namespace, n
 		return err
 	}
 	if app == nil {
-		return bizerr.New("Application not found")
+		return apperr.New("Application not found")
 	}
 	u, err := s.users.FindByID(ctx, currentUserID)
 	if err != nil {
@@ -326,7 +325,7 @@ func (s *ApplicationService) DeleteApplication(ctx context.Context, namespace, n
 	}
 	isAdmin := u != nil && u.Role == domain.UserRoleAdmin
 	if !isAdmin && currentUserID != app.Owner {
-		return bizerr.New("Permission denied")
+		return apperr.New("Permission denied")
 	}
 	if err := s.ensureNoActiveRollout(ctx, namespace, name, "Cannot delete application while a rollout is active"); err != nil {
 		return err
@@ -338,7 +337,7 @@ func (s *ApplicationService) DeleteApplication(ctx context.Context, namespace, n
 		}
 		if err := s.runtimeGW.DeleteWorkload(ctx, env, namespace, name); err != nil {
 			slog.Error("Failed to delete K8s resources for application", "namespace", namespace, "app", name, "env", binding.Environment, "error", err)
-			return bizerr.New("Application deletion failed")
+			return apperr.New("Application deletion failed")
 		}
 	}
 	return s.apps.DeleteAggregate(ctx, namespace, name)
@@ -468,7 +467,7 @@ func (s *ApplicationService) UpdateRuntimeSpec(ctx context.Context, namespace, n
 		return err
 	}
 	if !res.ApplicationFound {
-		return bizerr.New("Application not found")
+		return apperr.New("Application not found")
 	}
 	if res.RuntimeSpec != nil {
 		s.applyRuntimeSpecDiffs(ctx, namespace, name, res.RuntimeSpec.EnvironmentConfigs, existingConfigs)
@@ -548,7 +547,7 @@ func (s *ApplicationService) UpdateExpertConfig(ctx context.Context, namespace, 
 	}
 	for _, cfg := range cmd.EnvironmentConfigs {
 		if cfg.ScheduledRestartEnabled && !cronexpr.IsValid(cfg.ScheduledRestartCron) {
-			return bizerr.Newf("Invalid cron expression: %s", cfg.ScheduledRestartCron)
+			return apperr.Newf("Invalid cron expression: %s", cfg.ScheduledRestartCron)
 		}
 	}
 	var existingConfigs []domain.ExpertEnvironmentConfig
@@ -571,7 +570,7 @@ func (s *ApplicationService) UpdateExpertConfig(ctx context.Context, namespace, 
 		return err
 	}
 	if !res.ApplicationFound {
-		return bizerr.New("Application not found")
+		return apperr.New("Application not found")
 	}
 	if res.ExpertConfig != nil {
 		s.applyExpertConfigDiffs(ctx, namespace, name, res.ExpertConfig.EnvironmentConfigs, existingConfigs)
@@ -667,7 +666,7 @@ func (s *ApplicationService) GetServiceConfig(ctx context.Context, namespace, na
 	return app.ServiceConfig, nil
 }
 
-func (s *ApplicationService) FindHostConflict(ctx context.Context, namespace, name, host string) (*port.ServiceHostConflictView, error) {
+func (s *ApplicationService) FindHostConflict(ctx context.Context, namespace, name, host string) (*domain.ServiceHostConflictView, error) {
 	if strings.TrimSpace(host) == "" {
 		return nil, nil
 	}
@@ -678,7 +677,7 @@ func (s *ApplicationService) FindHostConflict(ctx context.Context, namespace, na
 	for _, sc := range configs {
 		for _, ec := range sc.EnvironmentConfigs {
 			if ec.Host == host {
-				return &port.ServiceHostConflictView{
+				return &domain.ServiceHostConflictView{
 					Namespace:       sc.Namespace,
 					ApplicationName: sc.ApplicationName,
 					Environment:     ec.Environment,
@@ -707,14 +706,14 @@ func (s *ApplicationService) UpdateServiceConfig(ctx context.Context, namespace,
 				if governing.Environment != "" {
 					extra = " (its environment is " + governing.Environment + ")"
 				}
-				return bizerr.Newf("Domain %s is not available in environment %s%s", governing.Host, ec.Environment, extra)
+				return apperr.Newf("Domain %s is not available in environment %s%s", governing.Host, ec.Environment, extra)
 			}
 			conflict, err := s.FindHostConflict(ctx, namespace, name, ec.Host)
 			if err != nil {
 				return err
 			}
 			if conflict != nil {
-				return bizerr.Newf("Host %s is already used by environment %s / namespace %s / application %s",
+				return apperr.Newf("Host %s is already used by environment %s / namespace %s / application %s",
 					ec.Host, conflict.Environment, conflict.Namespace, conflict.ApplicationName)
 			}
 		}
@@ -764,7 +763,7 @@ func resolveServiceBasicAuth(existing *domain.ApplicationServiceConfig, requeste
 			continue
 		}
 		if strings.TrimSpace(req.BasicAuthUsername) == "" {
-			return nil, bizerr.Newf("Basic auth username is required for host %s", req.Host)
+			return nil, apperr.Newf("Basic auth username is required for host %s", req.Host)
 		}
 		enabled := true
 		item.BasicAuthEnabled = &enabled
@@ -778,7 +777,7 @@ func resolveServiceBasicAuth(existing *domain.ApplicationServiceConfig, requeste
 		} else {
 			prev := storedHashes[req.Environment+"\n"+req.Host]
 			if strings.TrimSpace(prev) == "" {
-				return nil, bizerr.Newf("Basic auth password is required for host %s", req.Host)
+				return nil, apperr.Newf("Basic auth password is required for host %s", req.Host)
 			}
 			item.BasicAuthPasswordHash = prev
 		}
@@ -788,7 +787,7 @@ func resolveServiceBasicAuth(existing *domain.ApplicationServiceConfig, requeste
 }
 
 // Runtime read/control delegation methods
-func (s *ApplicationService) GetApplicationResources(ctx context.Context, namespace, name, envName string) ([]port.ApplicationResourceView, error) {
+func (s *ApplicationService) GetApplicationResources(ctx context.Context, namespace, name, envName string) ([]domain.ApplicationResourceView, error) {
 	env, err := s.requireEnvironment(ctx, envName)
 	if err != nil {
 		return nil, err
@@ -796,7 +795,7 @@ func (s *ApplicationService) GetApplicationResources(ctx context.Context, namesp
 	return s.expertGW.GetApplicationResources(ctx, env, namespace, name)
 }
 
-func (s *ApplicationService) GetApplicationMetrics(ctx context.Context, namespace, name, envName string) ([]port.PodMetricSnapshot, error) {
+func (s *ApplicationService) GetApplicationMetrics(ctx context.Context, namespace, name, envName string) ([]domain.PodMetricSnapshot, error) {
 	env, err := s.requireEnvironment(ctx, envName)
 	if err != nil {
 		return nil, err
@@ -804,7 +803,7 @@ func (s *ApplicationService) GetApplicationMetrics(ctx context.Context, namespac
 	return s.metricsGW.GetCurrentMetrics(ctx, env, namespace, name)
 }
 
-func (s *ApplicationService) GetApplicationStatus(ctx context.Context, namespace, name, envName string) ([]port.ApplicationPodStatusView, error) {
+func (s *ApplicationService) GetApplicationStatus(ctx context.Context, namespace, name, envName string) ([]domain.ApplicationPodStatusView, error) {
 	env, err := s.requireEnvironment(ctx, envName)
 	if err != nil {
 		return nil, err
@@ -812,7 +811,7 @@ func (s *ApplicationService) GetApplicationStatus(ctx context.Context, namespace
 	return s.runtimeGW.GetPodStatuses(ctx, env, namespace, name)
 }
 
-func (s *ApplicationService) GetApplicationEvents(ctx context.Context, namespace, name, envName string, since *time.Time, limit int) ([]port.ApplicationEventView, error) {
+func (s *ApplicationService) GetApplicationEvents(ctx context.Context, namespace, name, envName string, since *time.Time, limit int) ([]domain.ApplicationEventView, error) {
 	env, err := s.requireEnvironment(ctx, envName)
 	if err != nil {
 		return nil, err
@@ -833,7 +832,7 @@ func (s *ApplicationService) GetCurrentImage(ctx context.Context, namespace, nam
 	return s.runtimeGW.FindCurrentImage(ctx, env, namespace, name)
 }
 
-func (s *ApplicationService) WatchApplicationStatus(ctx context.Context, namespace, name, envName string, sink port.EventStreamSink) (io.Closer, error) {
+func (s *ApplicationService) WatchApplicationStatus(ctx context.Context, namespace, name, envName string, sink domain.EventStreamSink) (io.Closer, error) {
 	env, err := s.requireEnvironment(ctx, envName)
 	if err != nil {
 		return nil, err
@@ -841,7 +840,7 @@ func (s *ApplicationService) WatchApplicationStatus(ctx context.Context, namespa
 	return s.runtimeGW.WatchPodStatuses(ctx, env, namespace, name, sink)
 }
 
-func (s *ApplicationService) StreamPodLog(ctx context.Context, namespace, podName, envName, lastEventID string, sink port.EventStreamSink) (io.Closer, error) {
+func (s *ApplicationService) StreamPodLog(ctx context.Context, namespace, podName, envName, lastEventID string, sink domain.EventStreamSink) (io.Closer, error) {
 	env, err := s.requireEnvironment(ctx, envName)
 	if err != nil {
 		return nil, err
@@ -855,15 +854,15 @@ func (s *ApplicationService) DownloadPodLog(ctx context.Context, namespace, podN
 		return err
 	}
 	if !since.IsZero() && !until.IsZero() && until.Before(since) {
-		return bizerr.New("Log window end is before its start")
+		return apperr.New("Log window end is before its start")
 	}
 	return s.podLogGW.Download(ctx, env, namespace, podName, since, until, output)
 }
 
-func (s *ApplicationService) GetPodLogRetention(ctx context.Context, namespace, podName, envName string) (port.PodLogRetention, error) {
+func (s *ApplicationService) GetPodLogRetention(ctx context.Context, namespace, podName, envName string) (domain.PodLogRetention, error) {
 	env, err := s.requireEnvironment(ctx, envName)
 	if err != nil {
-		return port.PodLogRetention{}, err
+		return domain.PodLogRetention{}, err
 	}
 	return s.podLogGW.Retention(ctx, env, namespace, podName), nil
 }
@@ -876,7 +875,7 @@ func (s *ApplicationService) RestartPod(ctx context.Context, namespace, name, po
 	return s.runtimeGW.RestartPod(ctx, env, namespace, podName)
 }
 
-func (s *ApplicationService) GetClusterDomain(ctx context.Context, namespace, name, envName string) (*port.ClusterDomainView, error) {
+func (s *ApplicationService) GetClusterDomain(ctx context.Context, namespace, name, envName string) (*domain.ClusterDomainView, error) {
 	env, err := s.requireEnvironment(ctx, envName)
 	if err != nil {
 		return nil, nil
@@ -904,7 +903,7 @@ func (s *ApplicationService) GetClusterDomain(ctx context.Context, namespace, na
 			external = append(external, scheme+"://"+ec.Host)
 		}
 	}
-	return &port.ClusterDomainView{
+	return &domain.ClusterDomainView{
 		InternalDomain:  internalDomain,
 		ExternalDomains: external,
 	}, nil
@@ -916,7 +915,7 @@ func (s *ApplicationService) requireAggregate(ctx context.Context, namespace, na
 		return nil, err
 	}
 	if app == nil {
-		return nil, bizerr.New("Application not found")
+		return nil, apperr.New("Application not found")
 	}
 	return app, nil
 }
@@ -927,7 +926,7 @@ func (s *ApplicationService) requireEnvironment(ctx context.Context, envName str
 		return nil, err
 	}
 	if env == nil {
-		return nil, bizerr.Newf("Environment not found: %s", envName)
+		return nil, apperr.Newf("Environment not found: %s", envName)
 	}
 	return env, nil
 }
@@ -938,7 +937,7 @@ func (s *ApplicationService) ensureNoActiveRollout(ctx context.Context, namespac
 		return err
 	}
 	if active {
-		return bizerr.New(msg)
+		return apperr.New(msg)
 	}
 	return nil
 }
@@ -952,7 +951,7 @@ func (s *ApplicationService) normalizeOwner(ctx context.Context, owner string) (
 		return "", err
 	}
 	if u == nil {
-		return "", bizerr.New("Owner user not found")
+		return "", apperr.New("Owner user not found")
 	}
 	return owner, nil
 }
@@ -988,7 +987,7 @@ func (s *ApplicationService) normalizeCollaborators(ctx context.Context, collabs
 		}
 	}
 	if len(missing) > 0 {
-		return nil, bizerr.Newf("Collaborator user not found: %s", strings.Join(missing, ", "))
+		return nil, apperr.Newf("Collaborator user not found: %s", strings.Join(missing, ", "))
 	}
 	return distinct, nil
 }
@@ -996,32 +995,32 @@ func (s *ApplicationService) normalizeCollaborators(ctx context.Context, collabs
 // --- ConfigMapService ---
 
 type ConfigMapService struct {
-	envs    port.EnvironmentRepository
-	gateway port.ConfigMapGateway
+	envs    EnvironmentRepository
+	gateway ConfigMapGateway
 }
 
-func NewConfigMapService(envs port.EnvironmentRepository, gw port.ConfigMapGateway) *ConfigMapService {
+func NewConfigMapService(envs EnvironmentRepository, gw ConfigMapGateway) *ConfigMapService {
 	return &ConfigMapService{envs: envs, gateway: gw}
 }
 
-func (s *ConfigMapService) GetConfigMaps(ctx context.Context, namespace, appName, envName string) ([]port.ConfigMapItem, error) {
+func (s *ConfigMapService) GetConfigMaps(ctx context.Context, namespace, appName, envName string) ([]domain.ConfigMapItem, error) {
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil {
 		return nil, err
 	}
 	if env == nil {
-		return nil, bizerr.Newf("Environment not found: %s", envName)
+		return nil, apperr.Newf("Environment not found: %s", envName)
 	}
 	return s.gateway.GetConfigMaps(ctx, env, namespace, appName)
 }
 
-func (s *ConfigMapService) UpdateConfigMap(ctx context.Context, namespace, appName, envName string, items []port.UpdateConfigMapCommand) error {
+func (s *ConfigMapService) UpdateConfigMap(ctx context.Context, namespace, appName, envName string, items []domain.UpdateConfigMapCommand) error {
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil {
 		return err
 	}
 	if env == nil {
-		return bizerr.Newf("Environment not found: %s", envName)
+		return apperr.Newf("Environment not found: %s", envName)
 	}
 	return s.gateway.UpdateConfigMap(ctx, env, namespace, appName, items)
 }
@@ -1029,27 +1028,27 @@ func (s *ConfigMapService) UpdateConfigMap(ctx context.Context, namespace, appNa
 // --- NamespaceMigrationService ---
 
 type NamespaceMigrationService struct {
-	apps       port.ApplicationRepository
-	pipelines  port.PipelineRepository
-	envs       port.EnvironmentRepository
-	namespaces port.NamespaceRepository
-	domains    port.DomainRepository
+	apps       ApplicationRepository
+	pipelines  PipelineRepository
+	envs       EnvironmentRepository
+	namespaces NamespaceRepository
+	domains    DomainRepository
 	users      *UserService
-	runtimeGW  port.ApplicationRuntimeGateway
-	cmGW       port.ConfigMapGateway
-	deployer   port.ArtifactDeploymentExecutor
+	runtimeGW  ApplicationRuntimeGateway
+	cmGW       ConfigMapGateway
+	deployer   ArtifactDeploymentExecutor
 }
 
 func NewNamespaceMigrationService(
-	apps port.ApplicationRepository,
-	pipelines port.PipelineRepository,
-	envs port.EnvironmentRepository,
-	namespaces port.NamespaceRepository,
-	domains port.DomainRepository,
+	apps ApplicationRepository,
+	pipelines PipelineRepository,
+	envs EnvironmentRepository,
+	namespaces NamespaceRepository,
+	domains DomainRepository,
 	users *UserService,
-	runtimeGW port.ApplicationRuntimeGateway,
-	cmGW port.ConfigMapGateway,
-	deployer port.ArtifactDeploymentExecutor,
+	runtimeGW ApplicationRuntimeGateway,
+	cmGW ConfigMapGateway,
+	deployer ArtifactDeploymentExecutor,
 ) *NamespaceMigrationService {
 	return &NamespaceMigrationService{
 		apps:       apps,
@@ -1064,20 +1063,20 @@ func NewNamespaceMigrationService(
 	}
 }
 
-func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namespace, name, targetNamespace, currentUserID string) (*port.NamespaceMigrationResult, error) {
+func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namespace, name, targetNamespace, currentUserID string) (*domain.NamespaceMigrationResult, error) {
 	target := strings.TrimSpace(targetNamespace)
 	if target == "" {
-		return nil, bizerr.New("Target namespace is required")
+		return nil, apperr.New("Target namespace is required")
 	}
 	if target == namespace {
-		return nil, bizerr.New("Target namespace must be different from the current namespace")
+		return nil, apperr.New("Target namespace must be different from the current namespace")
 	}
 	app, err := s.apps.FindAggregate(ctx, namespace, name)
 	if err != nil {
 		return nil, err
 	}
 	if app == nil {
-		return nil, bizerr.New("Application not found")
+		return nil, apperr.New("Application not found")
 	}
 	u, err := s.users.FindByID(ctx, currentUserID)
 	if err != nil {
@@ -1085,35 +1084,35 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 	}
 	isAdmin := u != nil && u.Role == domain.UserRoleAdmin
 	if !isAdmin && currentUserID != app.Owner {
-		return nil, bizerr.New("Permission denied")
+		return nil, apperr.New("Permission denied")
 	}
 	targetNS, err := s.namespaces.FindByName(ctx, target)
 	if err != nil {
 		return nil, err
 	}
 	if targetNS == nil {
-		return nil, bizerr.Newf("Target namespace not found: %s", target)
+		return nil, apperr.Newf("Target namespace not found: %s", target)
 	}
 	conflict, err := s.apps.FindAggregate(ctx, target, name)
 	if err != nil {
 		return nil, err
 	}
 	if conflict != nil {
-		return nil, bizerr.Newf("An application named %s already exists in namespace %s", name, target)
+		return nil, apperr.Newf("An application named %s already exists in namespace %s", name, target)
 	}
 	active, err := s.pipelines.ExistsByAppAndStatusIn(ctx, namespace, name, domain.ActivePipelineStatuses())
 	if err != nil {
 		return nil, err
 	}
 	if active {
-		return nil, bizerr.New("Application is being deployed")
+		return nil, apperr.New("Application is being deployed")
 	}
 
 	type migrationPlan struct {
 		envName string
 		env     *domain.Environment
 		image   string
-		cmItems []port.ConfigMapItem
+		cmItems []domain.ConfigMapItem
 	}
 	var plans []migrationPlan
 	migratedEnvs := []string{}
@@ -1155,9 +1154,9 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 	allDomains, _ := s.domains.FindAll(ctx)
 
 	for _, plan := range plans {
-		cmds := make([]port.UpdateConfigMapCommand, 0, len(plan.cmItems))
+		cmds := make([]domain.UpdateConfigMapCommand, 0, len(plan.cmItems))
 		for _, item := range plan.cmItems {
-			cmds = append(cmds, port.UpdateConfigMapCommand{
+			cmds = append(cmds, domain.UpdateConfigMapCommand{
 				Key: item.Key, Value: item.Value, Secret: item.Secret,
 				MountPath: item.MountPath, Group: item.Group, Comment: item.Comment,
 			})
@@ -1194,7 +1193,7 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 		migratedEnvs = append(migratedEnvs, plan.envName)
 	}
 
-	return &port.NamespaceMigrationResult{
+	return &domain.NamespaceMigrationResult{
 		SourceNamespace:      namespace,
 		TargetNamespace:      target,
 		MigratedEnvironments: migratedEnvs,
@@ -1205,11 +1204,11 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 // --- IndexService ---
 
 type IndexService struct {
-	apps      port.ApplicationRepository
-	pipelines port.PipelineRepository
+	apps      ApplicationRepository
+	pipelines PipelineRepository
 }
 
-func NewIndexService(apps port.ApplicationRepository, pipelines port.PipelineRepository) *IndexService {
+func NewIndexService(apps ApplicationRepository, pipelines PipelineRepository) *IndexService {
 	return &IndexService{apps: apps, pipelines: pipelines}
 }
 

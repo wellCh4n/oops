@@ -5,10 +5,9 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 // PrometheusPodMetricHistoryProvider reads the usage curves from an environment's
@@ -27,10 +26,10 @@ func (p *PrometheusPodMetricHistoryProvider) IsEnabled() bool {
 	return backendConfigured(p.history.Backend)
 }
 
-func (p *PrometheusPodMetricHistoryProvider) Query(ctx context.Context, env *domain.Environment, namespace, appName string, startMillis, endMillis int64, stepSeconds int, agg domain.MetricAggregation) ([]port.PodMetricSeries, error) {
+func (p *PrometheusPodMetricHistoryProvider) Query(ctx context.Context, env *domain.Environment, namespace, appName string, startMillis, endMillis int64, stepSeconds int, agg domain.MetricAggregation) ([]domain.PodMetricSeries, error) {
 	backend := p.history.Backend
 	if !backendConfigured(backend) {
-		return nil, bizerr.MonitoringNotAvailable()
+		return nil, apperr.MonitoringNotAvailable()
 	}
 	startSeconds := startMillis / 1000
 	endSeconds := endMillis / 1000
@@ -133,8 +132,8 @@ func parseMatrix(body string) (map[string][][2]float64, error) {
 
 // mergeSeries zips the two independently-queried metrics back together. A point
 // missing from either side is dropped rather than shown as zero.
-func mergeSeries(cpu, memory map[string][][2]float64) []port.PodMetricSeries {
-	series := make([]port.PodMetricSeries, 0, len(cpu))
+func mergeSeries(cpu, memory map[string][][2]float64) []domain.PodMetricSeries {
+	series := make([]domain.PodMetricSeries, 0, len(cpu))
 	for podName, cpuPoints := range cpu {
 		memoryPoints, ok := memory[podName]
 		if !ok {
@@ -144,20 +143,20 @@ func mergeSeries(cpu, memory map[string][][2]float64) []port.PodMetricSeries {
 		for _, point := range memoryPoints {
 			memoryByTimestamp[int64(point[0])] = int64(point[1])
 		}
-		points := make([]port.PodMetricPoint, 0, len(cpuPoints))
+		points := make([]domain.PodMetricPoint, 0, len(cpuPoints))
 		for _, point := range cpuPoints {
 			memoryBytes, found := memoryByTimestamp[int64(point[0])]
 			if !found {
 				continue
 			}
-			points = append(points, port.PodMetricPoint{
+			points = append(points, domain.PodMetricPoint{
 				Timestamp:   int64(point[0]) * 1000,
 				CPUMillis:   int64(math.Round(point[1])),
 				MemoryBytes: memoryBytes,
 			})
 		}
 		if len(points) > 0 {
-			series = append(series, port.PodMetricSeries{PodName: podName, Points: points})
+			series = append(series, domain.PodMetricSeries{PodName: podName, Points: points})
 		}
 	}
 	return series

@@ -17,7 +17,6 @@ import (
 
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func TestNodeAndPodMetrics(t *testing.T) {
@@ -80,7 +79,7 @@ func TestIDE(t *testing.T) {
 	check(t, e)
 	equal(t, cm.Data["settings.json"], defaults.Settings)
 	b := &domain.ApplicationBuildConfig{SourceConfig: domain.NewGitSourceConfig("https://git/repo")}
-	id, e := g.Create(ctx, "team", "shop", env, &domain.Application{Name: "shop"}, b, port.CreateIDECommand{
+	id, e := g.Create(ctx, "team", "shop", env, &domain.Application{Name: "shop"}, b, domain.CreateIDECommand{
 		Name:       "workspace",
 		Branch:     "main",
 		Settings:   `{"theme":"a'b"}`,
@@ -110,7 +109,7 @@ func TestSandbox(t *testing.T) {
 	g, env, c := setup(t)
 	gw := NewSandboxGateway(g)
 	ctx := t.Context()
-	s := port.PersistentSandboxSpec{
+	s := domain.PersistentSandboxSpec{
 		SandboxID:       "box",
 		Image:           "alpine-mate",
 		Name:            "desktop",
@@ -143,7 +142,7 @@ func TestSandbox(t *testing.T) {
 	equal(t, builtin, false)
 	equal(t, custom.Labels[sandboxImage], "python_3.12-slim")
 	equal(t, strings.Contains(custom.Spec.Template.Spec.Containers[0].Command[2], "sleep infinity"), true)
-	job, e := sandboxJob("work", port.SandboxJobSpec{
+	job, e := sandboxJob("work", domain.SandboxJobSpec{
 		Image:                   "alpine",
 		Command:                 "echo $(date)",
 		TimeoutSeconds:          60,
@@ -171,7 +170,7 @@ func TestGitCredentialAndFilesystem(t *testing.T) {
 	equal(t, apierrors.IsNotFound(e), true)
 	entries, e := parseDirectory("/app", "LF\t123\tB\nD\t0\tZ\nLD\t0\ta\nF\tbad\tx\n")
 	check(t, e)
-	equal(t, entries[0].Type, port.PodFileTypeSymlinkDirectory)
+	equal(t, entries[0].Type, domain.PodFileTypeSymlinkDirectory)
 	equal(t, entries[0].Path, "/app/a")
 	equal(t, *entries[2].Size, 123)
 	equal(t, entries[3].Size, nil)

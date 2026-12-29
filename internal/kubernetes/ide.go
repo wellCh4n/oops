@@ -18,12 +18,11 @@ import (
 	"github.com/wellch4n/oops/assets"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func resourceID() string { return crypto.NewNanoID() }
 
-func (g *Gateway) GetDefaultIDEConfig(ctx context.Context, env *domain.Environment) (*port.IDEConfig, error) {
+func (g *Gateway) GetDefaultIDEConfig(ctx context.Context, env *domain.Environment) (*domain.IDEConfig, error) {
 	raw, e := assets.FS.ReadFile("ide-default-config.json")
 	if e != nil {
 		return nil, e
@@ -35,7 +34,7 @@ func (g *Gateway) GetDefaultIDEConfig(ctx context.Context, env *domain.Environme
 	if e = json.Unmarshal(raw, &defaults); e != nil {
 		return nil, e
 	}
-	dto := &port.IDEConfig{
+	dto := &domain.IDEConfig{
 		Settings:   jsonString(defaults.Settings),
 		Env:        defaults.Env,
 		Extensions: defaults.Extensions,
@@ -61,7 +60,7 @@ func (g *Gateway) GetDefaultIDEConfig(ctx context.Context, env *domain.Environme
 	vars, b := cm.Data[".env"]
 	extensions, d := cm.Data["extensions"]
 	if a && b && d {
-		return &port.IDEConfig{Settings: settings, Env: vars, Extensions: extensions}, nil
+		return &domain.IDEConfig{Settings: settings, Env: vars, Extensions: extensions}, nil
 	}
 	cm.Data["settings.json"] = dto.Settings
 	cm.Data[".env"] = dto.Env
@@ -70,7 +69,7 @@ func (g *Gateway) GetDefaultIDEConfig(ctx context.Context, env *domain.Environme
 	return dto, e
 }
 
-func (g *Gateway) Create(ctx context.Context, namespace, appName string, env *domain.Environment, app *domain.Application, b *domain.ApplicationBuildConfig, req port.CreateIDECommand) (string, error) {
+func (g *Gateway) Create(ctx context.Context, namespace, appName string, env *domain.Environment, app *domain.Application, b *domain.ApplicationBuildConfig, req domain.CreateIDECommand) (string, error) {
 	fetch, e := gitFetch(g.Config.Pipeline.Image.Clone, b.Repository(), req.Branch, false)
 	if e != nil {
 		return "", e
@@ -184,8 +183,8 @@ func (g *Gateway) Delete(ctx context.Context, env *domain.Environment, name stri
 	return g.DeleteWorkload(ctx, env, env.WorkNamespace, name)
 }
 
-func (g *Gateway) List(ctx context.Context, env *domain.Environment, appName string) ([]port.IDEView, error) {
-	out := []port.IDEView{}
+func (g *Gateway) List(ctx context.Context, env *domain.Environment, appName string) ([]domain.IDEView, error) {
+	out := []domain.IDEView{}
 	if env == nil {
 		return out, nil
 	}
@@ -199,7 +198,7 @@ func (g *Gateway) List(ctx context.Context, env *domain.Environment, appName str
 	}
 	slices.SortFunc(list.Items, func(a, b apps.StatefulSet) int { return b.CreationTimestamp.Time.Compare(a.CreationTimestamp.Time) })
 	for _, s := range list.Items {
-		out = append(out, port.IDEView{
+		out = append(out, domain.IDEView{
 			ID:        s.Name,
 			Name:      cmp.Or(s.Annotations["oops.ide.name"], s.Name),
 			Host:      s.Name + "." + g.Config.IDE.Domain,

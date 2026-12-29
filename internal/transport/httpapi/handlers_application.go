@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
-	"github.com/wellch4n/oops/internal/port"
+	"github.com/wellch4n/oops/internal/apperr"
+	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/service"
 )
 
@@ -317,7 +317,7 @@ func (h *Handler) getApplicationStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) watchApplicationStatus(w http.ResponseWriter, r *http.Request) {
-	serveSSE(w, r, func(sink port.EventStreamSink) (io.Closer, error) {
+	serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
 		return h.deps.Applications.WatchApplicationStatus(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"), queryString(r, "environment"), sink)
 	})
 }
@@ -325,7 +325,7 @@ func (h *Handler) watchApplicationStatus(w http.ResponseWriter, r *http.Request)
 func (h *Handler) getApplicationEvents(w http.ResponseWriter, r *http.Request) {
 	since, err := parseOptionalInstant(queryString(r, "since"))
 	if err != nil {
-		writeError(w, bizerr.New("Invalid since timestamp"))
+		writeError(w, apperr.New("Invalid since timestamp"))
 		return
 	}
 	limit := 0
@@ -350,7 +350,7 @@ func (h *Handler) getCurrentImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) streamPodLog(w http.ResponseWriter, r *http.Request) {
-	serveSSE(w, r, func(sink port.EventStreamSink) (io.Closer, error) {
+	serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
 		return h.deps.Applications.StreamPodLog(r.Context(), urlParam(r, "namespace"), urlParam(r, "pod"), queryString(r, "environment"), r.Header.Get("Last-Event-ID"), sink)
 	})
 }
@@ -358,12 +358,12 @@ func (h *Handler) streamPodLog(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) downloadPodLog(w http.ResponseWriter, r *http.Request) {
 	since, err := parseOptionalInstant(queryString(r, "since"))
 	if err != nil {
-		writeError(w, bizerr.New("Invalid since timestamp"))
+		writeError(w, apperr.New("Invalid since timestamp"))
 		return
 	}
 	until, err := parseOptionalInstant(queryString(r, "until"))
 	if err != nil {
-		writeError(w, bizerr.New("Invalid until timestamp"))
+		writeError(w, apperr.New("Invalid until timestamp"))
 		return
 	}
 	pod := urlParam(r, "pod")

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
 )
@@ -114,7 +114,7 @@ func TestReportsMonitoringAsUnavailableWhenNoBackendIsConfigured(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected monitoring not available")
 	}
-	if !bizerr.IsCode(err, bizerr.CodeMonitoringNotAvailable) {
+	if !apperr.IsCode(err, apperr.CodeMonitoringNotAvailable) {
 		t.Fatalf("error = %v", err)
 	}
 }

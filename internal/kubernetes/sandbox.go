@@ -15,9 +15,8 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 const (
@@ -73,7 +72,7 @@ func sandboxPod(image string, env map[string]string, spec domain.RuntimeEnvironm
 	return v1.PodSpec{Containers: []v1.Container{c}, ImagePullSecrets: []v1.LocalObjectReference{{Name: "dockerhub"}}}, nil
 }
 
-func persistentSet(ns string, s port.PersistentSandboxSpec) (*apps.StatefulSet, bool, error) {
+func persistentSet(ns string, s domain.PersistentSandboxSpec) (*apps.StatefulSet, bool, error) {
 	m := metadata(ns, sandboxPrefix+s.SandboxID)
 	m.Labels = sandboxLabels(s.SandboxID, "persistent", s.CreatedByUserID, s.Image)
 	m.Annotations = map[string]string{
@@ -178,7 +177,7 @@ func sandboxInstance(ctx context.Context, c *ClientBundle, env *domain.Environme
 	}, nil
 }
 
-func (g *SandboxGateway) CreatePersistent(ctx context.Context, env *domain.Environment, s port.PersistentSandboxSpec) (*domain.SandboxInstance, error) {
+func (g *SandboxGateway) CreatePersistent(ctx context.Context, env *domain.Environment, s domain.PersistentSandboxSpec) (*domain.SandboxInstance, error) {
 	c, e := g.gateway.client(env)
 	if e != nil {
 		return nil, e
@@ -190,7 +189,7 @@ func (g *SandboxGateway) CreatePersistent(ctx context.Context, env *domain.Envir
 	api := c.Kube.AppsV1().StatefulSets(env.WorkNamespace)
 	created, e := api.Create(ctx, set, meta.CreateOptions{})
 	if e != nil {
-		return nil, bizerr.Wrap("Failed to create sandbox: "+e.Error(), e)
+		return nil, apperr.Wrap("Failed to create sandbox: "+e.Error(), e)
 	}
 	if builtin {
 		if e = applyService(ctx, c, created, []v1.ServicePort{portSpec("http", 3000, 3000), portSpec("https", 3001, 3001)}); e != nil {

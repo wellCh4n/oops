@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/cronexpr"
 	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/service"
@@ -66,7 +66,7 @@ func (h *Handler) externalProviders(w http.ResponseWriter, _ *http.Request) {
 
 func (h *Handler) externalRedirect(w http.ResponseWriter, r *http.Request) {
 	if h.deps.ExternalAccounts == nil {
-		writeError(w, bizerr.New("External login is not available"))
+		writeError(w, apperr.New("External login is not available"))
 		return
 	}
 	url, err := h.deps.ExternalAccounts.GetLoginURL(urlParam(r, "provider"))
@@ -79,7 +79,7 @@ func (h *Handler) externalRedirect(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) externalCallback(w http.ResponseWriter, r *http.Request) {
 	if h.deps.ExternalAccounts == nil {
-		writeError(w, bizerr.New("External login is not available"))
+		writeError(w, apperr.New("External login is not available"))
 		return
 	}
 	token, err := h.deps.ExternalAccounts.Authenticate(r.Context(), urlParam(r, "provider"), queryString(r, "code"))

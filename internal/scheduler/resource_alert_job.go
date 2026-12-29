@@ -7,35 +7,34 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/k8smeta"
-	"github.com/wellch4n/oops/internal/port"
 	"github.com/wellch4n/oops/internal/service"
 )
 
 const ResourceAlertLockName = "oops:job:resource-alert"
 
 type ResourceAlertScanJob struct {
-	apps       port.ApplicationRepository
-	envs       port.EnvironmentRepository
-	alertStore port.AlertStateRepository
-	probe      port.ResourceAlertProbe
+	apps       ApplicationStore
+	envs       EnvironmentStore
+	alertStore AlertStateStore
+	probe      ResourceAlertProbe
 	cfg        config.MetricsAlertConfig
-	locks      port.NamedLockRegistry
+	locks      NamedLockRegistry
 	notifier   *service.Notifier
 
 	inProgress atomic.Bool
 }
 
 func NewResourceAlertScanJob(
-	apps port.ApplicationRepository,
-	envs port.EnvironmentRepository,
-	alertStore port.AlertStateRepository,
-	probe port.ResourceAlertProbe,
+	apps ApplicationStore,
+	envs EnvironmentStore,
+	alertStore AlertStateStore,
+	probe ResourceAlertProbe,
 	cfg config.MetricsAlertConfig,
-	locks port.NamedLockRegistry,
+	locks NamedLockRegistry,
 	notifier *service.Notifier,
 ) *ResourceAlertScanJob {
 	return &ResourceAlertScanJob{
@@ -149,7 +148,7 @@ func (j *ResourceAlertScanJob) Scan(ctx context.Context) {
 				target:            t,
 				firingPods:        pods,
 				err:               err,
-				monitoringMissing: bizerr.IsCode(err, bizerr.CodeMonitoringNotAvailable),
+				monitoringMissing: apperr.IsCode(err, apperr.CodeMonitoringNotAvailable),
 			}
 		}(i, target)
 	}

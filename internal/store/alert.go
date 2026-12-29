@@ -9,10 +9,7 @@ import (
 
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
-
-var _ port.AlertStateRepository = (*AlertStateRepository)(nil)
 
 type AlertStateRepository struct{ db *sql.DB }
 

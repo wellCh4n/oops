@@ -6,10 +6,7 @@ import (
 
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
-
-var _ port.EnvironmentRepository = (*EnvironmentRepository)(nil)
 
 type EnvironmentRepository struct {
 	db     *sql.DB
@@ -19,8 +16,6 @@ type EnvironmentRepository struct {
 func NewEnvironmentRepository(db *sql.DB, cipher *crypto.Cipher) *EnvironmentRepository {
 	return &EnvironmentRepository{db, cipher}
 }
-
-var _ port.DomainRepository = (*DomainRepository)(nil)
 
 type DomainRepository struct {
 	db     *sql.DB

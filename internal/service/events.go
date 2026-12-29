@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 type PipelineNotificationType string
@@ -154,10 +153,10 @@ func (n *Notifier) handlePipelineNotification(ctx context.Context, event Pipelin
 	if event.DeployMode != "" {
 		modeStr = string(event.DeployMode)
 	}
-	msg := port.ExternalUserMessage{
+	msg := domain.ExternalUserMessage{
 		Title: "Oops 发布通知｜" + resolveNotificationTitle(event.Type),
 		Level: resolveNotificationLevel(event.Type),
-		Facts: []port.ExternalUserFact{
+		Facts: []domain.ExternalUserFact{
 			{Label: "操作人", Value: valueOrDash(operatorName)},
 			{Label: "应用", Value: event.Namespace + "/" + event.ApplicationName},
 			{Label: "环境", Value: valueOrDash(event.Environment)},
@@ -189,31 +188,31 @@ func (n *Notifier) handleApplicationAlert(ctx context.Context, event Application
 		metricLabel = "内存"
 	}
 	var title, detail string
-	var level port.ExternalMessageLevel
+	var level domain.ExternalMessageLevel
 	if event.Type == AlertFiring {
 		title = fmt.Sprintf("Oops 资源告警｜%s 使用率持续偏高", metricLabel)
-		level = port.MessageLevelError
+		level = domain.MessageLevelError
 		detail = fmt.Sprintf("%s 使用率连续 %d 分钟超过 %d%%，受影响 Pod：%s",
 			metricLabel, event.SustainedMinutes, event.ThresholdPercent, strings.Join(event.OffendingPods, ", "))
 	} else {
 		title = fmt.Sprintf("Oops 资源告警恢复｜%s 使用率已恢复正常", metricLabel)
-		level = port.MessageLevelSuccess
+		level = domain.MessageLevelSuccess
 		detail = fmt.Sprintf("%s 使用率已回落至阈值 %d%% 以下。", metricLabel, event.ThresholdPercent)
 	}
 	timeStr := "-"
 	if !event.OccurredAt.IsZero() {
 		timeStr = event.OccurredAt.Format("2006-01-02 15:04:05")
 	}
-	facts := []port.ExternalUserFact{
+	facts := []domain.ExternalUserFact{
 		{Label: "应用", Value: event.Namespace + "/" + event.ApplicationName},
 		{Label: "环境", Value: valueOrDash(event.Environment)},
 		{Label: "指标", Value: metricLabel},
 		{Label: "时间", Value: timeStr},
 	}
 	if len(event.OffendingPods) > 0 {
-		facts = append(facts, port.ExternalUserFact{Label: "Pod", Value: strings.Join(event.OffendingPods, ", ")})
+		facts = append(facts, domain.ExternalUserFact{Label: "Pod", Value: strings.Join(event.OffendingPods, ", ")})
 	}
-	n.externalMessages.SendToUser(ctx, event.OwnerUserID, port.ExternalUserMessage{
+	n.externalMessages.SendToUser(ctx, event.OwnerUserID, domain.ExternalUserMessage{
 		Title:  title,
 		Level:  level,
 		Facts:  facts,
@@ -224,8 +223,8 @@ func (n *Notifier) handleApplicationAlert(ctx context.Context, event Application
 // HandleExternalUserDeactivated disables the corresponding OOPS user synchronously on inbound deactivation events.
 func HandleExternalUserDeactivated(
 	ctx context.Context,
-	event port.ExternalUserDeactivatedEvent,
-	extRepo port.ExternalAccountRepository,
+	event domain.ExternalUserDeactivatedEvent,
+	extRepo ExternalAccountRepository,
 	users *UserService,
 ) {
 	slog.Info("Received external user deactivation event",
@@ -282,18 +281,18 @@ func resolveNotificationTitle(t PipelineNotificationType) string {
 	}
 }
 
-func resolveNotificationLevel(t PipelineNotificationType) port.ExternalMessageLevel {
+func resolveNotificationLevel(t PipelineNotificationType) domain.ExternalMessageLevel {
 	switch t {
 	case NotifySucceeded:
-		return port.MessageLevelSuccess
+		return domain.MessageLevelSuccess
 	case NotifyFailed:
-		return port.MessageLevelError
+		return domain.MessageLevelError
 	case NotifyBuildSucceeded, NotifyRolloutPaused:
-		return port.MessageLevelWarning
+		return domain.MessageLevelWarning
 	case NotifyStopped:
-		return port.MessageLevelNeutral
+		return domain.MessageLevelNeutral
 	default:
-		return port.MessageLevelInfo
+		return domain.MessageLevelInfo
 	}
 }
 

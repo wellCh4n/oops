@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 )
 
 type Domain struct {
@@ -37,13 +37,13 @@ func NormalizeDomainHost(host string) string {
 // ValidateDomainHost enforces lowercase valid DNS host format.
 func ValidateDomainHost(host string) error {
 	if strings.TrimSpace(host) == "" {
-		return bizerr.New("Domain host is required")
+		return apperr.New("Domain host is required")
 	}
 	if host != strings.ToLower(host) {
-		return bizerr.Newf("Domain must be lowercase: %s", host)
+		return apperr.Newf("Domain must be lowercase: %s", host)
 	}
 	if !domainHostPattern.MatchString(host) {
-		return bizerr.Newf("Invalid domain format: %s", host)
+		return apperr.Newf("Invalid domain format: %s", host)
 	}
 	return nil
 }

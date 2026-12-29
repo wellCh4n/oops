@@ -13,13 +13,12 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 const expiredLogs = "Logs expired: the build job has been cleaned up"
 
-func steps(names []string, p *v1.Pod) port.PipelineStepsSnapshot {
-	out := port.PipelineStepsSnapshot{Phase: "Pending", Steps: make([]port.PipelineStepStatus, 0, len(names))}
+func steps(names []string, p *v1.Pod) domain.PipelineStepsSnapshot {
+	out := domain.PipelineStepsSnapshot{Phase: "Pending", Steps: make([]domain.PipelineStepStatus, 0, len(names))}
 	states := map[string]v1.ContainerState{}
 	if p != nil {
 		if p.Status.Phase != "" {
@@ -30,7 +29,7 @@ func steps(names []string, p *v1.Pod) port.PipelineStepsSnapshot {
 		}
 	}
 	for _, name := range names {
-		step := port.PipelineStepStatus{Name: name, State: "PENDING"}
+		step := domain.PipelineStepStatus{Name: name, State: "PENDING"}
 		state := states[name]
 		switch {
 		case state.Terminated != nil:
@@ -113,7 +112,7 @@ func (g *Gateway) watchBuild(ctx context.Context, p *domain.Pipeline, env *domai
 	})
 }
 
-func (g *Gateway) WatchSteps(ctx context.Context, p *domain.Pipeline, env *domain.Environment, sink port.EventStreamSink) (io.Closer, error) {
+func (g *Gateway) WatchSteps(ctx context.Context, p *domain.Pipeline, env *domain.Environment, sink domain.EventStreamSink) (io.Closer, error) {
 	return runStream(ctx, sink, true, func(ctx context.Context) error {
 		names, e := g.buildSteps(ctx, p, env)
 		if e != nil {
@@ -142,7 +141,7 @@ func waitFor(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func (g *Gateway) StreamContainerLog(ctx context.Context, p *domain.Pipeline, env *domain.Environment, container, id string, sink port.EventStreamSink) (io.Closer, error) {
+func (g *Gateway) StreamContainerLog(ctx context.Context, p *domain.Pipeline, env *domain.Environment, container, id string, sink domain.EventStreamSink) (io.Closer, error) {
 	return runStream(ctx, sink, true, func(ctx context.Context) error {
 		names, e := g.buildSteps(ctx, p, env)
 		if e != nil {

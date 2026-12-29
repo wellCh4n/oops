@@ -16,7 +16,6 @@ import (
 	"k8s.io/client-go/tools/cache"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func TestInformerReadConsistency(t *testing.T) {
@@ -71,8 +70,8 @@ func TestInformerReadConsistency(t *testing.T) {
 	check(t, e)
 	statuses, e := g.GetStatuses(ctx, env, []string{"cached", "fresh"})
 	check(t, e)
-	equal(t, statuses["cached"], port.PipelineJobStatusSucceeded)
-	equal(t, statuses["fresh"], port.PipelineJobStatusRunning)
+	equal(t, statuses["cached"], domain.PipelineJobStatusSucceeded)
+	equal(t, statuses["fresh"], domain.PipelineJobStatusRunning)
 }
 func TestApplicationEvents(t *testing.T) {
 	now := time.Now().Truncate(time.Second)

@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 )
 
 const MaxResourceNameLength = 24
@@ -18,13 +18,13 @@ var (
 // CheckResourceName validates a Kubernetes-compatible OOPS application/namespace name.
 func CheckResourceName(name string) error {
 	if strings.TrimSpace(name) == "" {
-		return bizerr.New("Name cannot be empty")
+		return apperr.New("Name cannot be empty")
 	}
 	if len(name) > MaxResourceNameLength {
-		return bizerr.Newf("Name cannot exceed %d characters", MaxResourceNameLength)
+		return apperr.Newf("Name cannot exceed %d characters", MaxResourceNameLength)
 	}
 	if !validNamePattern.MatchString(name) {
-		return bizerr.New("Name must contain only lowercase letters, digits, and hyphens, start with a lowercase letter, and end with a letter or digit")
+		return apperr.New("Name must contain only lowercase letters, digits, and hyphens, start with a lowercase letter, and end with a letter or digit")
 	}
 	return nil
 }
@@ -32,13 +32,13 @@ func CheckResourceName(name string) error {
 // CheckEnvironmentName validates an OOPS environment name (letters, digits, hyphens, max 24 chars).
 func CheckEnvironmentName(name string) error {
 	if strings.TrimSpace(name) == "" {
-		return bizerr.New("Name cannot be empty")
+		return apperr.New("Name cannot be empty")
 	}
 	if len(name) > MaxResourceNameLength {
-		return bizerr.Newf("Name cannot exceed %d characters", MaxResourceNameLength)
+		return apperr.Newf("Name cannot exceed %d characters", MaxResourceNameLength)
 	}
 	if !environmentNamePattern.MatchString(name) {
-		return bizerr.New("Name must contain only letters, digits, and hyphens, start with a letter, and end with a letter or digit")
+		return apperr.New("Name must contain only letters, digits, and hyphens, start with a letter, and end with a letter or digit")
 	}
 	return nil
 }

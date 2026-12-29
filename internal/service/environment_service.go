@@ -4,21 +4,20 @@ import (
 	"context"
 	"strings"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/k8smeta"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 // --- NamespaceService ---
 
 type NamespaceService struct {
-	repo port.NamespaceRepository
+	repo NamespaceRepository
 }
 
-func NewNamespaceService(repo port.NamespaceRepository) *NamespaceService {
+func NewNamespaceService(repo NamespaceRepository) *NamespaceService {
 	return &NamespaceService{repo: repo}
 }
 
@@ -35,7 +34,7 @@ func (s *NamespaceService) CreateNamespace(ctx context.Context, name, descriptio
 		return err
 	}
 	if existing != nil {
-		return bizerr.Newf("Namespace already exists: %s", name)
+		return apperr.Newf("Namespace already exists: %s", name)
 	}
 	_, err = s.repo.Save(ctx, &domain.Namespace{Name: name, Description: description})
 	return err
@@ -47,7 +46,7 @@ func (s *NamespaceService) UpdateNamespace(ctx context.Context, name, descriptio
 		return err
 	}
 	if ns == nil {
-		return bizerr.New("Namespace not found")
+		return apperr.New("Namespace not found")
 	}
 	ns.Description = description
 	_, err = s.repo.Save(ctx, ns)
@@ -68,16 +67,16 @@ type KubernetesValidationResult struct {
 }
 
 type EnvironmentService struct {
-	repo      port.EnvironmentRepository
-	gateway   port.EnvironmentGateway
-	pipelines port.PipelineRepository
+	repo      EnvironmentRepository
+	gateway   EnvironmentGateway
+	pipelines PipelineRepository
 	notifier  *Notifier
 }
 
 func NewEnvironmentService(
-	repo port.EnvironmentRepository,
-	gateway port.EnvironmentGateway,
-	pipelines port.PipelineRepository,
+	repo EnvironmentRepository,
+	gateway EnvironmentGateway,
+	pipelines PipelineRepository,
 	notifier *Notifier,
 ) *EnvironmentService {
 	return &EnvironmentService{
@@ -109,7 +108,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *domain.
 		return nil, err
 	}
 	if existing != nil {
-		return nil, bizerr.Newf("Environment already exists: %s", env.Name)
+		return nil, apperr.Newf("Environment already exists: %s", env.Name)
 	}
 	if err := s.syncSecrets(ctx, env); err != nil {
 		return nil, err
@@ -128,7 +127,7 @@ func (s *EnvironmentService) UpdateClusterConfig(ctx context.Context, id string,
 		return err
 	}
 	if existing == nil {
-		return bizerr.Newf("Environment with id %s does not exist.", id)
+		return apperr.Newf("Environment with id %s does not exist.", id)
 	}
 	existing.KubernetesApiServer = incoming.KubernetesApiServer
 	existing.WorkNamespace = incoming.WorkNamespace
@@ -149,7 +148,7 @@ func (s *EnvironmentService) UpdateCredentialConfig(ctx context.Context, id stri
 		return err
 	}
 	if existing == nil {
-		return bizerr.Newf("Environment with id %s does not exist.", id)
+		return apperr.Newf("Environment with id %s does not exist.", id)
 	}
 	existing.ImageRepository = incoming.ImageRepository
 	existing.GitCredential = incoming.GitCredential
@@ -173,7 +172,7 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string) e
 			return err
 		}
 		if active {
-			return bizerr.Newf("Cannot delete environment while an active deployment or canary rollout exists: %s", envName)
+			return apperr.Newf("Cannot delete environment while an active deployment or canary rollout exists: %s", envName)
 		}
 	}
 	if err := s.repo.DeleteByID(ctx, id); err != nil {
@@ -206,7 +205,7 @@ func (s *EnvironmentService) ValidateKubernetes(ctx context.Context, req Kuberne
 
 func (s *EnvironmentService) CreateWorkNamespace(ctx context.Context, req KubernetesValidationRequest) error {
 	if err := s.gateway.CreateNamespace(ctx, req.KubernetesApiServer, req.WorkNamespace); err != nil {
-		return bizerr.Wrap("Failed to create work namespace: "+err.Error(), err)
+		return apperr.Wrap("Failed to create work namespace: "+err.Error(), err)
 	}
 	return nil
 }
@@ -217,10 +216,10 @@ func (s *EnvironmentService) ValidateImageRepository(ctx context.Context, repo *
 
 func (s *EnvironmentService) syncSecrets(ctx context.Context, env *domain.Environment) error {
 	if err := s.gateway.SyncImagePullSecret(ctx, env); err != nil {
-		return bizerr.Wrap("Failed to sync dockerhub secret to namespace "+env.WorkNamespace+": "+err.Error(), err)
+		return apperr.Wrap("Failed to sync dockerhub secret to namespace "+env.WorkNamespace+": "+err.Error(), err)
 	}
 	if err := s.gateway.SyncGitCredentialSecret(ctx, env); err != nil {
-		return bizerr.Wrap("Failed to sync git-credential secret to namespace "+env.WorkNamespace+": "+err.Error(), err)
+		return apperr.Wrap("Failed to sync git-credential secret to namespace "+env.WorkNamespace+": "+err.Error(), err)
 	}
 	return nil
 }
@@ -238,15 +237,15 @@ type UpsertDomainCommand struct {
 }
 
 type DomainService struct {
-	domains      port.DomainRepository
-	environments port.EnvironmentRepository
-	applications port.ApplicationRepository
+	domains      DomainRepository
+	environments EnvironmentRepository
+	applications ApplicationRepository
 }
 
 func NewDomainService(
-	domains port.DomainRepository,
-	environments port.EnvironmentRepository,
-	applications port.ApplicationRepository,
+	domains DomainRepository,
+	environments EnvironmentRepository,
+	applications ApplicationRepository,
 ) *DomainService {
 	return &DomainService{
 		domains:      domains,
@@ -273,7 +272,7 @@ func (s *DomainService) Get(ctx context.Context, id string) (*domain.Domain, err
 		return nil, err
 	}
 	if d == nil {
-		return nil, bizerr.Newf("Domain not found: %s", id)
+		return nil, apperr.Newf("Domain not found: %s", id)
 	}
 	return d, nil
 }
@@ -288,7 +287,7 @@ func (s *DomainService) Create(ctx context.Context, cmd UpsertDomainCommand) (*d
 		return nil, err
 	}
 	if exists {
-		return nil, bizerr.Newf("Domain already exists: %s", host)
+		return nil, apperr.Newf("Domain already exists: %s", host)
 	}
 	envName, err := s.requireValidEnvironment(ctx, cmd.Environment)
 	if err != nil {
@@ -311,7 +310,7 @@ func (s *DomainService) Update(ctx context.Context, id string, cmd UpsertDomainC
 		return nil, err
 	}
 	if d == nil {
-		return nil, bizerr.Newf("Domain not found: %s", id)
+		return nil, apperr.Newf("Domain not found: %s", id)
 	}
 	newHost := domain.NormalizeDomainHost(cmd.Host)
 	if err := domain.ValidateDomainHost(newHost); err != nil {
@@ -323,7 +322,7 @@ func (s *DomainService) Update(ctx context.Context, id string, cmd UpsertDomainC
 			return nil, err
 		}
 		if exists {
-			return nil, bizerr.Newf("Domain already exists: %s", newHost)
+			return nil, apperr.Newf("Domain already exists: %s", newHost)
 		}
 	}
 	envName, err := s.requireValidEnvironment(ctx, cmd.Environment)
@@ -348,7 +347,7 @@ func (s *DomainService) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	if !exists {
-		return bizerr.Newf("Domain not found: %s", id)
+		return apperr.Newf("Domain not found: %s", id)
 	}
 	return s.domains.DeleteByID(ctx, id)
 }
@@ -356,14 +355,14 @@ func (s *DomainService) Delete(ctx context.Context, id string) error {
 func (s *DomainService) requireValidEnvironment(ctx context.Context, envName string) (string, error) {
 	trimmed := strings.TrimSpace(envName)
 	if trimmed == "" {
-		return "", bizerr.New("Domain environment is required")
+		return "", apperr.New("Domain environment is required")
 	}
 	env, err := s.environments.FindByName(ctx, trimmed)
 	if err != nil {
 		return "", err
 	}
 	if env == nil {
-		return "", bizerr.Newf("Environment not found: %s", trimmed)
+		return "", apperr.Newf("Environment not found: %s", trimmed)
 	}
 	return trimmed, nil
 }
@@ -391,7 +390,7 @@ func (s *DomainService) rejectRebindingWhileInUse(ctx context.Context, d *domain
 			}
 			stillCovered := (ec.Host == newHost || strings.HasSuffix(ec.Host, "."+newHost)) && newEnv == ec.Environment
 			if !stillCovered {
-				return bizerr.Newf("Domain is in use by application %s/%s (host %s, environment %s), remove that host first",
+				return apperr.Newf("Domain is in use by application %s/%s (host %s, environment %s), remove that host first",
 					sc.Namespace, sc.ApplicationName, ec.Host, ec.Environment)
 			}
 		}
@@ -411,7 +410,7 @@ func applyCertFields(d *domain.Domain, cmd UpsertDomainCommand) error {
 		return nil
 	}
 	if cmd.CertMode == nil || *cmd.CertMode == "" {
-		return bizerr.New("Certificate mode is required when HTTPS is enabled")
+		return apperr.New("Certificate mode is required when HTTPS is enabled")
 	}
 	mode := *cmd.CertMode
 	d.CertMode = &mode
@@ -426,18 +425,18 @@ func applyCertFields(d *domain.Domain, cmd UpsertDomainCommand) error {
 	hasCert := strings.TrimSpace(cmd.CertPEM) != ""
 	hasKey := strings.TrimSpace(cmd.KeyPEM) != ""
 	if hasCert != hasKey {
-		return bizerr.New("Certificate and private key must be provided together")
+		return apperr.New("Certificate and private key must be provided together")
 	}
 	if hasCert {
 		meta, err := crypto.ParseCertificate(cmd.CertPEM)
 		if err != nil {
-			return bizerr.Wrap(err.Error(), err)
+			return apperr.Wrap(err.Error(), err)
 		}
 		if err := crypto.ValidatePrivateKey(cmd.KeyPEM); err != nil {
-			return bizerr.Wrap(err.Error(), err)
+			return apperr.Wrap(err.Error(), err)
 		}
 		if !crypto.HostMatchesCert(d.Host, meta.DNSNames) {
-			return bizerr.Newf("Certificate does not match domain, certificate is for: %s", strings.Join(meta.DNSNames, ", "))
+			return apperr.Newf("Certificate does not match domain, certificate is for: %s", strings.Join(meta.DNSNames, ", "))
 		}
 		certCopy := cmd.CertPEM
 		keyCopy := cmd.KeyPEM
@@ -448,7 +447,7 @@ func applyCertFields(d *domain.Domain, cmd UpsertDomainCommand) error {
 		d.CertSubject = &subjCopy
 		d.CertNotAfter = &notAfter
 	} else if d.CertPEM == nil || strings.TrimSpace(*d.CertPEM) == "" {
-		return bizerr.New("UPLOADED mode requires certificate and private key")
+		return apperr.New("UPLOADED mode requires certificate and private key")
 	}
 	return nil
 }
@@ -463,13 +462,13 @@ func NewFeatureService(cfg *config.Config) *FeatureService {
 	return &FeatureService{cfg: cfg}
 }
 
-func (s *FeatureService) GetFeatures() port.FeaturesView {
+func (s *FeatureService) GetFeatures() domain.FeaturesView {
 	var ideHost *string
 	if s.cfg.Oops.IDE.Enabled {
 		host := s.cfg.Oops.IDE.Domain
 		ideHost = &host
 	}
-	return port.FeaturesView{
+	return domain.FeaturesView{
 		Feishu:        s.cfg.Oops.Feishu.Enabled,
 		IDE:           s.cfg.Oops.IDE.Enabled,
 		IDEHost:       ideHost,

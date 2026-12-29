@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/k8smeta"
 )
 
@@ -149,7 +149,7 @@ func (a *Application) ChangeIcon(icon *string) error {
 	}
 	trimmed := strings.TrimSpace(*icon)
 	if !IsSingleEmoji(trimmed) {
-		return bizerr.New("Application icon must be a single emoji")
+		return apperr.New("Application icon must be a single emoji")
 	}
 	a.Icon = &trimmed
 	return nil
@@ -238,10 +238,10 @@ func isExtendedPictographic(r rune) bool {
 // EnsureCanOperate enforces owner/collaborator/admin access rules.
 func EnsureCanOperate(app *Application, op Operator) error {
 	if app == nil {
-		return bizerr.New("Application not found")
+		return apperr.New("Application not found")
 	}
 	if !op.Enabled {
-		return bizerr.New("Permission denied")
+		return apperr.New("Permission denied")
 	}
 	if op.IsAdmin() {
 		return nil
@@ -256,7 +256,7 @@ func EnsureCanOperate(app *Application, op Operator) error {
 			}
 		}
 	}
-	return bizerr.New("Permission denied")
+	return apperr.New("Permission denied")
 }
 
 // --- Build Config ---
@@ -356,7 +356,7 @@ func NormalizeSourceType(st ApplicationSourceType) ApplicationSourceType {
 func ValidateBuildConfig(sourceType ApplicationSourceType, repository, image string, dockerFileType DockerFileType, dockerFileContent string) error {
 	normalized := NormalizeSourceType(sourceType)
 	if normalized == SourceTypeGit && strings.TrimSpace(repository) == "" {
-		return bizerr.New("Repository is required when source type is GIT")
+		return apperr.New("Repository is required when source type is GIT")
 	}
 	if normalized == SourceTypeImage {
 		if err := ensureImageWithoutTag(image); err != nil {
@@ -364,28 +364,28 @@ func ValidateBuildConfig(sourceType ApplicationSourceType, repository, image str
 		}
 	}
 	if normalized != SourceTypeImage && dockerFileType == DockerFileTypeUser && strings.TrimSpace(dockerFileContent) == "" {
-		return bizerr.New("Dockerfile content is required when type is USER")
+		return apperr.New("Dockerfile content is required when type is USER")
 	}
 	return nil
 }
 
 func ensureImageWithoutTag(image string) error {
 	if strings.TrimSpace(image) == "" {
-		return bizerr.New("Image is required when source type is IMAGE")
+		return apperr.New("Image is required when source type is IMAGE")
 	}
 	trimmed := strings.TrimSpace(image)
 	for _, r := range trimmed {
 		if unicode.IsSpace(r) {
-			return bizerr.New("Image must not contain whitespace")
+			return apperr.New("Image must not contain whitespace")
 		}
 	}
 	idx := strings.LastIndex(trimmed, "/")
 	lastSegment := trimmed[idx+1:]
 	if lastSegment == "" {
-		return bizerr.New("Image must not end with '/'")
+		return apperr.New("Image must not end with '/'")
 	}
 	if strings.ContainsAny(lastSegment, ":@") {
-		return bizerr.New("Image must not include a tag or digest; the tag is chosen when publishing")
+		return apperr.New("Image must not include a tag or digest; the tag is chosen when publishing")
 	}
 	return nil
 }
@@ -410,25 +410,25 @@ func NormalizeBuildVariables(environment string, vars []BuildVariable) ([]BuildV
 	for _, v := range vars {
 		name := strings.TrimSpace(v.Name)
 		if len(name) > MaxBuildVariableNameLength {
-			return nil, bizerr.Newf("Build variable name '%s' for environment %s exceeds %d characters", name, environment, MaxBuildVariableNameLength)
+			return nil, apperr.Newf("Build variable name '%s' for environment %s exceeds %d characters", name, environment, MaxBuildVariableNameLength)
 		}
 		if !buildVariableNameRe.MatchString(name) {
-			return nil, bizerr.Newf("Invalid build variable name '%s' for environment %s: use letters, digits and underscores, not starting with a digit", name, environment)
+			return nil, apperr.Newf("Invalid build variable name '%s' for environment %s: use letters, digits and underscores, not starting with a digit", name, environment)
 		}
 		if IsReservedBuildVariableName(name) {
-			return nil, bizerr.Newf("Reserved build variable name '%s' for environment %s", name, environment)
+			return nil, apperr.Newf("Reserved build variable name '%s' for environment %s", name, environment)
 		}
 		if _, dup := seen[name]; dup {
-			return nil, bizerr.Newf("Duplicate build variable '%s' for environment %s", name, environment)
+			return nil, apperr.Newf("Duplicate build variable '%s' for environment %s", name, environment)
 		}
 		seen[name] = struct{}{}
 		if len(v.Value) > MaxBuildVariableValueLength {
-			return nil, bizerr.Newf("Build variable '%s' for environment %s exceeds %d characters", name, environment, MaxBuildVariableValueLength)
+			return nil, apperr.Newf("Build variable '%s' for environment %s exceeds %d characters", name, environment, MaxBuildVariableValueLength)
 		}
 		normalized = append(normalized, BuildVariable{Name: name, Value: v.Value})
 	}
 	if len(normalized) > MaxBuildVariablesPerEnv {
-		return nil, bizerr.Newf("Environment %s has more than %d build variables", environment, MaxBuildVariablesPerEnv)
+		return nil, apperr.Newf("Environment %s has more than %d build variables", environment, MaxBuildVariablesPerEnv)
 	}
 	return normalized, nil
 }
@@ -633,7 +633,7 @@ func normalizeProbe(probe *Probe) (*Probe, error) {
 	path := strings.TrimSpace(probe.Path)
 	if path == "" {
 		if enabled {
-			return nil, bizerr.New("Health check path is required")
+			return nil, apperr.New("Health check path is required")
 		}
 		path = DefaultProbePath
 	} else if !strings.HasPrefix(path, "/") {

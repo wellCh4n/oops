@@ -11,7 +11,6 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 var upgrader = websocket.Upgrader{
@@ -99,8 +98,13 @@ type resizeMsg struct {
 	Rows uint16 `json:"rows"`
 }
 
+// TerminalOpener opens an interactive container TTY session.
+type TerminalOpener interface {
+	Open(ctx context.Context, env *domain.Environment, namespace, podName, container string, sink domain.StreamSink) (domain.TerminalSession, error)
+}
+
 // ServeTerminal upgrades the HTTP request to a WebSocket and bridges it to a Kubernetes pod TTY exec session.
-func ServeTerminal(w http.ResponseWriter, r *http.Request, gw port.TerminalSessionGateway, env *domain.Environment, namespace, podName, container string) {
+func ServeTerminal(w http.ResponseWriter, r *http.Request, gw TerminalOpener, env *domain.Environment, namespace, podName, container string) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		slog.Debug("WebSocket upgrade failed", "error", err)

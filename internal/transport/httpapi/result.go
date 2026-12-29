@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 )
 
 // Result is the REST envelope used by every JSON endpoint.
@@ -49,7 +49,7 @@ func writeError(w http.ResponseWriter, err error) {
 		writeFailure(w, "Internal server error")
 		return
 	}
-	if biz, ok := bizerr.As(err); ok {
+	if biz, ok := apperr.As(err); ok {
 		status := biz.HTTPStatus
 		if status == 0 {
 			status = http.StatusOK
@@ -67,12 +67,12 @@ func writeError(w http.ResponseWriter, err error) {
 
 func decodeJSON(r *http.Request, dest any) error {
 	if r.Body == nil {
-		return bizerr.New("Request body is required")
+		return apperr.New("Request body is required")
 	}
 	defer r.Body.Close()
 	decoder := json.NewDecoder(r.Body)
 	if err := decoder.Decode(dest); err != nil {
-		return bizerr.New("Invalid request body")
+		return apperr.New("Invalid request body")
 	}
 	return nil
 }

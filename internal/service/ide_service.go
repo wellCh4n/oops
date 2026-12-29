@@ -3,27 +3,26 @@ package service
 import (
 	"context"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 type IDEService struct {
 	enabled bool
-	envs    port.EnvironmentRepository
-	apps    port.ApplicationRepository
-	gateway port.IDEGateway
+	envs    EnvironmentRepository
+	apps    ApplicationRepository
+	gateway IDEGateway
 }
 
-func NewIDEService(enabled bool, envs port.EnvironmentRepository, apps port.ApplicationRepository, gw port.IDEGateway) *IDEService {
+func NewIDEService(enabled bool, envs EnvironmentRepository, apps ApplicationRepository, gw IDEGateway) *IDEService {
 	return &IDEService{enabled: enabled, envs: envs, apps: apps, gateway: gw}
 }
 
 func (s *IDEService) IsEnabled() bool { return s.enabled }
 
-func (s *IDEService) GetDefaultConfig(ctx context.Context, envName string) (*port.IDEConfig, error) {
+func (s *IDEService) GetDefaultConfig(ctx context.Context, envName string) (*domain.IDEConfig, error) {
 	if !s.enabled {
-		return nil, bizerr.New("IDE feature is disabled")
+		return nil, apperr.New("IDE feature is disabled")
 	}
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil || env == nil {
@@ -32,9 +31,9 @@ func (s *IDEService) GetDefaultConfig(ctx context.Context, envName string) (*por
 	return s.gateway.GetDefaultIDEConfig(ctx, env)
 }
 
-func (s *IDEService) Create(ctx context.Context, namespace, appName, envName string, cmd port.CreateIDECommand) (string, error) {
+func (s *IDEService) Create(ctx context.Context, namespace, appName, envName string, cmd domain.CreateIDECommand) (string, error) {
 	if !s.enabled {
-		return "", bizerr.New("IDE feature is disabled")
+		return "", apperr.New("IDE feature is disabled")
 	}
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil || env == nil {
@@ -45,7 +44,7 @@ func (s *IDEService) Create(ctx context.Context, namespace, appName, envName str
 		return "", err
 	}
 	if app != nil && app.SourceType() != domain.SourceTypeGit {
-		return "", bizerr.New("IDE is only supported for GIT source applications")
+		return "", apperr.New("IDE is only supported for GIT source applications")
 	}
 	var buildCfg *domain.ApplicationBuildConfig
 	if app != nil {
@@ -56,7 +55,7 @@ func (s *IDEService) Create(ctx context.Context, namespace, appName, envName str
 
 func (s *IDEService) Delete(ctx context.Context, name, envName string) error {
 	if !s.enabled {
-		return bizerr.New("IDE feature is disabled")
+		return apperr.New("IDE feature is disabled")
 	}
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil || env == nil {
@@ -65,13 +64,13 @@ func (s *IDEService) Delete(ctx context.Context, name, envName string) error {
 	return s.gateway.Delete(ctx, env, name)
 }
 
-func (s *IDEService) List(ctx context.Context, appName, envName string) ([]port.IDEView, error) {
+func (s *IDEService) List(ctx context.Context, appName, envName string) ([]domain.IDEView, error) {
 	if !s.enabled {
-		return nil, bizerr.New("IDE feature is disabled")
+		return nil, apperr.New("IDE feature is disabled")
 	}
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil || env == nil {
-		return []port.IDEView{}, err
+		return []domain.IDEView{}, err
 	}
 	return s.gateway.List(ctx, env, appName)
 }

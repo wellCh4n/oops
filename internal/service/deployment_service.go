@@ -9,9 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 // --- Deploy / Pipeline Commands & Views ---
@@ -107,20 +106,20 @@ type DeployMessages struct {
 }
 
 type ArtifactDeployRunner struct {
-	pipelines port.PipelineRepository
-	envs      port.EnvironmentRepository
-	domains   port.DomainRepository
-	deployer  port.ArtifactDeploymentExecutor
-	runtimeGW port.ApplicationRuntimeGateway
+	pipelines PipelineRepository
+	envs      EnvironmentRepository
+	domains   DomainRepository
+	deployer  ArtifactDeploymentExecutor
+	runtimeGW ApplicationRuntimeGateway
 	notifier  *Notifier
 }
 
 func NewArtifactDeployRunner(
-	pipelines port.PipelineRepository,
-	envs port.EnvironmentRepository,
-	domains port.DomainRepository,
-	deployer port.ArtifactDeploymentExecutor,
-	runtimeGW port.ApplicationRuntimeGateway,
+	pipelines PipelineRepository,
+	envs EnvironmentRepository,
+	domains DomainRepository,
+	deployer ArtifactDeploymentExecutor,
+	runtimeGW ApplicationRuntimeGateway,
 	notifier *Notifier,
 ) *ArtifactDeployRunner {
 	return &ArtifactDeployRunner{
@@ -142,7 +141,7 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 		return err
 	}
 	if claimed == 0 {
-		return bizerr.New("Pipeline state changed concurrently, please retry")
+		return apperr.New("Pipeline state changed concurrently, please retry")
 	}
 	_ = p.TransitionTo(domain.PipelineStatusDeploying)
 	r.notifier.PublishPipelineNotification(NewPipelineNotification(p, NotifyDeploying, msgs.Deploying))
@@ -156,7 +155,7 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 			return err
 		}
 		if env == nil {
-			return bizerr.Newf("Environment not found: %s", p.Environment)
+			return apperr.Newf("Environment not found: %s", p.Environment)
 		}
 		var rtSpec *domain.RuntimeEnvironmentConfig
 		var hc *domain.HealthCheck
@@ -204,7 +203,7 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 			p.FinishedTime = &now
 			r.notifier.PublishPipelineNotification(NewPipelineNotification(p, NotifyFailed, msg))
 		}
-		return bizerr.Wrap(msgs.FailurePrefix+deployErr.Error(), deployErr)
+		return apperr.Wrap(msgs.FailurePrefix+deployErr.Error(), deployErr)
 	}
 
 	var updated int64
@@ -250,21 +249,21 @@ func (r *ArtifactDeployRunner) planInitialRollout(ctx context.Context, p *domain
 // --- DeploymentService ---
 
 type DeploymentService struct {
-	apps          port.ApplicationRepository
-	pipelines     port.PipelineRepository
-	envs          port.EnvironmentRepository
+	apps          ApplicationRepository
+	pipelines     PipelineRepository
+	envs          EnvironmentRepository
 	users         *UserService
-	buildExecutor port.PipelineBuildExecutor
+	buildExecutor PipelineBuildExecutor
 	deployRunner  *ArtifactDeployRunner
 	notifier      *Notifier
 }
 
 func NewDeploymentService(
-	apps port.ApplicationRepository,
-	pipelines port.PipelineRepository,
-	envs port.EnvironmentRepository,
+	apps ApplicationRepository,
+	pipelines PipelineRepository,
+	envs EnvironmentRepository,
 	users *UserService,
-	buildExecutor port.PipelineBuildExecutor,
+	buildExecutor PipelineBuildExecutor,
 	deployRunner *ArtifactDeployRunner,
 	notifier *Notifier,
 ) *DeploymentService {
@@ -281,14 +280,14 @@ func NewDeploymentService(
 
 func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, appName string, cmd DeployCommand, operatorUserID string) (string, error) {
 	if cmd.Strategy == nil {
-		return "", bizerr.New("Deploy strategy is required")
+		return "", apperr.New("Deploy strategy is required")
 	}
 	app, err := s.apps.FindAggregate(ctx, namespace, appName)
 	if err != nil {
 		return "", err
 	}
 	if app == nil {
-		return "", bizerr.New("Application not found")
+		return "", apperr.New("Application not found")
 	}
 	op, _, err := s.users.FindOperatorByID(ctx, operatorUserID)
 	if err != nil {
@@ -302,14 +301,14 @@ func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, ap
 		return "", err
 	}
 	if active {
-		return "", bizerr.New("Application is being deployed")
+		return "", apperr.New("Application is being deployed")
 	}
 	env, err := s.envs.FindByName(ctx, cmd.Environment)
 	if err != nil {
 		return "", err
 	}
 	if env == nil {
-		return "", bizerr.Newf("Environment not found: %s", cmd.Environment)
+		return "", apperr.Newf("Environment not found: %s", cmd.Environment)
 	}
 	if err := domain.EnsureStrategyMatches(app.SourceType(), cmd.Strategy.Type); err != nil {
 		return "", err
@@ -327,7 +326,7 @@ func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, ap
 			repo = app.BuildConfig.Repository()
 		}
 		if strings.TrimSpace(repo) == "" {
-			return "", bizerr.New("Repository is required for GIT publish")
+			return "", apperr.New("Repository is required for GIT publish")
 		}
 		publishCfg = &domain.PublishConfig{
 			Type:       domain.SourceTypeGit,
@@ -340,7 +339,7 @@ func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, ap
 			return "", err
 		}
 	default:
-		return "", bizerr.Newf("Unsupported deploy strategy type: %s", cmd.Strategy.Type)
+		return "", apperr.Newf("Unsupported deploy strategy type: %s", cmd.Strategy.Type)
 	}
 
 	p := domain.NewPipeline(namespace, app.Name, env.Name, cmd.Strategy.Type, cmd.DeployMode, cmd.RolloutStrategy, operatorUserID)
@@ -400,7 +399,7 @@ func (s *DeploymentService) publishImage(ctx context.Context, app *domain.Applic
 			return "", err
 		}
 		if parked == 0 {
-			return "", bizerr.New("Pipeline state changed concurrently, please retry")
+			return "", apperr.New("Pipeline state changed concurrently, please retry")
 		}
 		_ = p.TransitionTo(domain.PipelineStatusBuildSucceeded)
 		return p.ID, nil
@@ -420,26 +419,26 @@ func (s *DeploymentService) publishImage(ctx context.Context, app *domain.Applic
 // --- PipelineService ---
 
 type PipelineService struct {
-	pipelines    port.PipelineRepository
-	apps         port.ApplicationRepository
-	envs         port.EnvironmentRepository
+	pipelines    PipelineRepository
+	apps         ApplicationRepository
+	envs         EnvironmentRepository
 	users        *UserService
 	deployRunner *ArtifactDeployRunner
-	jobGW        port.PipelineJobGateway
-	logGW        port.PipelineLogStreamGateway
-	runtimeGW    port.ApplicationRuntimeGateway
+	jobGW        PipelineJobGateway
+	logGW        PipelineLogStreamGateway
+	runtimeGW    ApplicationRuntimeGateway
 	notifier     *Notifier
 }
 
 func NewPipelineService(
-	pipelines port.PipelineRepository,
-	apps port.ApplicationRepository,
-	envs port.EnvironmentRepository,
+	pipelines PipelineRepository,
+	apps ApplicationRepository,
+	envs EnvironmentRepository,
 	users *UserService,
 	deployRunner *ArtifactDeployRunner,
-	jobGW port.PipelineJobGateway,
-	logGW port.PipelineLogStreamGateway,
-	runtimeGW port.ApplicationRuntimeGateway,
+	jobGW PipelineJobGateway,
+	logGW PipelineLogStreamGateway,
+	runtimeGW ApplicationRuntimeGateway,
 	notifier *Notifier,
 ) *PipelineService {
 	return &PipelineService{
@@ -455,7 +454,7 @@ func NewPipelineService(
 	}
 }
 
-func (s *PipelineService) GetPipelinesPage(ctx context.Context, namespace, appName, environment, operatorID string, page, size int) (port.PageResult[PipelineView], error) {
+func (s *PipelineService) GetPipelinesPage(ctx context.Context, namespace, appName, environment, operatorID string, page, size int) (domain.PageResult[PipelineView], error) {
 	if page <= 0 {
 		page = 1
 	}
@@ -464,13 +463,13 @@ func (s *PipelineService) GetPipelinesPage(ctx context.Context, namespace, appNa
 	}
 	res, err := s.pipelines.FindPage(ctx, namespace, appName, environment, operatorID, page, size)
 	if err != nil {
-		return port.PageResult[PipelineView]{}, err
+		return domain.PageResult[PipelineView]{}, err
 	}
 	views, err := s.toViews(ctx, res.Data)
 	if err != nil {
-		return port.PageResult[PipelineView]{}, err
+		return domain.PageResult[PipelineView]{}, err
 	}
-	return port.PageResult[PipelineView]{
+	return domain.PageResult[PipelineView]{
 		Total:      res.Total,
 		Data:       views,
 		Size:       res.Size,
@@ -518,12 +517,12 @@ func (s *PipelineService) GetPipelineDetail(ctx context.Context, namespace, appN
 	return &views[0], nil
 }
 
-func (s *PipelineService) GetLastSuccessfulPipeline(ctx context.Context, namespace, appName string) (*port.LastSuccessfulPipeline, error) {
+func (s *PipelineService) GetLastSuccessfulPipeline(ctx context.Context, namespace, appName string) (*domain.LastSuccessfulPipeline, error) {
 	p, err := s.pipelines.FindLatestByStatus(ctx, namespace, appName, domain.PipelineStatusSucceeded)
 	if err != nil || p == nil {
 		return nil, err
 	}
-	return &port.LastSuccessfulPipeline{
+	return &domain.LastSuccessfulPipeline{
 		DeployMode:      p.DeployMode,
 		RolloutStrategy: p.EffectiveRolloutStrategy(),
 		PublishType:     p.PublishType,
@@ -531,7 +530,7 @@ func (s *PipelineService) GetLastSuccessfulPipeline(ctx context.Context, namespa
 	}, nil
 }
 
-func (s *PipelineService) WatchPipelineSteps(ctx context.Context, namespace, appName, id string, sink port.EventStreamSink) (io.Closer, error) {
+func (s *PipelineService) WatchPipelineSteps(ctx context.Context, namespace, appName, id string, sink domain.EventStreamSink) (io.Closer, error) {
 	p, err := s.requirePipeline(ctx, namespace, appName, id)
 	if err != nil {
 		return nil, err
@@ -543,7 +542,7 @@ func (s *PipelineService) WatchPipelineSteps(ctx context.Context, namespace, app
 	return s.logGW.WatchSteps(ctx, p, env, sink)
 }
 
-func (s *PipelineService) StreamPipelineStepLog(ctx context.Context, namespace, appName, id, container, lastEventID string, sink port.EventStreamSink) (io.Closer, error) {
+func (s *PipelineService) StreamPipelineStepLog(ctx context.Context, namespace, appName, id, container, lastEventID string, sink domain.EventStreamSink) (io.Closer, error) {
 	p, err := s.requirePipeline(ctx, namespace, appName, id)
 	if err != nil {
 		return nil, err
@@ -565,14 +564,14 @@ func (s *PipelineService) DeployPipeline(ctx context.Context, namespace, appName
 		return err
 	}
 	if p.Status != domain.PipelineStatusBuildSucceeded {
-		return bizerr.New("Pipeline is not in BUILD_SUCCEEDED state")
+		return apperr.New("Pipeline is not in BUILD_SUCCEEDED state")
 	}
 	active, err := s.pipelines.ExistsByAppAndStatusIn(ctx, namespace, appName, domain.ActivePipelineStatuses())
 	if err != nil {
 		return err
 	}
 	if active {
-		return bizerr.New("Application is being deployed")
+		return apperr.New("Application is being deployed")
 	}
 	return s.deployRunner.Run(ctx, p, app, domain.PipelineStatusBuildSucceeded, DeployMessages{
 		Deploying:      "发布任务已进入部署阶段。",
@@ -608,13 +607,13 @@ func (s *PipelineService) AdjustRollout(ctx context.Context, namespace, appName,
 		return nil, err
 	}
 	if claimed == 0 {
-		return nil, bizerr.New("Pipeline state changed concurrently, please retry")
+		return nil, apperr.New("Pipeline state changed concurrently, please retry")
 	}
 	_ = p.TransitionTo(domain.PipelineStatusDeploying)
 
 	if err := s.runtimeGW.ApplyRolloutStep(ctx, env, namespace, appName, p.ID, nextState); err != nil {
 		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(ctx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusPaused, prevMessage, nil)
-		return nil, bizerr.Wrap("Failed to adjust rollout: "+err.Error(), err)
+		return nil, apperr.Wrap("Failed to adjust rollout: "+err.Error(), err)
 	}
 	emptyMsg := ""
 	updated, err := s.pipelines.UpdateStatusAndRolloutIfMatch(ctx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusRollingOut, nextState, &emptyMsg, nil)
@@ -622,7 +621,7 @@ func (s *PipelineService) AdjustRollout(ctx context.Context, namespace, appName,
 		return nil, err
 	}
 	if updated == 0 {
-		return nil, bizerr.New("Pipeline state changed concurrently, please refresh")
+		return nil, apperr.New("Pipeline state changed concurrently, please refresh")
 	}
 	p.RolloutState = nextState
 	p.Message = ""
@@ -646,13 +645,13 @@ func (s *PipelineService) Rollback(ctx context.Context, namespace, appName, targ
 		return "", err
 	}
 	if source == nil {
-		return "", bizerr.New("Target pipeline not found")
+		return "", apperr.New("Target pipeline not found")
 	}
 	if source.Status != domain.PipelineStatusSucceeded {
-		return "", bizerr.New("Only succeeded pipelines can be rolled back to")
+		return "", apperr.New("Only succeeded pipelines can be rolled back to")
 	}
 	if strings.TrimSpace(source.Artifact) == "" {
-		return "", bizerr.New("Target pipeline has no artifact to deploy")
+		return "", apperr.New("Target pipeline has no artifact to deploy")
 	}
 	app, err := s.requireOperableApp(ctx, namespace, appName, operatorUserID)
 	if err != nil {
@@ -663,7 +662,7 @@ func (s *PipelineService) Rollback(ctx context.Context, namespace, appName, targ
 		return "", err
 	}
 	if active {
-		return "", bizerr.New("Application is being deployed")
+		return "", apperr.New("Application is being deployed")
 	}
 
 	rb := domain.NewRollbackPipeline(source, operatorUserID)
@@ -703,7 +702,7 @@ func (s *PipelineService) StopPipeline(ctx context.Context, namespace, appName, 
 			return err
 		}
 		if current != domain.PipelineStatusPaused && env == nil {
-			return bizerr.Newf("Environment not found: %s", p.Environment)
+			return apperr.Newf("Environment not found: %s", p.Environment)
 		}
 	}
 	now := time.Now()
@@ -712,7 +711,7 @@ func (s *PipelineService) StopPipeline(ctx context.Context, namespace, appName, 
 		return err
 	}
 	if stopped == 0 {
-		return bizerr.New("Pipeline state changed concurrently, please refresh")
+		return apperr.New("Pipeline state changed concurrently, please refresh")
 	}
 	if env != nil && current != domain.PipelineStatusPaused {
 		if err := s.jobGW.Stop(ctx, env, p.JobName()); err != nil {
@@ -765,7 +764,7 @@ func (s *PipelineService) requirePipeline(ctx context.Context, namespace, appNam
 		return nil, err
 	}
 	if p == nil {
-		return nil, bizerr.New("Pipeline not found")
+		return nil, apperr.New("Pipeline not found")
 	}
 	return p, nil
 }
@@ -776,7 +775,7 @@ func (s *PipelineService) requireEnv(ctx context.Context, envName string) (*doma
 		return nil, err
 	}
 	if env == nil {
-		return nil, bizerr.Newf("Environment not found: %s", envName)
+		return nil, apperr.Newf("Environment not found: %s", envName)
 	}
 	return env, nil
 }

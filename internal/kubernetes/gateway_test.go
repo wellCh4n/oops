@@ -15,10 +15,9 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	mFake "k8s.io/metrics/pkg/client/clientset/versioned/fake"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func check(t *testing.T, e error) {
@@ -100,7 +99,7 @@ func TestAPIErrorTranslation(t *testing.T) {
 	defer pool.Close()
 	g := &Gateway{Pool: pool}
 	_, e := g.NamespaceExists(t.Context(), &domain.KubernetesApiServer{URL: server.URL}, "team")
-	if !bizerr.IsEnvironmentUnreachable(e) {
+	if !apperr.IsEnvironmentUnreachable(e) {
 		t.Fatalf("got %T %v", e, e)
 	}
 }
@@ -108,7 +107,7 @@ func TestAPIErrorTranslation(t *testing.T) {
 func TestConfigRoundTrip(t *testing.T) {
 	g, env, c := setup(t)
 	ctx := t.Context()
-	items := []port.UpdateConfigMapCommand{
+	items := []domain.UpdateConfigMapCommand{
 		{Key: "ZZ", Value: "first", Group: " api ", Comment: " note "},
 		{Key: "token", Secret: true, Value: "test"},
 		{Key: "A.yaml", MountPath: " /app/a.yaml ", Value: "plain"},
@@ -144,7 +143,7 @@ func TestDeployAndWithdraw(t *testing.T) {
 	ctx := t.Context()
 	enableTraefik(c)
 	check(t, g.SyncImagePullSecret(ctx, env))
-	check(t, g.UpdateConfigMap(ctx, env, "team", "shop", []port.UpdateConfigMapCommand{
+	check(t, g.UpdateConfigMap(ctx, env, "team", "shop", []domain.UpdateConfigMapCommand{
 		{Key: "db.ini", MountPath: "/etc/db.ini"},
 		{Key: "cert", Secret: true, MountPath: "/etc/cert"},
 	}))

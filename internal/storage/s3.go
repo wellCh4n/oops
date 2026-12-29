@@ -12,9 +12,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
-	"github.com/wellch4n/oops/internal/port"
+	"github.com/wellch4n/oops/internal/domain"
 )
 
 const maxListedObjects = 5000
@@ -57,7 +57,7 @@ func (a s3PresignerAdapter) PresignGetObject(ctx context.Context, params *s3.Get
 	return &awsPresignedRequest{URL: result.URL}, nil
 }
 
-// S3ObjectStorage implements port.ObjectStorage against an S3-compatible backend.
+// S3ObjectStorage implements service.ObjectStorage against an S3-compatible backend.
 type S3ObjectStorage struct {
 	config    config.ObjectStorageConfig
 	client    objectClient
@@ -101,7 +101,7 @@ func (s *S3ObjectStorage) IsEnabled() bool {
 	return s.config.Enabled
 }
 
-func (s *S3ObjectStorage) CreateUpload(ctx context.Context, namespace, appName string, cmd port.ObjectStorageUploadCommand) (*port.ObjectStorageUploadResult, error) {
+func (s *S3ObjectStorage) CreateUpload(ctx context.Context, namespace, appName string, cmd domain.ObjectStorageUploadCommand) (*domain.ObjectStorageUploadResult, error) {
 	if err := s.ensureEnabled(); err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func (s *S3ObjectStorage) CreateDownloadURL(ctx context.Context, objectKey strin
 		return "", err
 	}
 	if strings.TrimSpace(objectKey) == "" {
-		return "", bizerr.New("Build source object key is required")
+		return "", apperr.New("Build source object key is required")
 	}
 	presigner, err := s.getPresigner()
 	if err != nil {
@@ -136,14 +136,14 @@ func (s *S3ObjectStorage) CreateDownloadURL(ctx context.Context, objectKey strin
 		Key:    aws.String(objectKey),
 	}, s3.WithPresignExpires(time.Duration(expiration)*time.Second))
 	if err != nil {
-		return "", bizerr.Wrap("Failed to create download url", err)
+		return "", apperr.Wrap("Failed to create download url", err)
 	}
 	return presigned.URL, nil
 }
 
 func (s *S3ObjectStorage) ResolveDownloadURL(ctx context.Context, repository string) (string, error) {
 	if strings.TrimSpace(repository) == "" {
-		return "", bizerr.New("Build source repository is required")
+		return "", apperr.New("Build source repository is required")
 	}
 	if isDirectURL(repository) {
 		return repository, nil
@@ -151,12 +151,12 @@ func (s *S3ObjectStorage) ResolveDownloadURL(ctx context.Context, repository str
 	return s.CreateDownloadURL(ctx, repository)
 }
 
-func (s *S3ObjectStorage) PresignPut(ctx context.Context, objectKey, contentType string) (*port.ObjectStorageUploadResult, error) {
+func (s *S3ObjectStorage) PresignPut(ctx context.Context, objectKey, contentType string) (*domain.ObjectStorageUploadResult, error) {
 	if err := s.ensureEnabled(); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(objectKey) == "" {
-		return nil, bizerr.New("Object key is required")
+		return nil, apperr.New("Object key is required")
 	}
 	resolved := strings.TrimSpace(contentType)
 	if resolved == "" {
@@ -165,7 +165,7 @@ func (s *S3ObjectStorage) PresignPut(ctx context.Context, objectKey, contentType
 	return s.presignPut(ctx, objectKey, resolved)
 }
 
-func (s *S3ObjectStorage) ListDirectory(ctx context.Context, prefix string) (*port.DirectoryListing, error) {
+func (s *S3ObjectStorage) ListDirectory(ctx context.Context, prefix string) (*domain.DirectoryListing, error) {
 	if err := s.ensureEnabled(); err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func (s *S3ObjectStorage) ListDirectory(ctx context.Context, prefix string) (*po
 	if err != nil {
 		return nil, err
 	}
-	listing := &port.DirectoryListing{Folders: []string{}, Files: []port.ObjectSummary{}}
+	listing := &domain.DirectoryListing{Folders: []string{}, Files: []domain.ObjectSummary{}}
 	var continuation *string
 	for {
 		response, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
@@ -183,7 +183,7 @@ func (s *S3ObjectStorage) ListDirectory(ctx context.Context, prefix string) (*po
 			ContinuationToken: continuation,
 		})
 		if err != nil {
-			return nil, bizerr.Wrap("Failed to list directory", err)
+			return nil, apperr.Wrap("Failed to list directory", err)
 		}
 		for _, commonPrefix := range response.CommonPrefixes {
 			if commonPrefix.Prefix != nil {
@@ -201,7 +201,7 @@ func (s *S3ObjectStorage) ListDirectory(ctx context.Context, prefix string) (*po
 	return listing, nil
 }
 
-func (s *S3ObjectStorage) ListObjects(ctx context.Context, prefix string) ([]port.ObjectSummary, error) {
+func (s *S3ObjectStorage) ListObjects(ctx context.Context, prefix string) ([]domain.ObjectSummary, error) {
 	if err := s.ensureEnabled(); err != nil {
 		return nil, err
 	}
@@ -209,7 +209,7 @@ func (s *S3ObjectStorage) ListObjects(ctx context.Context, prefix string) ([]por
 	if err != nil {
 		return nil, err
 	}
-	summaries := make([]port.ObjectSummary, 0)
+	summaries := make([]domain.ObjectSummary, 0)
 	var continuation *string
 	for {
 		response, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
@@ -218,7 +218,7 @@ func (s *S3ObjectStorage) ListObjects(ctx context.Context, prefix string) ([]por
 			ContinuationToken: continuation,
 		})
 		if err != nil {
-			return nil, bizerr.Wrap("Failed to list objects", err)
+			return nil, apperr.Wrap("Failed to list objects", err)
 		}
 		for _, object := range response.Contents {
 			summaries = append(summaries, toObjectSummary(object))
@@ -239,7 +239,7 @@ func (s *S3ObjectStorage) DeleteObject(ctx context.Context, objectKey string) er
 		return err
 	}
 	if strings.TrimSpace(objectKey) == "" {
-		return bizerr.New("Object key is required")
+		return apperr.New("Object key is required")
 	}
 	client, err := s.getClient()
 	if err != nil {
@@ -250,7 +250,7 @@ func (s *S3ObjectStorage) DeleteObject(ctx context.Context, objectKey string) er
 		Key:    aws.String(objectKey),
 	})
 	if err != nil {
-		return bizerr.Wrap("Failed to delete object", err)
+		return apperr.Wrap("Failed to delete object", err)
 	}
 	return nil
 }
@@ -280,7 +280,7 @@ func (s *S3ObjectStorage) DeleteObjects(ctx context.Context, objectKeys []string
 			Delete: &types.Delete{Objects: identifiers[start:end]},
 		})
 		if err != nil {
-			return bizerr.Wrap("Failed to delete objects", err)
+			return apperr.Wrap("Failed to delete objects", err)
 		}
 	}
 	return nil
@@ -301,7 +301,7 @@ func (s *S3ObjectStorage) AssetKeyPrefix() string {
 	return strings.TrimSpace(s.config.AssetKeyPrefix)
 }
 
-func (s *S3ObjectStorage) presignPut(ctx context.Context, objectKey, contentType string) (*port.ObjectStorageUploadResult, error) {
+func (s *S3ObjectStorage) presignPut(ctx context.Context, objectKey, contentType string) (*domain.ObjectStorageUploadResult, error) {
 	presigner, err := s.getPresigner()
 	if err != nil {
 		return nil, err
@@ -316,13 +316,13 @@ func (s *S3ObjectStorage) presignPut(ctx context.Context, objectKey, contentType
 		ContentType: aws.String(contentType),
 	}, s3.WithPresignExpires(time.Duration(expiration)*time.Second))
 	if err != nil {
-		return nil, bizerr.Wrap("Failed to create upload url", err)
+		return nil, apperr.Wrap("Failed to create upload url", err)
 	}
 	objectURL, err := toObjectURL(presigned.URL)
 	if err != nil {
 		return nil, err
 	}
-	return &port.ObjectStorageUploadResult{
+	return &domain.ObjectStorageUploadResult{
 		ObjectKey: objectKey,
 		ObjectURL: objectURL,
 		UploadURL: presigned.URL,
@@ -332,24 +332,24 @@ func (s *S3ObjectStorage) presignPut(ctx context.Context, objectKey, contentType
 
 func (s *S3ObjectStorage) ensureEnabled() error {
 	if !s.config.Enabled {
-		return bizerr.New("Build source storage is not configured")
+		return apperr.New("Build source storage is not configured")
 	}
 	if strings.TrimSpace(s.config.Bucket) == "" || strings.TrimSpace(s.config.AccessKey) == "" || strings.TrimSpace(s.config.SecretKey) == "" {
-		return bizerr.New("Build source storage credentials are incomplete")
+		return apperr.New("Build source storage credentials are incomplete")
 	}
 	return nil
 }
 
 func (s *S3ObjectStorage) getPresigner() (objectPresigner, error) {
 	if s.presigner == nil {
-		return nil, bizerr.New("Build source storage is not properly initialized")
+		return nil, apperr.New("Build source storage is not properly initialized")
 	}
 	return s.presigner, nil
 }
 
 func (s *S3ObjectStorage) getClient() (objectClient, error) {
 	if s.client == nil {
-		return nil, bizerr.New("Object storage is not properly initialized")
+		return nil, apperr.New("Object storage is not properly initialized")
 	}
 	return s.client, nil
 }
@@ -367,18 +367,18 @@ func (s *S3ObjectStorage) buildObjectKey(namespace, applicationName, fileName st
 	return fmt.Sprintf("%s/%s/%s/%d-%s", prefix, namespace, applicationName, now.UnixMilli(), sanitizeFileName(fileName))
 }
 
-func validateUploadRequest(request port.ObjectStorageUploadCommand, maxFileSizeBytes int64) error {
+func validateUploadRequest(request domain.ObjectStorageUploadCommand, maxFileSizeBytes int64) error {
 	if strings.TrimSpace(request.FileName) == "" {
-		return bizerr.New("File name is required")
+		return apperr.New("File name is required")
 	}
 	if !strings.HasSuffix(strings.ToLower(request.FileName), ".zip") {
-		return bizerr.New("Only zip files are supported")
+		return apperr.New("Only zip files are supported")
 	}
 	if request.FileSize <= 0 {
-		return bizerr.New("File size must be greater than 0")
+		return apperr.New("File size must be greater than 0")
 	}
 	if maxFileSizeBytes > 0 && request.FileSize > maxFileSizeBytes {
-		return bizerr.New("File size exceeds the configured limit")
+		return apperr.New("File size exceeds the configured limit")
 	}
 	return nil
 }
@@ -400,15 +400,15 @@ func isDirectURL(repository string) bool {
 func toObjectURL(presignedURL string) (string, error) {
 	parsed, err := url.Parse(presignedURL)
 	if err != nil {
-		return "", bizerr.New("Failed to build object url")
+		return "", apperr.New("Failed to build object url")
 	}
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
 	return parsed.String(), nil
 }
 
-func toObjectSummary(object types.Object) port.ObjectSummary {
-	summary := port.ObjectSummary{}
+func toObjectSummary(object types.Object) domain.ObjectSummary {
+	summary := domain.ObjectSummary{}
 	if object.Key != nil {
 		summary.Key = *object.Key
 	}
@@ -420,5 +420,3 @@ func toObjectSummary(object types.Object) port.ObjectSummary {
 	}
 	return summary
 }
-
-var _ port.ObjectStorage = (*S3ObjectStorage)(nil)

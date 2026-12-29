@@ -6,21 +6,21 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
-	"github.com/wellch4n/oops/internal/port"
+	"github.com/wellch4n/oops/internal/domain"
 )
 
 type StaticAssetService struct {
-	storage port.ObjectStorage
+	storage ObjectStorage
 	cfg     config.ObjectStorageConfig
 }
 
-func NewStaticAssetService(storage port.ObjectStorage, cfg config.ObjectStorageConfig) *StaticAssetService {
+func NewStaticAssetService(storage ObjectStorage, cfg config.ObjectStorageConfig) *StaticAssetService {
 	return &StaticAssetService{storage: storage, cfg: cfg}
 }
 
-func (s *StaticAssetService) List(ctx context.Context, path string) ([]port.AssetEntry, error) {
+func (s *StaticAssetService) List(ctx context.Context, path string) ([]domain.AssetEntry, error) {
 	dirPrefix, err := s.dirPrefix(path)
 	if err != nil {
 		return nil, err
@@ -29,9 +29,9 @@ func (s *StaticAssetService) List(ctx context.Context, path string) ([]port.Asse
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]port.AssetEntry, 0, len(listing.Folders)+len(listing.Files))
+	entries := make([]domain.AssetEntry, 0, len(listing.Folders)+len(listing.Files))
 	for _, folder := range listing.Folders {
-		entries = append(entries, port.AssetEntry{
+		entries = append(entries, domain.AssetEntry{
 			Type: "FOLDER",
 			Name: lastSegment(folder),
 			Key:  folder,
@@ -54,7 +54,7 @@ func (s *StaticAssetService) List(ctx context.Context, path string) ([]port.Asse
 			signedPtr = &signedURL
 		}
 		lm := f.LastModified
-		entries = append(entries, port.AssetEntry{
+		entries = append(entries, domain.AssetEntry{
 			Type:         "FILE",
 			Name:         name,
 			Key:          f.Key,
@@ -68,15 +68,15 @@ func (s *StaticAssetService) List(ctx context.Context, path string) ([]port.Asse
 	return entries, nil
 }
 
-func (s *StaticAssetService) CreateUploadURL(ctx context.Context, path, fileName, contentType string, fileSize int64) (*port.ObjectStorageUploadResult, error) {
+func (s *StaticAssetService) CreateUploadURL(ctx context.Context, path, fileName, contentType string, fileSize int64) (*domain.ObjectStorageUploadResult, error) {
 	if strings.TrimSpace(fileName) == "" {
-		return nil, bizerr.New("File name is required")
+		return nil, apperr.New("File name is required")
 	}
 	if fileSize <= 0 {
-		return nil, bizerr.New("File size must be greater than 0")
+		return nil, apperr.New("File size must be greater than 0")
 	}
 	if s.cfg.MaxFileSizeBytes > 0 && fileSize > s.cfg.MaxFileSizeBytes {
-		return nil, bizerr.New("File size exceeds the configured limit")
+		return nil, apperr.New("File size exceeds the configured limit")
 	}
 	dirPrefix, err := s.dirPrefix(path)
 	if err != nil {
@@ -84,7 +84,7 @@ func (s *StaticAssetService) CreateUploadURL(ctx context.Context, path, fileName
 	}
 	cleanName := strings.TrimLeft(strings.TrimSpace(fileName), "/")
 	if cleanName == "" || strings.HasSuffix(cleanName, "/") || strings.Contains(cleanName, "..") {
-		return nil, bizerr.New("Invalid file name")
+		return nil, apperr.New("Invalid file name")
 	}
 	resolvedCT := normalizeMediaType(mime.TypeByExtension(filepath.Ext(cleanName)))
 	if resolvedCT == "" {
@@ -99,7 +99,7 @@ func (s *StaticAssetService) CreateUploadURL(ctx context.Context, path, fileName
 func (s *StaticAssetService) Delete(ctx context.Context, key string) error {
 	prefix := s.assetPrefix() + "/"
 	if strings.TrimSpace(key) == "" || !strings.HasPrefix(key, prefix) || strings.Contains(key, "..") {
-		return bizerr.New("Invalid asset key")
+		return apperr.New("Invalid asset key")
 	}
 	if strings.HasSuffix(key, "/") {
 		objs, err := s.storage.ListObjects(ctx, key)
@@ -129,7 +129,7 @@ func (s *StaticAssetService) assetPrefix() string {
 func (s *StaticAssetService) dirPrefix(raw string) (string, error) {
 	trimmed := strings.Trim(strings.TrimSpace(raw), "/")
 	if strings.Contains(trimmed, "..") {
-		return "", bizerr.New("Invalid path")
+		return "", apperr.New("Invalid path")
 	}
 	if trimmed == "" {
 		return s.assetPrefix() + "/", nil

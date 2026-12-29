@@ -8,7 +8,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 type memLockRegistry struct {
@@ -66,8 +65,8 @@ func TestReleaseLocksOfInactivePipelines(t *testing.T) {
 }
 
 func TestFailureMessageOf(t *testing.T) {
-	assert.Contains(t, failureMessageOf(&port.DeploymentHealth{WorkloadMissing: true}), "StatefulSet")
-	assert.Contains(t, failureMessageOf(&port.DeploymentHealth{FailureReason: "ImagePullBackOff"}), "ImagePullBackOff")
-	assert.Contains(t, failureMessageOf(&port.DeploymentHealth{}), "超时")
+	assert.Contains(t, failureMessageOf(&domain.DeploymentHealth{WorkloadMissing: true}), "StatefulSet")
+	assert.Contains(t, failureMessageOf(&domain.DeploymentHealth{FailureReason: "ImagePullBackOff"}), "ImagePullBackOff")
+	assert.Contains(t, failureMessageOf(&domain.DeploymentHealth{}), "超时")
 	_ = time.Second
 }

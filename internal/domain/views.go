@@ -1,10 +1,6 @@
-package port
+package domain
 
-import (
-	"time"
-
-	"github.com/wellch4n/oops/internal/domain"
-)
+import "time"
 
 type ConfigMapItem struct {
 	Key       string `json:"key"`
@@ -90,7 +86,7 @@ type PodLogRetention struct {
 
 type DeploymentHealth struct {
 	WorkloadMissing bool
-	Progress        domain.RolloutProgress
+	Progress        RolloutProgress
 	DesiredReplicas *int32
 	ReadyReplicas   *int32
 	FailureReason   string
@@ -98,7 +94,7 @@ type DeploymentHealth struct {
 }
 
 func (h *DeploymentHealth) RolloutComplete() bool {
-	return h != nil && (h.Progress == domain.RolloutProgressConverged || h.Progress == domain.RolloutProgressNoChange)
+	return h != nil && (h.Progress == RolloutProgressConverged || h.Progress == RolloutProgressNoChange)
 }
 
 func (h *DeploymentHealth) HasFailure() bool {
@@ -109,11 +105,11 @@ func (h *DeploymentHealth) NotReadyLongerThan(now time.Time, timeout time.Durati
 	return h != nil && h.NotReadySince != nil && !h.NotReadySince.Add(timeout).After(now)
 }
 
-func (h *DeploymentHealth) ToObservation(now time.Time, timeout time.Duration) *domain.RolloutObservation {
+func (h *DeploymentHealth) ToObservation(now time.Time, timeout time.Duration) *RolloutObservation {
 	if h == nil {
 		return nil
 	}
-	return &domain.RolloutObservation{
+	return &RolloutObservation{
 		WorkloadMissing: h.WorkloadMissing,
 		HasFailure:      h.HasFailure(),
 		TimedOut:        h.NotReadyLongerThan(now, timeout),
@@ -271,10 +267,10 @@ type NamespaceMigrationResult struct {
 }
 
 type LastSuccessfulPipeline struct {
-	DeployMode      domain.DeployMode            `json:"deployMode"`
-	RolloutStrategy domain.RolloutStrategy       `json:"rolloutStrategy"`
-	PublishType     domain.ApplicationSourceType `json:"publishType"`
-	PublishConfig   *domain.PublishConfig        `json:"publishConfig"`
+	DeployMode      DeployMode            `json:"deployMode"`
+	RolloutStrategy RolloutStrategy       `json:"rolloutStrategy"`
+	PublishType     ApplicationSourceType `json:"publishType"`
+	PublishConfig   *PublishConfig        `json:"publishConfig"`
 }
 
 type PipelineStepStatus struct {

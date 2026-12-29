@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 )
 
 var imageTagRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
@@ -157,10 +157,10 @@ func (r *RolloutState) WithFull() *RolloutState {
 
 func (r *RolloutState) AdvanceTo(newTargetReplicas int) (*RolloutState, error) {
 	if newTargetReplicas < 0 || newTargetReplicas > r.TotalReplicas {
-		return nil, bizerr.Newf("Target replicas must be between 0 and %d", r.TotalReplicas)
+		return nil, apperr.Newf("Target replicas must be between 0 and %d", r.TotalReplicas)
 	}
 	if newTargetReplicas > 0 && newTargetReplicas < r.TargetReplicas {
-		return nil, bizerr.New("Canary rollout can only scale forward or abort to 0")
+		return nil, apperr.New("Canary rollout can only scale forward or abort to 0")
 	}
 	return &RolloutState{
 		TotalReplicas:    r.TotalReplicas,
@@ -352,10 +352,10 @@ func (p *Pipeline) EvaluateRollout(obs *RolloutObservation) RolloutOutcome {
 
 func (p *Pipeline) PlanRolloutAdjustment(targetReplicas int) (*RolloutState, error) {
 	if p.RolloutState == nil {
-		return nil, bizerr.New("Pipeline is not in canary rollout mode")
+		return nil, apperr.New("Pipeline is not in canary rollout mode")
 	}
 	if p.Status != PipelineStatusPaused {
-		return nil, bizerr.New("Canary rollout can only be adjusted while PAUSED")
+		return nil, apperr.New("Canary rollout can only be adjusted while PAUSED")
 	}
 	return p.RolloutState.AdvanceTo(targetReplicas)
 }
@@ -415,14 +415,14 @@ var allowedPipelineTransitions = map[PipelineStatus]map[PipelineStatus]struct{}{
 
 func EnsurePipelineTransition(current, target PipelineStatus) error {
 	if current == "" || target == "" {
-		return bizerr.New("Pipeline status is required")
+		return apperr.New("Pipeline status is required")
 	}
 	allowed, ok := allowedPipelineTransitions[current]
 	if !ok {
-		return bizerr.Newf("Illegal pipeline status transition: %s -> %s", current, target)
+		return apperr.Newf("Illegal pipeline status transition: %s -> %s", current, target)
 	}
 	if _, ok := allowed[target]; !ok {
-		return bizerr.Newf("Illegal pipeline status transition: %s -> %s", current, target)
+		return apperr.Newf("Illegal pipeline status transition: %s -> %s", current, target)
 	}
 	return nil
 }
@@ -446,13 +446,13 @@ func CanUserStopPipeline(p *Pipeline) bool {
 
 func EnsureCanUserStopPipeline(p *Pipeline) error {
 	if p == nil || p.Status == "" {
-		return bizerr.New("Pipeline status is required")
+		return apperr.New("Pipeline status is required")
 	}
 	if isCanaryDeployInFlight(p) {
-		return bizerr.New("Cannot stop a canary rollout while deploy is in progress")
+		return apperr.New("Cannot stop a canary rollout while deploy is in progress")
 	}
 	if p.Status == PipelineStatusRollingOut {
-		return bizerr.Newf("Illegal pipeline status transition: %s -> STOPPED", p.Status)
+		return apperr.Newf("Illegal pipeline status transition: %s -> STOPPED", p.Status)
 	}
 	return EnsurePipelineTransition(p.Status, PipelineStatusStopped)
 }
@@ -464,7 +464,7 @@ func isCanaryDeployInFlight(p *Pipeline) bool {
 
 func EnsureCanCompleteAbort(current PipelineStatus, state *RolloutState) error {
 	if current != PipelineStatusRollingOut || state == nil || !state.IsAborting() {
-		return bizerr.New("Only an aborting canary rollout can finish as STOPPED")
+		return apperr.New("Only an aborting canary rollout can finish as STOPPED")
 	}
 	return nil
 }
@@ -493,7 +493,7 @@ func EnsureStrategyMatches(configured, requested ApplicationSourceType) error {
 		configured = SourceTypeGit
 	}
 	if requested != configured {
-		return bizerr.New("Deploy strategy does not match application source type")
+		return apperr.New("Deploy strategy does not match application source type")
 	}
 	return nil
 }
@@ -509,12 +509,12 @@ func ResolveZipPublishConfig(objectKey, rawURL, legacyRepo string) (*PublishConf
 	objectKey = strings.TrimSpace(objectKey)
 	rawURL = strings.TrimSpace(rawURL)
 	if objectKey != "" && rawURL != "" {
-		return nil, bizerr.New("Only one of objectKey and url is allowed for ZIP publish")
+		return nil, apperr.New("Only one of objectKey and url is allowed for ZIP publish")
 	}
 	if objectKey == "" && rawURL == "" {
 		legacy := strings.TrimSpace(legacyRepo)
 		if legacy == "" {
-			return nil, bizerr.New("Either objectKey or url is required for ZIP publish")
+			return nil, apperr.New("Either objectKey or url is required for ZIP publish")
 		}
 		if strings.HasPrefix(legacy, "http://") || strings.HasPrefix(legacy, "https://") {
 			rawURL = legacy
@@ -527,14 +527,14 @@ func ResolveZipPublishConfig(objectKey, rawURL, legacyRepo string) (*PublishConf
 
 func ResolveImagePublishConfig(image, tag string) (*PublishConfig, error) {
 	if strings.TrimSpace(image) == "" {
-		return nil, bizerr.New("Image is required for IMAGE publish")
+		return nil, apperr.New("Image is required for IMAGE publish")
 	}
 	normalizedTag := strings.TrimSpace(tag)
 	if normalizedTag == "" {
-		return nil, bizerr.New("Image tag is required for IMAGE publish")
+		return nil, apperr.New("Image tag is required for IMAGE publish")
 	}
 	if !imageTagRe.MatchString(normalizedTag) {
-		return nil, bizerr.Newf("Invalid image tag: %s", normalizedTag)
+		return nil, apperr.Newf("Invalid image tag: %s", normalizedTag)
 	}
 	return &PublishConfig{Type: SourceTypeImage, Image: strings.TrimSpace(image), Tag: normalizedTag}, nil
 }

@@ -12,7 +12,7 @@ import (
 
 const keepaliveInterval = 25 * time.Second
 
-// Stream implements port.EventStreamSink over an HTTP Server-Sent Events response,
+// Stream implements domain.EventStreamSink over an HTTP Server-Sent Events response,
 // owning the 25s `:keepalive` heartbeat and graceful handle teardown on disconnect.
 type Stream struct {
 	w       http.ResponseWriter

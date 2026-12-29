@@ -13,7 +13,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func testSet() *apps.StatefulSet {
@@ -51,7 +50,7 @@ func TestRolloutHealth(t *testing.T) {
 	p := testPod(2, "v2", false)
 	g, env, c := setup(t, s, testPod(0, "v1", true), testPod(1, "v1", true), p)
 	ctx := t.Context()
-	health := func(r *domain.RolloutState) *port.DeploymentHealth {
+	health := func(r *domain.RolloutState) *domain.DeploymentHealth {
 		t.Helper()
 		h, e := g.GetDeploymentHealth(ctx, env, "team", "shop", "p", r)
 		check(t, e)

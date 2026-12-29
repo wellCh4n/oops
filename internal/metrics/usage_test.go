@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 type usageStubTransport struct {
@@ -82,7 +81,7 @@ func TestGroupsStatefulSetReplicasByApplicationAndSkipsNonStatefulSetPods(t *tes
 	if len(result) != 1 {
 		t.Fatalf("applications = %d, want 1", len(result))
 	}
-	apiReplicas := result[port.ApplicationKey{Namespace: "team-a", ApplicationName: "api"}]
+	apiReplicas := result[domain.ApplicationKey{Namespace: "team-a", ApplicationName: "api"}]
 	if len(apiReplicas) != 2 {
 		t.Fatalf("replicas = %d, want 2", len(apiReplicas))
 	}
@@ -162,7 +161,7 @@ func TestSurfacesMonitoringNotAvailableWhenBackendDisabled(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected monitoring not available")
 	}
-	if !bizerr.IsCode(err, bizerr.CodeMonitoringNotAvailable) {
+	if !apperr.IsCode(err, apperr.CodeMonitoringNotAvailable) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -180,7 +179,7 @@ func TestSurfacesBackendQueryError(t *testing.T) {
 	}
 }
 
-func findReplica(t *testing.T, replicas []port.ReplicaUsageStats, ordinal int) port.ReplicaUsageStats {
+func findReplica(t *testing.T, replicas []domain.ReplicaUsageStats, ordinal int) domain.ReplicaUsageStats {
 	t.Helper()
 	for _, replica := range replicas {
 		if replica.Ordinal == ordinal {
@@ -188,7 +187,7 @@ func findReplica(t *testing.T, replicas []port.ReplicaUsageStats, ordinal int) p
 		}
 	}
 	t.Fatalf("missing replica %d", ordinal)
-	return port.ReplicaUsageStats{}
+	return domain.ReplicaUsageStats{}
 }
 
 func assertInt64(t *testing.T, got *int64, want int64) {

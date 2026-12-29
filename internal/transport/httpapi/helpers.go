@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 )
 
 func urlParam(r *http.Request, key string) string {
@@ -58,7 +58,7 @@ func queryOptionalInt(r *http.Request, key string) *int {
 }
 
 func missingService(name string) error {
-	return bizerr.New(name + " is not available")
+	return apperr.New(name + " is not available")
 }
 
 func contentDisposition(fileName string) string {
@@ -76,7 +76,7 @@ func fileNameFromPath(filePath string) string {
 
 func resolveUploadTargetPath(rawPath, originalFilename string) (string, error) {
 	if strings.TrimSpace(rawPath) == "" {
-		return "", bizerr.New("Path is required")
+		return "", apperr.New("Path is required")
 	}
 	trimmed := strings.TrimSpace(rawPath)
 	if strings.HasSuffix(trimmed, "/") {
@@ -85,7 +85,7 @@ func resolveUploadTargetPath(rawPath, originalFilename string) (string, error) {
 			return "", err
 		}
 		if safeName == "" {
-			return "", bizerr.New("Upload filename is required")
+			return "", apperr.New("Upload filename is required")
 		}
 		return trimmed + safeName, nil
 	}
@@ -107,10 +107,10 @@ func sanitizeUploadFileName(originalFilename string) (string, error) {
 		tail = trimmed[slashIndex+1:]
 	}
 	if tail == "" || tail == "." || tail == ".." {
-		return "", bizerr.New("Invalid upload filename")
+		return "", apperr.New("Invalid upload filename")
 	}
 	if strings.Contains(tail, "\x00") || strings.Contains(tail, "\n") {
-		return "", bizerr.New("Invalid upload filename")
+		return "", apperr.New("Invalid upload filename")
 	}
 	return tail, nil
 }

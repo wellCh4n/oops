@@ -5,19 +5,18 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 const accessTokenPrefix = "sk-oops-"
 
 type UserService struct {
-	repo port.UserRepository
+	repo UserRepository
 }
 
-func NewUserService(repo port.UserRepository) *UserService {
+func NewUserService(repo UserRepository) *UserService {
 	return &UserService{repo: repo}
 }
 
@@ -117,7 +116,7 @@ func (s *UserService) ListUsers(ctx context.Context) ([]*domain.User, error) {
 	return s.repo.FindAll(ctx)
 }
 
-func (s *UserService) ListUsersPage(ctx context.Context, keyword string, page, size int) (port.PageResult[*domain.User], error) {
+func (s *UserService) ListUsersPage(ctx context.Context, keyword string, page, size int) (domain.PageResult[*domain.User], error) {
 	return s.repo.FindPage(ctx, keyword, page, size)
 }
 
@@ -131,7 +130,7 @@ func (s *UserService) UpdateMyProfile(ctx context.Context, userID, email string)
 		return err
 	}
 	if user == nil {
-		return bizerr.New("User not found")
+		return apperr.New("User not found")
 	}
 	user.Email = strings.TrimSpace(email)
 	_, err = s.repo.Save(ctx, user)
@@ -140,17 +139,17 @@ func (s *UserService) UpdateMyProfile(ctx context.Context, userID, email string)
 
 func (s *UserService) ChangeMyPassword(ctx context.Context, userID, oldPassword, newPassword string) error {
 	if strings.TrimSpace(newPassword) == "" {
-		return bizerr.New("New password is required")
+		return apperr.New("New password is required")
 	}
 	user, err := s.repo.FindByID(ctx, userID)
 	if err != nil {
 		return err
 	}
 	if user == nil {
-		return bizerr.New("User not found")
+		return apperr.New("User not found")
 	}
 	if !s.CheckPassword(user, oldPassword) {
-		return bizerr.New("Old password is incorrect")
+		return apperr.New("Old password is incorrect")
 	}
 	hashed, err := crypto.HashPassword(newPassword)
 	if err != nil {
@@ -210,7 +209,7 @@ func (s *UserService) ResetMyAccessToken(ctx context.Context, userID string) (st
 		return "", err
 	}
 	if user == nil {
-		return "", bizerr.New("User not found")
+		return "", apperr.New("User not found")
 	}
 	token := accessTokenPrefix + crypto.NewNanoID()
 	user.AccessToken = &token
@@ -223,11 +222,11 @@ func (s *UserService) ResetMyAccessToken(ctx context.Context, userID string) (st
 // --- External Account & Message Services ---
 
 type ExternalAccountService struct {
-	strategies map[string]port.ExternalAuthStrategy
+	strategies map[string]ExternalAuthStrategy
 }
 
-func NewExternalAccountService(strategies ...port.ExternalAuthStrategy) *ExternalAccountService {
-	m := make(map[string]port.ExternalAuthStrategy, len(strategies))
+func NewExternalAccountService(strategies ...ExternalAuthStrategy) *ExternalAccountService {
+	m := make(map[string]ExternalAuthStrategy, len(strategies))
 	for _, st := range strategies {
 		if st != nil {
 			m[strings.ToLower(string(st.Provider()))] = st
@@ -263,30 +262,30 @@ func (s *ExternalAccountService) Authenticate(ctx context.Context, provider, cod
 	if err != nil {
 		detail := strings.TrimSpace(err.Error())
 		if detail == "" {
-			return "", bizerr.Wrap("Authentication failed", err)
+			return "", apperr.Wrap("Authentication failed", err)
 		}
-		return "", bizerr.Wrap("Authentication failed: "+detail, err)
+		return "", apperr.Wrap("Authentication failed: "+detail, err)
 	}
 	return token, nil
 }
 
-func (s *ExternalAccountService) getEnabledStrategy(provider string) (port.ExternalAuthStrategy, error) {
+func (s *ExternalAccountService) getEnabledStrategy(provider string) (ExternalAuthStrategy, error) {
 	st, ok := s.strategies[strings.ToLower(strings.TrimSpace(provider))]
 	if !ok {
-		return nil, bizerr.Newf("Unsupported external login provider: %s", provider)
+		return nil, apperr.Newf("Unsupported external login provider: %s", provider)
 	}
 	if !st.IsEnabled() {
-		return nil, bizerr.Newf("External login provider is disabled: %s", provider)
+		return nil, apperr.Newf("External login provider is disabled: %s", provider)
 	}
 	return st, nil
 }
 
 type ExternalMessageService struct {
-	strategies []port.ExternalMessageStrategy
+	strategies []ExternalMessageStrategy
 }
 
-func NewExternalMessageService(strategies ...port.ExternalMessageStrategy) *ExternalMessageService {
-	out := make([]port.ExternalMessageStrategy, 0, len(strategies))
+func NewExternalMessageService(strategies ...ExternalMessageStrategy) *ExternalMessageService {
+	out := make([]ExternalMessageStrategy, 0, len(strategies))
 	for _, st := range strategies {
 		if st != nil {
 			out = append(out, st)
@@ -295,7 +294,7 @@ func NewExternalMessageService(strategies ...port.ExternalMessageStrategy) *Exte
 	return &ExternalMessageService{strategies: out}
 }
 
-func (s *ExternalMessageService) SendToUser(ctx context.Context, userID string, msg port.ExternalUserMessage) {
+func (s *ExternalMessageService) SendToUser(ctx context.Context, userID string, msg domain.ExternalUserMessage) {
 	for _, st := range s.strategies {
 		if st.IsEnabled() {
 			if err := st.SendToUser(ctx, userID, msg); err != nil {

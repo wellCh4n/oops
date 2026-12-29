@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
 )
@@ -55,7 +55,7 @@ func (t *APIServerProxyPrometheusTransport) Query(ctx context.Context, env *doma
 
 func (t *APIServerProxyPrometheusTransport) get(ctx context.Context, env *domain.Environment, backend config.MetricsBackendConfig, apiPath string) (string, error) {
 	if env == nil || env.KubernetesApiServer == nil || strings.TrimSpace(env.KubernetesApiServer.URL) == "" {
-		return "", bizerr.MonitoringNotAvailable()
+		return "", apperr.MonitoringNotAvailable()
 	}
 
 	masterURL := strings.TrimRight(env.KubernetesApiServer.URL, "/")
@@ -89,14 +89,14 @@ func (t *APIServerProxyPrometheusTransport) get(ctx context.Context, env *domain
 
 	if resp.StatusCode == http.StatusNotFound {
 		log.Printf("No monitoring backend at %s in environment %s", backendDescribe(backend), env.Name)
-		return "", bizerr.MonitoringNotAvailable()
+		return "", apperr.MonitoringNotAvailable()
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", t.reachFailure(env, backend, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))))
 	}
 	if len(body) == 0 {
 		log.Printf("No monitoring backend at %s in environment %s", backendDescribe(backend), env.Name)
-		return "", bizerr.MonitoringNotAvailable()
+		return "", apperr.MonitoringNotAvailable()
 	}
 	return string(body), nil
 }
@@ -107,5 +107,5 @@ func (t *APIServerProxyPrometheusTransport) reachFailure(env *domain.Environment
 		name = env.Name
 	}
 	log.Printf("Monitoring query failed for environment %s at %s: %v", name, backendDescribe(backend), cause)
-	return bizerr.Wrap("Cannot reach the monitoring backend at "+backendDescribe(backend)+": "+cause.Error(), cause)
+	return apperr.Wrap("Cannot reach the monitoring backend at "+backendDescribe(backend)+": "+cause.Error(), cause)
 }

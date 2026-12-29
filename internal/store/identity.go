@@ -5,24 +5,17 @@ import (
 	"database/sql"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
-
-var _ port.UserRepository = (*UserRepository)(nil)
 
 type UserRepository struct{ db *sql.DB }
 
 func NewUserRepository(db *sql.DB) *UserRepository { return &UserRepository{db} }
-
-var _ port.ExternalAccountRepository = (*ExternalAccountRepository)(nil)
 
 type ExternalAccountRepository struct{ db *sql.DB }
 
 func NewExternalAccountRepository(db *sql.DB) *ExternalAccountRepository {
 	return &ExternalAccountRepository{db}
 }
-
-var _ port.NamespaceRepository = (*NamespaceRepository)(nil)
 
 type NamespaceRepository struct{ db *sql.DB }
 
@@ -72,7 +65,7 @@ func (r *UserRepository) FindAll(ctx context.Context) ([]*domain.User, error) {
 	return many(ctx, r.db, scanUser, selectUser)
 }
 
-func (r *UserRepository) FindPage(ctx context.Context, keyword string, page, size int) (port.PageResult[*domain.User], error) {
+func (r *UserRepository) FindPage(ctx context.Context, keyword string, page, size int) (domain.PageResult[*domain.User], error) {
 	like := "%" + keyword + "%"
 	return pageOf(ctx, r.db, scanUser, userColumns, "FROM `user` WHERE LOWER(username) LIKE LOWER(?) OR LOWER(COALESCE(email,'')) LIKE LOWER(?)", "created_time DESC", []any{like, like}, nil, page, size)
 }

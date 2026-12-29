@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wellch4n/oops/internal/port"
+	"github.com/wellch4n/oops/internal/domain"
 )
 
 func TestBuildCardFormatsHeaderFactsArtifactAndDetail(t *testing.T) {
-	card := BuildCard(port.ExternalUserMessage{
+	card := BuildCard(domain.ExternalUserMessage{
 		Title: "Deploy succeeded",
-		Level: port.MessageLevelSuccess,
-		Facts: []port.ExternalUserFact{
+		Level: domain.MessageLevelSuccess,
+		Facts: []domain.ExternalUserFact{
 			{Label: "应用", Value: "api"},
 			{Label: "环境", Value: ""},
 		},
@@ -37,16 +37,16 @@ func TestBuildCardFormatsHeaderFactsArtifactAndDetail(t *testing.T) {
 }
 
 func TestResolveTemplateByLevel(t *testing.T) {
-	if resolveTemplate(port.MessageLevelError) != "red" {
+	if resolveTemplate(domain.MessageLevelError) != "red" {
 		t.Fatal("error template")
 	}
-	if resolveTemplate(port.MessageLevelWarning) != "orange" {
+	if resolveTemplate(domain.MessageLevelWarning) != "orange" {
 		t.Fatal("warning template")
 	}
-	if resolveTemplate(port.MessageLevelNeutral) != "grey" {
+	if resolveTemplate(domain.MessageLevelNeutral) != "grey" {
 		t.Fatal("neutral template")
 	}
-	if resolveTemplate(port.MessageLevelInfo) != "blue" {
+	if resolveTemplate(domain.MessageLevelInfo) != "blue" {
 		t.Fatal("info template")
 	}
 }

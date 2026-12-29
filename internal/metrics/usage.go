@@ -7,10 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 const maxPeakSubquerySteps = 240
@@ -36,10 +35,10 @@ func (p *PrometheusEnvironmentResourceUsageProvider) IsEnabled() bool {
 	return backendConfigured(p.history.Backend)
 }
 
-func (p *PrometheusEnvironmentResourceUsageProvider) Query(ctx context.Context, env *domain.Environment, window time.Duration) (map[port.ApplicationKey][]port.ReplicaUsageStats, error) {
+func (p *PrometheusEnvironmentResourceUsageProvider) Query(ctx context.Context, env *domain.Environment, window time.Duration) (map[domain.ApplicationKey][]domain.ReplicaUsageStats, error) {
 	backend := p.history.Backend
 	if !backendConfigured(backend) {
-		return nil, bizerr.MonitoringNotAvailable()
+		return nil, apperr.MonitoringNotAvailable()
 	}
 
 	interval := p.intervalSeconds()
@@ -155,7 +154,7 @@ func parseVector(body string) (map[podKey]float64, error) {
 	return byPod, nil
 }
 
-func mergeByApplication(cpuAvg, cpuPeak, memoryAvg, memoryPeak map[podKey]float64) map[port.ApplicationKey][]port.ReplicaUsageStats {
+func mergeByApplication(cpuAvg, cpuPeak, memoryAvg, memoryPeak map[podKey]float64) map[domain.ApplicationKey][]domain.ReplicaUsageStats {
 	keys := make([]podKey, 0)
 	seen := make(map[podKey]struct{})
 	appendKeys := func(values map[podKey]float64) {
@@ -172,14 +171,14 @@ func mergeByApplication(cpuAvg, cpuPeak, memoryAvg, memoryPeak map[podKey]float6
 	appendKeys(memoryAvg)
 	appendKeys(memoryPeak)
 
-	grouped := make(map[port.ApplicationKey][]port.ReplicaUsageStats)
+	grouped := make(map[domain.ApplicationKey][]domain.ReplicaUsageStats)
 	for _, key := range keys {
 		pod := parseStatefulSetPod(key.PodName)
 		if pod == nil {
 			continue
 		}
-		appKey := port.ApplicationKey{Namespace: key.Namespace, ApplicationName: pod.ApplicationName}
-		grouped[appKey] = append(grouped[appKey], port.ReplicaUsageStats{
+		appKey := domain.ApplicationKey{Namespace: key.Namespace, ApplicationName: pod.ApplicationName}
+		grouped[appKey] = append(grouped[appKey], domain.ReplicaUsageStats{
 			Ordinal:       pod.Ordinal,
 			CPUAvgMillis:  roundedLong(cpuAvg, key),
 			CPUPeakMillis: roundedLong(cpuPeak, key),

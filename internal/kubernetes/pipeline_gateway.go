@@ -12,10 +12,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
-func (g *Gateway) Submit(ctx context.Context, p *domain.Pipeline, app *domain.Application, b *domain.ApplicationBuildConfig, env *domain.Environment) (*port.PipelineBuildSubmission, error) {
+func (g *Gateway) Submit(ctx context.Context, p *domain.Pipeline, app *domain.Application, b *domain.ApplicationBuildConfig, env *domain.Environment) (*domain.PipelineBuildSubmission, error) {
 	job, artifact, e := g.buildJob(ctx, p, app, b, env)
 	if e != nil {
 		return nil, e
@@ -29,18 +28,18 @@ func (g *Gateway) Submit(ctx context.Context, p *domain.Pipeline, app *domain.Ap
 	if e != nil {
 		return nil, fmt.Errorf("Failed to create pipeline job %s: %w", job.Name, e)
 	}
-	return &port.PipelineBuildSubmission{PipelineID: p.ID, Artifact: artifact}, nil
+	return &domain.PipelineBuildSubmission{PipelineID: p.ID, Artifact: artifact}, nil
 }
 
-func jobStatus(j *batch.Job) port.PipelineJobStatus {
+func jobStatus(j *batch.Job) domain.PipelineJobStatus {
 	if j == nil {
-		return port.PipelineJobStatusUnknown
+		return domain.PipelineJobStatusUnknown
 	}
 	if j.Status.Succeeded > 0 {
-		return port.PipelineJobStatusSucceeded
+		return domain.PipelineJobStatusSucceeded
 	}
 	if j.Status.Failed > 0 {
-		return port.PipelineJobStatusFailed
+		return domain.PipelineJobStatusFailed
 	}
 	for _, cond := range j.Status.Conditions {
 		if cond.Status != v1.ConditionTrue {
@@ -48,12 +47,12 @@ func jobStatus(j *batch.Job) port.PipelineJobStatus {
 		}
 		switch cond.Type {
 		case batch.JobComplete:
-			return port.PipelineJobStatusSucceeded
+			return domain.PipelineJobStatusSucceeded
 		case batch.JobFailed:
-			return port.PipelineJobStatusFailed
+			return domain.PipelineJobStatusFailed
 		}
 	}
-	return port.PipelineJobStatusRunning
+	return domain.PipelineJobStatusRunning
 }
 
 func (g *Gateway) job(ctx context.Context, env *domain.Environment, name string) (*batch.Job, error) {
@@ -73,13 +72,13 @@ func (g *Gateway) job(ctx context.Context, env *domain.Environment, name string)
 	return j, nil
 }
 
-func (g *Gateway) GetStatus(ctx context.Context, env *domain.Environment, name string) (port.PipelineJobStatus, error) {
+func (g *Gateway) GetStatus(ctx context.Context, env *domain.Environment, name string) (domain.PipelineJobStatus, error) {
 	j, e := g.job(ctx, env, name)
 	return jobStatus(j), e
 }
 
-func (g *Gateway) GetStatuses(ctx context.Context, env *domain.Environment, ids []string) (map[string]port.PipelineJobStatus, error) {
-	out := map[string]port.PipelineJobStatus{}
+func (g *Gateway) GetStatuses(ctx context.Context, env *domain.Environment, ids []string) (map[string]domain.PipelineJobStatus, error) {
+	out := map[string]domain.PipelineJobStatus{}
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -129,7 +128,7 @@ func (g *Gateway) Stop(ctx context.Context, env *domain.Environment, name string
 	if e != nil {
 		return ignoreMissing(e)
 	}
-	if jobStatus(j) != port.PipelineJobStatusRunning || value(j.Spec.Suspend) {
+	if jobStatus(j) != domain.PipelineJobStatusRunning || value(j.Spec.Suspend) {
 		return nil
 	}
 	pods := c.Kube.CoreV1().Pods(env.WorkNamespace)

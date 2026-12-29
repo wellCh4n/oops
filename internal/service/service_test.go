@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 type stubUserRepo struct {
@@ -75,9 +74,9 @@ func (r *stubUserRepo) FindAll(_ context.Context) ([]*domain.User, error) {
 	}
 	return out, nil
 }
-func (r *stubUserRepo) FindPage(_ context.Context, _ string, _, size int) (port.PageResult[*domain.User], error) {
+func (r *stubUserRepo) FindPage(_ context.Context, _ string, _, size int) (domain.PageResult[*domain.User], error) {
 	all, _ := r.FindAll(context.Background())
-	return port.NewPageResult(all, int64(len(all)), size), nil
+	return domain.NewPageResult(all, int64(len(all)), size), nil
 }
 func (r *stubUserRepo) DeleteByID(_ context.Context, id string) error {
 	delete(r.users, id)

@@ -14,27 +14,39 @@ import (
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 var emailSanitizer = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 
+// ExternalAccountStore is the minimal account persistence surface required by Feishu OAuth.
+type ExternalAccountStore interface {
+	FindByProviderAndProviderUserID(ctx context.Context, provider domain.ExternalAccountProvider, providerUserID string) (*domain.ExternalAccount, error)
+	Save(ctx context.Context, account *domain.ExternalAccount) (*domain.ExternalAccount, error)
+}
+
+// UserStore is the minimal user persistence surface required by Feishu OAuth.
+type UserStore interface {
+	FindByID(ctx context.Context, id string) (*domain.User, error)
+	FindByEmail(ctx context.Context, email string) (*domain.User, error)
+	Save(ctx context.Context, user *domain.User) (*domain.User, error)
+}
+
 // AuthStrategy implements Feishu OAuth login.
 type AuthStrategy struct {
 	config   config.FeishuConfig
-	accounts port.ExternalAccountRepository
-	users    port.UserRepository
+	accounts ExternalAccountStore
+	users    UserStore
 	jwt      *crypto.JWTManager
 	client   *lark.Client
 }
 
 // NewAuthStrategy constructs a Feishu auth strategy.
-func NewAuthStrategy(cfg config.FeishuConfig, accounts port.ExternalAccountRepository, users port.UserRepository, jwt *crypto.JWTManager) *AuthStrategy {
+func NewAuthStrategy(cfg config.FeishuConfig, accounts ExternalAccountStore, users UserStore, jwt *crypto.JWTManager) *AuthStrategy {
 	return NewAuthStrategyWithClient(cfg, accounts, users, jwt, lark.NewClient(cfg.AppID, cfg.AppSecret))
 }
 
 // NewAuthStrategyWithClient constructs a Feishu auth strategy with a custom SDK client.
-func NewAuthStrategyWithClient(cfg config.FeishuConfig, accounts port.ExternalAccountRepository, users port.UserRepository, jwt *crypto.JWTManager, client *lark.Client) *AuthStrategy {
+func NewAuthStrategyWithClient(cfg config.FeishuConfig, accounts ExternalAccountStore, users UserStore, jwt *crypto.JWTManager, client *lark.Client) *AuthStrategy {
 	return &AuthStrategy{
 		config:   cfg,
 		accounts: accounts,
@@ -182,5 +194,3 @@ func resolveEmail(enterpriseEmail, userEmail, providerUserID string) string {
 func hasText(value string) bool {
 	return strings.TrimSpace(value) != ""
 }
-
-var _ port.ExternalAuthStrategy = (*AuthStrategy)(nil)

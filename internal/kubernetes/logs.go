@@ -16,15 +16,14 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
-func parseLine(raw string) port.TimestampedLogLine {
+func parseLine(raw string) domain.TimestampedLogLine {
 	stamp, text, _ := strings.Cut(raw, " ")
 	if _, e := time.Parse(time.RFC3339Nano, stamp); e == nil {
-		return port.TimestampedLogLine{Time: stamp, Text: text}
+		return domain.TimestampedLogLine{Time: stamp, Text: text}
 	}
-	return port.TimestampedLogLine{Text: raw}
+	return domain.TimestampedLogLine{Text: raw}
 }
 
 // A bare CR terminates progress output immediately, even if no more
@@ -69,8 +68,8 @@ func readLines(r io.Reader, visit func(string, bool) error) error {
 
 const maxLogBytes = 64 << 10
 
-func streamLines(r io.Reader, resume time.Time, sink port.EventStreamSink) (string, error) {
-	var lines []port.TimestampedLogLine
+func streamLines(r io.Reader, resume time.Time, sink domain.EventStreamSink) (string, error) {
+	var lines []domain.TimestampedLogLine
 	var stamp, last string
 	size := len(`{"lines":[]}`)
 	flush := func() error {
@@ -78,7 +77,7 @@ func streamLines(r io.Reader, resume time.Time, sink port.EventStreamSink) (stri
 			return nil
 		}
 		id := lines[len(lines)-1].Time
-		if e := sink.Send("log", id, jsonString(port.LogBatch{Lines: lines})); e != nil {
+		if e := sink.Send("log", id, jsonString(domain.LogBatch{Lines: lines})); e != nil {
 			return e
 		}
 		if id != "" {
@@ -155,7 +154,7 @@ func logOptions(container string, since time.Time, follow bool) *v1.PodLogOption
 	return opts
 }
 
-func (g *Gateway) Stream(ctx context.Context, env *domain.Environment, ns, pod, id string, sink port.EventStreamSink) (io.Closer, error) {
+func (g *Gateway) Stream(ctx context.Context, env *domain.Environment, ns, pod, id string, sink domain.EventStreamSink) (io.Closer, error) {
 	return runStream(ctx, sink, true, func(ctx context.Context) error {
 		c, e := g.direct(env)
 		if e != nil {
@@ -222,8 +221,8 @@ func (g *Gateway) Download(ctx context.Context, env *domain.Environment, ns, pod
 	return e
 }
 
-func (g *Gateway) Retention(ctx context.Context, env *domain.Environment, ns, pod string) port.PodLogRetention {
-	empty := port.PodLogRetention{}
+func (g *Gateway) Retention(ctx context.Context, env *domain.Environment, ns, pod string) domain.PodLogRetention {
+	empty := domain.PodLogRetention{}
 	c, e := g.client(env)
 	if e != nil {
 		return empty
@@ -246,7 +245,7 @@ func (g *Gateway) Retention(ctx context.Context, env *domain.Environment, ns, po
 		return empty
 	}
 	cfg := result.KubeletConfig
-	return port.PodLogRetention{
+	return domain.PodLogRetention{
 		MaxFileSize: ptr(cmp.Or(cfg.ContainerLogMaxSize, "10Mi")),
 		MaxFiles:    ptr(cmp.Or(cfg.ContainerLogMaxFiles, 5)),
 	}

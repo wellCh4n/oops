@@ -9,9 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 	"github.com/wellch4n/oops/internal/service"
 )
 
@@ -34,13 +33,13 @@ type workloadTarget struct {
 }
 
 type PipelineScanJob struct {
-	apps         port.ApplicationRepository
-	pipelines    port.PipelineRepository
-	envs         port.EnvironmentRepository
-	jobGW        port.PipelineJobGateway
-	runtimeGW    port.ApplicationRuntimeGateway
+	apps         ApplicationStore
+	pipelines    PipelineStore
+	envs         EnvironmentStore
+	jobGW        PipelineJobGateway
+	runtimeGW    RuntimeGateway
 	deployRunner *service.ArtifactDeployRunner
-	locks        port.NamedLockRegistry
+	locks        NamedLockRegistry
 	notifier     *service.Notifier
 
 	buildScanning   atomic.Bool
@@ -56,13 +55,13 @@ type PipelineScanJob struct {
 }
 
 func NewPipelineScanJob(
-	apps port.ApplicationRepository,
-	pipelines port.PipelineRepository,
-	envs port.EnvironmentRepository,
-	jobGW port.PipelineJobGateway,
-	runtimeGW port.ApplicationRuntimeGateway,
+	apps ApplicationStore,
+	pipelines PipelineStore,
+	envs EnvironmentStore,
+	jobGW PipelineJobGateway,
+	runtimeGW RuntimeGateway,
 	deployRunner *service.ArtifactDeployRunner,
-	locks port.NamedLockRegistry,
+	locks NamedLockRegistry,
 	notifier *service.Notifier,
 ) *PipelineScanJob {
 	return &PipelineScanJob{
@@ -263,7 +262,7 @@ func (j *PipelineScanJob) runPipelineJobScan(ctx context.Context, targetIDs map[
 		}
 		statuses, err := j.jobGW.GetStatuses(ctx, env, ids)
 		if err != nil {
-			if bizerr.IsEnvironmentUnreachable(err) {
+			if apperr.IsEnvironmentUnreachable(err) {
 				slog.Warn("Cannot read build status in environment, retrying next scan", "env", envName, "error", err)
 				continue
 			}
@@ -279,7 +278,7 @@ func (j *PipelineScanJob) runPipelineJobScan(ctx context.Context, targetIDs map[
 	}
 }
 
-func (j *PipelineScanJob) processBuildPipeline(ctx context.Context, p *domain.Pipeline, statuses map[string]port.PipelineJobStatus) {
+func (j *PipelineScanJob) processBuildPipeline(ctx context.Context, p *domain.Pipeline, statuses map[string]domain.PipelineJobStatus) {
 	defer j.releaseWhenFinished(ctx, p)
 
 	status, exists := statuses[p.ID]
@@ -289,7 +288,7 @@ func (j *PipelineScanJob) processBuildPipeline(ctx context.Context, p *domain.Pi
 		return
 	}
 	switch status {
-	case port.PipelineJobStatusSucceeded:
+	case domain.PipelineJobStatusSucceeded:
 		if p.DeployMode == domain.DeployModeManual {
 			updated, err := j.pipelines.UpdateStatusIfMatch(ctx, p.ID, domain.PipelineStatusRunning, domain.PipelineStatusBuildSucceeded, nil)
 			if err != nil {
@@ -315,7 +314,7 @@ func (j *PipelineScanJob) processBuildPipeline(ctx context.Context, p *domain.Pi
 		}); err != nil {
 			slog.Warn("Post-build deploy did not complete", "pipelineId", p.ID, "error", err)
 		}
-	case port.PipelineJobStatusFailed:
+	case domain.PipelineJobStatusFailed:
 		slog.Warn("Pipeline build failed", "pipelineId", p.ID)
 		j.failBuild(ctx, p, "镜像构建失败，请查看流水线日志。")
 	}
@@ -579,7 +578,7 @@ func lockNameForPipeline(p *domain.Pipeline) string {
 	return PipelineLockPrefix + p.ID
 }
 
-func failureMessageOf(h *port.DeploymentHealth) string {
+func failureMessageOf(h *domain.DeploymentHealth) string {
 	if h == nil || h.WorkloadMissing {
 		return "新版本部署失败：StatefulSet 不存在。"
 	}

@@ -1,4 +1,4 @@
-package bizerr
+package apperr
 
 import (
 	"errors"
@@ -68,7 +68,7 @@ func MonitoringNotAvailable() *Error {
 	return &Error{Code: CodeMonitoringNotAvailable, Message: CodeMonitoringNotAvailable, HTTPStatus: http.StatusOK}
 }
 
-// IsCode checks whether err or any wrapped error is a *bizerr.Error with the given code.
+// IsCode checks whether err or any wrapped error is a *apperr.Error with the given code.
 func IsCode(err error, code string) bool {
 	var bizErr *Error
 	return errors.As(err, &bizErr) && bizErr.Code == code
@@ -79,7 +79,7 @@ func IsEnvironmentUnreachable(err error) bool {
 	return IsCode(err, "ENVIRONMENT_UNREACHABLE")
 }
 
-// As extracts *bizerr.Error from err.
+// As extracts *apperr.Error from err.
 func As(err error) (*Error, bool) {
 	var bizErr *Error
 	if errors.As(err, &bizErr) {

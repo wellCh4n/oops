@@ -4,8 +4,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/wellch4n/oops/internal/bizerr"
-	"github.com/wellch4n/oops/internal/port"
+	"github.com/wellch4n/oops/internal/apperr"
+	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/service"
 )
 
@@ -48,13 +48,13 @@ func (h *Handler) getPipeline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) watchPipelineSteps(w http.ResponseWriter, r *http.Request) {
-	serveSSE(w, r, func(sink port.EventStreamSink) (io.Closer, error) {
+	serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
 		return h.deps.Pipelines.WatchPipelineSteps(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"), urlParam(r, "id"), sink)
 	})
 }
 
 func (h *Handler) streamPipelineLog(w http.ResponseWriter, r *http.Request) {
-	serveSSE(w, r, func(sink port.EventStreamSink) (io.Closer, error) {
+	serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
 		return h.deps.Pipelines.StreamPipelineStepLog(
 			r.Context(),
 			urlParam(r, "namespace"),
@@ -99,7 +99,7 @@ func (h *Handler) adjustRollout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.TargetReplicas == nil {
-		writeError(w, bizerr.New("targetReplicas is required"))
+		writeError(w, apperr.New("targetReplicas is required"))
 		return
 	}
 	view, err := h.deps.Pipelines.AdjustRollout(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"), urlParam(r, "id"), *req.TargetReplicas, currentPrincipal(r).UserID)
@@ -137,7 +137,7 @@ func (h *Handler) createBuildSourceUpload(w http.ResponseWriter, r *http.Request
 		writeError(w, missingService("Object storage"))
 		return
 	}
-	var cmd port.ObjectStorageUploadCommand
+	var cmd domain.ObjectStorageUploadCommand
 	if err := decodeJSON(r, &cmd); err != nil {
 		writeError(w, err)
 		return
@@ -164,7 +164,7 @@ func (h *Handler) getConfigMaps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateConfigMaps(w http.ResponseWriter, r *http.Request) {
-	var items []port.UpdateConfigMapCommand
+	var items []domain.UpdateConfigMapCommand
 	if err := decodeJSON(r, &items); err != nil {
 		writeError(w, err)
 		return

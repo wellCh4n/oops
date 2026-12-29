@@ -19,7 +19,6 @@ import (
 	"k8s.io/client-go/tools/cache"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 // StatefulSetSync carries only the portions that changed. A nil snapshot
@@ -31,13 +30,18 @@ type StatefulSetSync struct {
 	Expert                                       *ExpertSnapshot
 }
 
+// LockAcquirer acquires a named advisory lock for multi-replica sync coordination.
+type LockAcquirer interface {
+	TryAcquire(ctx context.Context, name string) bool
+}
+
 type StatefulSetSyncFunc func(context.Context, StatefulSetSync) error
 type InformerManager struct {
 	mu      sync.Mutex
 	pool    *ClientPool
 	bundles map[string]*informerBundle
 	onSync  StatefulSetSyncFunc
-	locks   port.NamedLockRegistry
+	locks   LockAcquirer
 	wg      sync.WaitGroup
 }
 
@@ -53,7 +57,7 @@ func (m *InformerManager) SetOnStatefulSetSync(fn StatefulSetSyncFunc) {
 	m.onSync = fn
 }
 
-func (m *InformerManager) SetLockRegistry(locks port.NamedLockRegistry) {
+func (m *InformerManager) SetLockRegistry(locks LockAcquirer) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.locks = locks

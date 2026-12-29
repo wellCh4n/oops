@@ -5,19 +5,18 @@ import (
 	"context"
 	"io"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 type PodFileSystemService struct {
-	envs    port.EnvironmentRepository
-	gateway port.PodFileSystemGateway
+	envs    EnvironmentRepository
+	gateway PodFileSystemGateway
 	cfg     config.PodFilesystemConfig
 }
 
-func NewPodFileSystemService(envs port.EnvironmentRepository, gw port.PodFileSystemGateway, cfg config.PodFilesystemConfig) *PodFileSystemService {
+func NewPodFileSystemService(envs EnvironmentRepository, gw PodFileSystemGateway, cfg config.PodFilesystemConfig) *PodFileSystemService {
 	return &PodFileSystemService{envs: envs, gateway: gw, cfg: cfg}
 }
 
@@ -31,12 +30,12 @@ func (s *PodFileSystemService) ResolveEnv(ctx context.Context, envName string) (
 		return nil, err
 	}
 	if env == nil {
-		return nil, bizerr.Newf("Environment not found: %s", envName)
+		return nil, apperr.Newf("Environment not found: %s", envName)
 	}
 	return env, nil
 }
 
-func (s *PodFileSystemService) ListDirectory(ctx context.Context, env *domain.Environment, namespace, podName, container, path string) ([]port.PodFileEntry, error) {
+func (s *PodFileSystemService) ListDirectory(ctx context.Context, env *domain.Environment, namespace, podName, container, path string) ([]domain.PodFileEntry, error) {
 	return s.gateway.ListDirectory(ctx, env, namespace, podName, container, path)
 }
 
@@ -70,7 +69,7 @@ func (s *PodFileSystemService) ReadTextFile(ctx context.Context, env *domain.Env
 		return "", err
 	}
 	if size > s.cfg.MaxEditSizeBytes {
-		return "", bizerr.Newf("File too large to edit: %d bytes (max %d KB)", size, s.cfg.MaxEditSizeBytes/1024)
+		return "", apperr.Newf("File too large to edit: %d bytes (max %d KB)", size, s.cfg.MaxEditSizeBytes/1024)
 	}
 	var buf bytes.Buffer
 	if err := s.gateway.StreamFile(ctx, env, namespace, podName, container, path, &buf); err != nil {
@@ -82,7 +81,7 @@ func (s *PodFileSystemService) ReadTextFile(ctx context.Context, env *domain.Env
 func (s *PodFileSystemService) WriteTextFile(ctx context.Context, env *domain.Environment, namespace, podName, container, path, content string) error {
 	raw := []byte(content)
 	if int64(len(raw)) > s.cfg.MaxEditSizeBytes {
-		return bizerr.Newf("Content too large: %d bytes (max %d KB)", len(raw), s.cfg.MaxEditSizeBytes/1024)
+		return apperr.Newf("Content too large: %d bytes (max %d KB)", len(raw), s.cfg.MaxEditSizeBytes/1024)
 	}
 	return s.gateway.UploadFile(ctx, env, namespace, podName, container, path, bytes.NewReader(raw))
 }

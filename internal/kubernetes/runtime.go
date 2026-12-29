@@ -13,7 +13,6 @@ import (
 	"k8s.io/client-go/util/retry"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func workload(ctx context.Context, c *ClientBundle, ns, name string) (*apps.StatefulSet, error) {
@@ -188,20 +187,20 @@ func timestamp(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-func podViews(pods []*v1.Pod) []port.ApplicationPodStatusView {
-	out := make([]port.ApplicationPodStatusView, 0, len(pods))
+func podViews(pods []*v1.Pod) []domain.ApplicationPodStatusView {
+	out := make([]domain.ApplicationPodStatusView, 0, len(pods))
 	for _, p := range pods {
-		v := port.ApplicationPodStatusView{
+		v := domain.ApplicationPodStatusView{
 			Name:       p.Name,
 			Namespace:  p.Namespace,
 			Status:     string(p.Status.Phase),
 			PodIP:      p.Status.PodIP,
 			NodeName:   p.Spec.NodeName,
 			Revision:   p.Labels[revisionLabel],
-			Containers: []port.ContainerStatus{},
+			Containers: []domain.ContainerStatus{},
 		}
 		for _, c := range p.Status.ContainerStatuses {
-			item := port.ContainerStatus{Name: c.Name, Image: c.Image, Ready: &c.Ready, RestartCount: &c.RestartCount}
+			item := domain.ContainerStatus{Name: c.Name, Image: c.Image, Ready: &c.Ready, RestartCount: &c.RestartCount}
 			switch {
 			case c.State.Running != nil:
 				item.StartedAt = timestamp(c.State.Running.StartedAt.Time)
@@ -214,16 +213,16 @@ func podViews(pods []*v1.Pod) []port.ApplicationPodStatusView {
 		}
 		out = append(out, v)
 	}
-	slices.SortFunc(out, func(a, b port.ApplicationPodStatusView) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(out, func(a, b domain.ApplicationPodStatusView) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
 
-func (g *Gateway) GetPodStatuses(ctx context.Context, env *domain.Environment, ns, name string) ([]port.ApplicationPodStatusView, error) {
+func (g *Gateway) GetPodStatuses(ctx context.Context, env *domain.Environment, ns, name string) ([]domain.ApplicationPodStatusView, error) {
 	pods, _, e := g.pods(ctx, env, ns, name, true)
 	return podViews(pods), e
 }
 
-func (g *Gateway) GetEvents(ctx context.Context, env *domain.Environment, ns, name string, since *time.Time, limit int) ([]port.ApplicationEventView, error) {
+func (g *Gateway) GetEvents(ctx context.Context, env *domain.Environment, ns, name string, since *time.Time, limit int) ([]domain.ApplicationEventView, error) {
 	pods, _, e := g.pods(ctx, env, ns, name, true)
 	if e != nil {
 		return nil, e
@@ -247,7 +246,7 @@ func (g *Gateway) GetEvents(ctx context.Context, env *domain.Environment, ns, na
 	if e != nil {
 		return nil, e
 	}
-	out := []port.ApplicationEventView{}
+	out := []domain.ApplicationEventView{}
 	for _, ev := range events {
 		if !match(ev.Regarding) && !match(value(ev.Related)) {
 			continue
@@ -269,7 +268,7 @@ func (g *Gateway) GetEvents(ctx context.Context, env *domain.Environment, ns, na
 		if t.IsZero() || since != nil && t.Before(*since) {
 			continue
 		}
-		out = append(out, port.ApplicationEventView{
+		out = append(out, domain.ApplicationEventView{
 			Time:         &t,
 			Type:         ev.Type,
 			Reason:       ev.Reason,
@@ -279,6 +278,6 @@ func (g *Gateway) GetEvents(ctx context.Context, env *domain.Environment, ns, na
 			Count:        &count,
 		})
 	}
-	slices.SortFunc(out, func(a, b port.ApplicationEventView) int { return b.Time.Compare(*a.Time) })
+	slices.SortFunc(out, func(a, b domain.ApplicationEventView) int { return b.Time.Compare(*a.Time) })
 	return out[:min(len(out), max(0, limit))], nil
 }

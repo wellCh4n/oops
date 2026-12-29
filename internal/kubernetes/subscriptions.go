@@ -15,7 +15,6 @@ import (
 	"k8s.io/client-go/tools/cache"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 // Notify readers to fetch the latest snapshot. Multiple changes coalesce
@@ -81,7 +80,7 @@ type cancelHandle struct{ cancel context.CancelFunc }
 
 func (h cancelHandle) Close() error { h.cancel(); return nil }
 
-func runStream(parent context.Context, sink port.EventStreamSink, end bool, fn func(context.Context) error) io.Closer {
+func runStream(parent context.Context, sink domain.EventStreamSink, end bool, fn func(context.Context) error) io.Closer {
 	ctx, cancel := context.WithCancel(parent)
 	go func() {
 		defer cancel()
@@ -100,7 +99,7 @@ func runStream(parent context.Context, sink port.EventStreamSink, end bool, fn f
 	return cancelHandle{cancel}
 }
 
-func (g *Gateway) WatchPodStatuses(ctx context.Context, env *domain.Environment, ns, name string, sink port.EventStreamSink) (io.Closer, error) {
+func (g *Gateway) WatchPodStatuses(ctx context.Context, env *domain.Environment, ns, name string, sink domain.EventStreamSink) (io.Closer, error) {
 	return runStream(ctx, sink, false, func(ctx context.Context) error {
 		return g.watchPods(ctx, env, ns, appLabel, name, func(pods []*v1.Pod) (bool, error) {
 			if !sink.IsOpen() {

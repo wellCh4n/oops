@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 )
 
 // PrometheusSelectors builds and parses the Kubernetes StatefulSet pod naming
@@ -59,7 +59,7 @@ func podSelector(namespace, applicationName string) (string, error) {
 
 func requireSafeName(value, what string) error {
 	if !safeNamePattern.MatchString(value) {
-		return bizerr.New("Invalid " + what + ": " + value)
+		return apperr.New("Invalid " + what + ": " + value)
 	}
 	return nil
 }

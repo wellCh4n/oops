@@ -7,11 +7,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 var sandboxEnvNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -54,13 +53,13 @@ type SandboxTerminalTarget struct {
 }
 
 type SandboxService struct {
-	envs    port.EnvironmentRepository
-	gateway port.SandboxExecutionGateway
+	envs    EnvironmentRepository
+	gateway SandboxExecutionGateway
 	users   *UserService
 	cfg     config.SandboxConfig
 }
 
-func NewSandboxService(envs port.EnvironmentRepository, gw port.SandboxExecutionGateway, users *UserService, cfg config.SandboxConfig) *SandboxService {
+func NewSandboxService(envs EnvironmentRepository, gw SandboxExecutionGateway, users *UserService, cfg config.SandboxConfig) *SandboxService {
 	return &SandboxService{envs: envs, gateway: gw, users: users, cfg: cfg}
 }
 
@@ -74,7 +73,7 @@ func (s *SandboxService) ListRuntimes() []string {
 	return out
 }
 
-func (s *SandboxService) Execute(ctx context.Context, req SandboxExecutionRequest, callerUserID string) (*port.SandboxExecutionResult, error) {
+func (s *SandboxService) Execute(ctx context.Context, req SandboxExecutionRequest, callerUserID string) (*domain.SandboxExecutionResult, error) {
 	env, spec, err := s.prepareExecution(ctx, req, callerUserID)
 	if err != nil {
 		return nil, err
@@ -82,7 +81,7 @@ func (s *SandboxService) Execute(ctx context.Context, req SandboxExecutionReques
 	return s.gateway.Execute(ctx, env, spec)
 }
 
-func (s *SandboxService) StreamExecution(ctx context.Context, req SandboxExecutionRequest, callerUserID string, sink port.EventStreamSink) error {
+func (s *SandboxService) StreamExecution(ctx context.Context, req SandboxExecutionRequest, callerUserID string, sink domain.EventStreamSink) error {
 	env, spec, err := s.prepareExecution(ctx, req, callerUserID)
 	if err != nil {
 		return err
@@ -90,17 +89,17 @@ func (s *SandboxService) StreamExecution(ctx context.Context, req SandboxExecuti
 	return s.gateway.Stream(ctx, env, spec, sink)
 }
 
-func (s *SandboxService) prepareExecution(ctx context.Context, req SandboxExecutionRequest, callerUserID string) (*domain.Environment, port.SandboxJobSpec, error) {
+func (s *SandboxService) prepareExecution(ctx context.Context, req SandboxExecutionRequest, callerUserID string) (*domain.Environment, domain.SandboxJobSpec, error) {
 	envName := strings.TrimSpace(req.Environment)
 	image := strings.TrimSpace(req.Image)
 	if envName == "" {
-		return nil, port.SandboxJobSpec{}, bizerr.New("environment is required")
+		return nil, domain.SandboxJobSpec{}, apperr.New("environment is required")
 	}
 	if image == "" {
-		return nil, port.SandboxJobSpec{}, bizerr.New("image is required")
+		return nil, domain.SandboxJobSpec{}, apperr.New("image is required")
 	}
 	if len(req.Commands) == 0 {
-		return nil, port.SandboxJobSpec{}, bizerr.New("commands is required and must contain at least one command")
+		return nil, domain.SandboxJobSpec{}, apperr.New("commands is required and must contain at least one command")
 	}
 	trimmed := make([]string, 0, len(req.Commands))
 	for _, c := range req.Commands {
@@ -109,26 +108,26 @@ func (s *SandboxService) prepareExecution(ctx context.Context, req SandboxExecut
 		}
 	}
 	if len(trimmed) == 0 {
-		return nil, port.SandboxJobSpec{}, bizerr.New("commands must contain at least one non-blank command")
+		return nil, domain.SandboxJobSpec{}, apperr.New("commands must contain at least one non-blank command")
 	}
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil {
-		return nil, port.SandboxJobSpec{}, err
+		return nil, domain.SandboxJobSpec{}, err
 	}
 	if env == nil {
-		return nil, port.SandboxJobSpec{}, bizerr.Newf("Environment not found: %s", envName)
+		return nil, domain.SandboxJobSpec{}, apperr.Newf("Environment not found: %s", envName)
 	}
 	timeout, err := positiveOrDefault(req.TimeoutSeconds, 300, "timeoutSeconds")
 	if err != nil {
-		return nil, port.SandboxJobSpec{}, err
+		return nil, domain.SandboxJobSpec{}, err
 	}
 	ttl, err := nonNegativeOrDefault(req.TTLSecondsAfterFinished, 60, "ttlSecondsAfterFinished")
 	if err != nil {
-		return nil, port.SandboxJobSpec{}, err
+		return nil, domain.SandboxJobSpec{}, err
 	}
 	sanitizedEnv, err := sanitizeSandboxEnv(req.Env)
 	if err != nil {
-		return nil, port.SandboxJobSpec{}, err
+		return nil, domain.SandboxJobSpec{}, err
 	}
 	cpuReq, cpuLim := "100m", "1"
 	if req.CPU != nil {
@@ -148,7 +147,7 @@ func (s *SandboxService) prepareExecution(ctx context.Context, req SandboxExecut
 			memLim = t
 		}
 	}
-	return env, port.SandboxJobSpec{
+	return env, domain.SandboxJobSpec{
 		Image:                   image,
 		Command:                 strings.Join(trimmed, "\n"),
 		TimeoutSeconds:          timeout,
@@ -166,20 +165,20 @@ func (s *SandboxService) CreateInstance(ctx context.Context, req SandboxInstance
 	envName := strings.TrimSpace(req.Environment)
 	image := strings.TrimSpace(req.Image)
 	if envName == "" {
-		return nil, bizerr.New("environment is required")
+		return nil, apperr.New("environment is required")
 	}
 	if image == "" {
-		return nil, bizerr.New("image is required")
+		return nil, apperr.New("image is required")
 	}
 	env, err := s.envs.FindByName(ctx, envName)
 	if err != nil {
 		return nil, err
 	}
 	if env == nil {
-		return nil, bizerr.Newf("Environment not found: %s", envName)
+		return nil, apperr.Newf("Environment not found: %s", envName)
 	}
 	if strings.TrimSpace(env.WorkNamespace) == "" {
-		return nil, bizerr.Newf("Environment has no work namespace configured: %s", envName)
+		return nil, apperr.Newf("Environment has no work namespace configured: %s", envName)
 	}
 	sandboxID := crypto.NewNanoID()
 	name := strings.TrimSpace(req.Name)
@@ -193,7 +192,7 @@ func (s *SandboxService) CreateInstance(ctx context.Context, req SandboxInstance
 		}
 		for _, item := range existing {
 			if item.Name == resolvedName {
-				return nil, bizerr.Newf("Sandbox name already exists: %s", resolvedName)
+				return nil, apperr.Newf("Sandbox name already exists: %s", resolvedName)
 			}
 		}
 	}
@@ -211,7 +210,7 @@ func (s *SandboxService) CreateInstance(ctx context.Context, req SandboxInstance
 		memLim = strings.TrimSpace(req.Memory.Limit)
 	}
 	keepalive := req.UseDefaultKeepalive == nil || *req.UseDefaultKeepalive
-	return s.gateway.CreatePersistent(ctx, env, port.PersistentSandboxSpec{
+	return s.gateway.CreatePersistent(ctx, env, domain.PersistentSandboxSpec{
 		SandboxID:           sandboxID,
 		Name:                resolvedName,
 		Image:               image,
@@ -235,7 +234,7 @@ func (s *SandboxService) ListInstances(ctx context.Context, envName, image strin
 			return nil, err
 		}
 		if env == nil {
-			return nil, bizerr.Newf("Environment not found: %s", resolvedEnv)
+			return nil, apperr.Newf("Environment not found: %s", resolvedEnv)
 		}
 		if strings.TrimSpace(env.WorkNamespace) == "" {
 			return []domain.SandboxInstance{}, nil
@@ -281,7 +280,7 @@ func (s *SandboxService) DeleteInstance(ctx context.Context, sandboxID string) e
 	return s.gateway.DeletePersistent(ctx, env, sandboxID)
 }
 
-func (s *SandboxService) ExecInstance(ctx context.Context, sandboxID string, req SandboxInstanceExecRequest) (*port.SandboxExecutionResult, error) {
+func (s *SandboxService) ExecInstance(ctx context.Context, sandboxID string, req SandboxInstanceExecRequest) (*domain.SandboxExecutionResult, error) {
 	env, cmd, timeout, err := s.prepareInstanceExec(ctx, sandboxID, req)
 	if err != nil {
 		return nil, err
@@ -289,7 +288,7 @@ func (s *SandboxService) ExecInstance(ctx context.Context, sandboxID string, req
 	return s.gateway.ExecInstance(ctx, env, sandboxID, cmd, timeout)
 }
 
-func (s *SandboxService) StreamExecInstance(ctx context.Context, sandboxID string, req SandboxInstanceExecRequest, sink port.EventStreamSink) error {
+func (s *SandboxService) StreamExecInstance(ctx context.Context, sandboxID string, req SandboxInstanceExecRequest, sink domain.EventStreamSink) error {
 	env, cmd, timeout, err := s.prepareInstanceExec(ctx, sandboxID, req)
 	if err != nil {
 		return err
@@ -303,7 +302,7 @@ func (s *SandboxService) ResolveTerminalTarget(ctx context.Context, sandboxID st
 		return nil, err
 	}
 	if inst.Status != domain.SandboxStatusRunning {
-		return nil, bizerr.Newf("Sandbox is not running: %s", inst.Status)
+		return nil, apperr.Newf("Sandbox is not running: %s", inst.Status)
 	}
 	return &SandboxTerminalTarget{
 		Environment: env,
@@ -315,14 +314,14 @@ func (s *SandboxService) ResolveTerminalTarget(ctx context.Context, sandboxID st
 func (s *SandboxService) prepareInstanceExec(ctx context.Context, sandboxID string, req SandboxInstanceExecRequest) (*domain.Environment, string, int, error) {
 	cmd := strings.TrimSpace(req.Command)
 	if cmd == "" {
-		return nil, "", 0, bizerr.New("command is required")
+		return nil, "", 0, apperr.New("command is required")
 	}
 	env, inst, err := s.findInstance(ctx, sandboxID)
 	if err != nil {
 		return nil, "", 0, err
 	}
 	if inst.Status != domain.SandboxStatusRunning {
-		return nil, "", 0, bizerr.Newf("Sandbox is not running: %s", inst.Status)
+		return nil, "", 0, apperr.Newf("Sandbox is not running: %s", inst.Status)
 	}
 	timeout, err := positiveOrDefault(req.TimeoutSeconds, 300, "timeoutSeconds")
 	if err != nil {
@@ -333,7 +332,7 @@ func (s *SandboxService) prepareInstanceExec(ctx context.Context, sandboxID stri
 
 func (s *SandboxService) findInstance(ctx context.Context, sandboxID string) (*domain.Environment, *domain.SandboxInstance, error) {
 	if strings.TrimSpace(sandboxID) == "" {
-		return nil, nil, bizerr.New("Sandbox id is required")
+		return nil, nil, apperr.New("Sandbox id is required")
 	}
 	envs, err := s.envs.FindAll(ctx)
 	if err != nil {
@@ -349,7 +348,7 @@ func (s *SandboxService) findInstance(ctx context.Context, sandboxID string) (*d
 		}
 		return env, inst, nil
 	}
-	return nil, nil, bizerr.Newf("Sandbox not found: %s", sandboxID)
+	return nil, nil, apperr.Newf("Sandbox not found: %s", sandboxID)
 }
 
 func (s *SandboxService) resolveCreatorNames(ctx context.Context, items []domain.SandboxInstance) []domain.SandboxInstance {
@@ -376,7 +375,7 @@ func positiveOrDefault(v *int, fallback int, field string) (int, error) {
 		return fallback, nil
 	}
 	if *v <= 0 {
-		return 0, bizerr.Newf("%s must be positive", field)
+		return 0, apperr.Newf("%s must be positive", field)
 	}
 	return *v, nil
 }
@@ -386,7 +385,7 @@ func nonNegativeOrDefault(v *int, fallback int, field string) (int, error) {
 		return fallback, nil
 	}
 	if *v < 0 {
-		return 0, bizerr.Newf("%s must be non-negative", field)
+		return 0, apperr.Newf("%s must be non-negative", field)
 	}
 	return *v, nil
 }
@@ -402,7 +401,7 @@ func sanitizeSandboxEnv(env map[string]string) (map[string]string, error) {
 			continue
 		}
 		if !sandboxEnvNameRe.MatchString(name) {
-			return nil, bizerr.Newf("Invalid env var name: %s (must match [A-Za-z_][A-Za-z0-9_]*)", name)
+			return nil, apperr.Newf("Invalid env var name: %s (must match [A-Za-z_][A-Za-z0-9_]*)", name)
 		}
 		out[name] = v
 	}

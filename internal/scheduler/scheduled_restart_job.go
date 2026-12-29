@@ -10,27 +10,26 @@ import (
 
 	"github.com/wellch4n/oops/internal/cronexpr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 const ScheduledRestartLockName = "oops:job:scheduled-restart"
 
 type ScheduledRestartJob struct {
-	apps      port.ApplicationRepository
-	envs      port.EnvironmentRepository
-	pipelines port.PipelineRepository
-	runtimeGW port.ApplicationRuntimeGateway
-	locks     port.NamedLockRegistry
+	apps      ApplicationStore
+	envs      EnvironmentStore
+	pipelines PipelineStore
+	runtimeGW RuntimeGateway
+	locks     NamedLockRegistry
 
 	inProgress atomic.Bool
 }
 
 func NewScheduledRestartJob(
-	apps port.ApplicationRepository,
-	envs port.EnvironmentRepository,
-	pipelines port.PipelineRepository,
-	runtimeGW port.ApplicationRuntimeGateway,
-	locks port.NamedLockRegistry,
+	apps ApplicationStore,
+	envs EnvironmentStore,
+	pipelines PipelineStore,
+	runtimeGW RuntimeGateway,
+	locks NamedLockRegistry,
 ) *ScheduledRestartJob {
 	return &ScheduledRestartJob{
 		apps:      apps,

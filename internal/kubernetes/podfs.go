@@ -14,9 +14,8 @@ import (
 
 	"k8s.io/client-go/tools/remotecommand"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 const listScript = `set -e
@@ -97,10 +96,10 @@ func (b *limitedBuffer) Write(data []byte) (int, error) {
 
 func validatePath(p string) error {
 	if strings.TrimSpace(p) == "" {
-		return bizerr.New("Path is required")
+		return apperr.New("Path is required")
 	}
 	if strings.ContainsAny(p, "\x00\n") {
-		return bizerr.New("Invalid path")
+		return apperr.New("Invalid path")
 	}
 	return nil
 }
@@ -136,43 +135,43 @@ func (g *Gateway) fileExec(ctx context.Context, env *domain.Environment, ns, pod
 	command := append([]string{"sh", "-c", script, "sh"}, paths...)
 	e = execPod(ctx, c, ns, pod, container, command, remotecommand.StreamOptions{Stdin: stdin, Stdout: stdout, Stderr: stderr})
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return bizerr.New(action + " timed out")
+		return apperr.New(action + " timed out")
 	}
 	msg := stderr.String()
 	switch {
 	case strings.Contains(msg, "__OOPS_NOT_FILE__"):
 		if script == catScript {
-			return bizerr.New("File not found")
+			return apperr.New("File not found")
 		}
-		return bizerr.New("Not a file")
+		return apperr.New("Not a file")
 	case strings.Contains(msg, "__OOPS_NOT_FOUND__"):
 		if script == renameScript {
-			return bizerr.New("Source path not found")
+			return apperr.New("Source path not found")
 		}
-		return bizerr.New("Path not found")
+		return apperr.New("Path not found")
 	case strings.Contains(msg, "__OOPS_TARGET_EXISTS__"):
 		if script == renameScript {
-			return bizerr.New("Target path already exists")
+			return apperr.New("Target path already exists")
 		}
-		return bizerr.New("Path already exists")
+		return apperr.New("Path already exists")
 	case strings.Contains(msg, "__OOPS_DELETE_FAILED__"):
-		return bizerr.New("Delete failed")
+		return apperr.New("Delete failed")
 	case strings.Contains(msg, "__OOPS_RENAME_FAILED__"):
-		return bizerr.New("Rename failed")
+		return apperr.New("Rename failed")
 	case strings.Contains(msg, "__OOPS_MKDIR_FAILED__"):
 		detail := strings.TrimSpace(strings.ReplaceAll(msg, "__OOPS_MKDIR_FAILED__", ""))
 		if detail != "" {
-			return bizerr.New("Create directory failed: " + detail)
+			return apperr.New("Create directory failed: " + detail)
 		}
-		return bizerr.New("Create directory failed")
+		return apperr.New("Create directory failed")
 	}
 	if e != nil {
-		return bizerr.Wrap(action+" failed", e)
+		return apperr.Wrap(action+" failed", e)
 	}
 	return nil
 }
 
-func (g *Gateway) ListDirectory(ctx context.Context, env *domain.Environment, ns, pod, container, p string) ([]port.PodFileEntry, error) {
+func (g *Gateway) ListDirectory(ctx context.Context, env *domain.Environment, ns, pod, container, p string) ([]domain.PodFileEntry, error) {
 	if strings.TrimSpace(p) == "" {
 		p = "/"
 	}
@@ -181,46 +180,46 @@ func (g *Gateway) ListDirectory(ctx context.Context, env *domain.Environment, ns
 		return nil, e
 	}
 	if buf.overflow {
-		return nil, bizerr.New("Directory listing too large")
+		return nil, apperr.New("Directory listing too large")
 	}
 	return parseDirectory(p, buf.String())
 }
 
-func parseDirectory(base, output string) ([]port.PodFileEntry, error) {
-	kinds := map[string]port.PodFileType{
-		"D":  port.PodFileTypeDirectory,
-		"F":  port.PodFileTypeFile,
-		"LD": port.PodFileTypeSymlinkDirectory,
-		"LF": port.PodFileTypeSymlinkFile,
+func parseDirectory(base, output string) ([]domain.PodFileEntry, error) {
+	kinds := map[string]domain.PodFileType{
+		"D":  domain.PodFileTypeDirectory,
+		"F":  domain.PodFileTypeFile,
+		"LD": domain.PodFileTypeSymlinkDirectory,
+		"LF": domain.PodFileTypeSymlinkFile,
 	}
-	entries := []port.PodFileEntry{}
+	entries := []domain.PodFileEntry{}
 	for line := range strings.SplitSeq(output, "\n") {
 		switch line {
 		case "__OOPS_NOT_FOUND__":
-			return nil, bizerr.New("Path not found")
+			return nil, apperr.New("Path not found")
 		case "__OOPS_NOT_DIR__":
-			return nil, bizerr.New("Not a directory")
+			return nil, apperr.New("Not a directory")
 		case "__OOPS_DENIED__":
-			return nil, bizerr.New("Permission denied")
+			return nil, apperr.New("Permission denied")
 		}
 		parts := strings.SplitN(line, "\t", 3)
 		if len(parts) != 3 {
 			continue
 		}
-		entry := port.PodFileEntry{
+		entry := domain.PodFileEntry{
 			Name: parts[2],
 			Path: strings.TrimSuffix(base, "/") + "/" + parts[2],
-			Type: cmp.Or(kinds[parts[0]], port.PodFileTypeOther),
+			Type: cmp.Or(kinds[parts[0]], domain.PodFileTypeOther),
 		}
 		if n, e := strconv.ParseInt(parts[1], 10, 64); e == nil {
 			entry.Size = &n
 		}
 		entries = append(entries, entry)
 	}
-	dir := func(p port.PodFileEntry) bool {
-		return p.Type == port.PodFileTypeDirectory || p.Type == port.PodFileTypeSymlinkDirectory
+	dir := func(p domain.PodFileEntry) bool {
+		return p.Type == domain.PodFileTypeDirectory || p.Type == domain.PodFileTypeSymlinkDirectory
 	}
-	slices.SortStableFunc(entries, func(a, b port.PodFileEntry) int {
+	slices.SortStableFunc(entries, func(a, b domain.PodFileEntry) int {
 		if dir(a) != dir(b) {
 			if dir(a) {
 				return -1
@@ -239,7 +238,7 @@ func (g *Gateway) GetFileSize(ctx context.Context, env *domain.Environment, ns, 
 	}
 	n, e := strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)
 	if e != nil {
-		return 0, bizerr.New("Failed to parse file size")
+		return 0, apperr.New("Failed to parse file size")
 	}
 	return n, nil
 }
@@ -255,17 +254,17 @@ func (g *Gateway) UploadFile(ctx context.Context, env *domain.Environment, ns, p
 		return e
 	}
 	if path.Clean(p) == "/" {
-		return bizerr.New("Refusing to upload to root path")
+		return apperr.New("Refusing to upload to root path")
 	}
 	if limit := g.Config.PodFilesystem.MaxUploadSizeBytes; limit > 0 {
 		input = io.LimitReader(input, limit+1)
 	}
 	data, e := io.ReadAll(input)
 	if e != nil {
-		return bizerr.Wrap("Upload failed", e)
+		return apperr.Wrap("Upload failed", e)
 	}
 	if limit := g.Config.PodFilesystem.MaxUploadSizeBytes; limit > 0 && int64(len(data)) > limit {
-		return bizerr.New("File too large")
+		return apperr.New("File too large")
 	}
 	for i := range 3 {
 		if i > 0 {
@@ -283,21 +282,21 @@ func (g *Gateway) UploadFile(ctx context.Context, env *domain.Environment, ns, p
 
 func (g *Gateway) DeletePath(ctx context.Context, env *domain.Environment, ns, pod, container, p string) error {
 	if path.Clean(p) == "/" {
-		return bizerr.New("Refusing to delete root path")
+		return apperr.New("Refusing to delete root path")
 	}
 	return g.fileExec(ctx, env, ns, pod, container, deleteScript, nil, io.Discard, p)
 }
 
 func (g *Gateway) CreateDirectory(ctx context.Context, env *domain.Environment, ns, pod, container, p string) error {
 	if path.Clean(p) == "/" {
-		return bizerr.New("Refusing to create root path")
+		return apperr.New("Refusing to create root path")
 	}
 	return g.fileExec(ctx, env, ns, pod, container, mkdirScript, nil, io.Discard, p)
 }
 
 func (g *Gateway) RenamePath(ctx context.Context, env *domain.Environment, ns, pod, container, from, to string) error {
 	if path.Clean(from) == "/" || path.Clean(to) == "/" {
-		return bizerr.New("Refusing to rename root path")
+		return apperr.New("Refusing to rename root path")
 	}
 	return g.fileExec(ctx, env, ns, pod, container, renameScript, nil, io.Discard, from, to)
 }

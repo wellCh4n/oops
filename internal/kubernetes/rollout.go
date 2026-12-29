@@ -13,7 +13,6 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func canaryReady(pods []*v1.Pod, count int, r *domain.RolloutState, revision string) bool {
@@ -89,7 +88,7 @@ func oldestUnready(pods []*v1.Pod) *time.Time {
 	return oldest
 }
 
-func (g *Gateway) GetDeploymentHealth(ctx context.Context, env *domain.Environment, ns, name, id string, r *domain.RolloutState) (*port.DeploymentHealth, error) {
+func (g *Gateway) GetDeploymentHealth(ctx context.Context, env *domain.Environment, ns, name, id string, r *domain.RolloutState) (*domain.DeploymentHealth, error) {
 	var s *apps.StatefulSet
 	if id != "" && !r.IsAborting() {
 		if b := g.Informers.bundle(env); b != nil {
@@ -110,7 +109,7 @@ func (g *Gateway) GetDeploymentHealth(ctx context.Context, env *domain.Environme
 			return nil, e
 		}
 	}
-	h := &port.DeploymentHealth{WorkloadMissing: s == nil, Progress: domain.RolloutProgressInProgress}
+	h := &domain.DeploymentHealth{WorkloadMissing: s == nil, Progress: domain.RolloutProgressInProgress}
 	if s == nil {
 		return h, nil
 	}

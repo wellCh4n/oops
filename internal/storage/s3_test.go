@@ -10,7 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/wellch4n/oops/internal/config"
-	"github.com/wellch4n/oops/internal/port"
+	"github.com/wellch4n/oops/internal/domain"
 )
 
 type fakeS3Client struct {
@@ -116,16 +116,16 @@ func TestBuildObjectKeySanitizesFileNameAndUsesPrefix(t *testing.T) {
 }
 
 func TestValidateUploadRequestRejectsNonZipAndOversizedFiles(t *testing.T) {
-	if err := validateUploadRequest(port.ObjectStorageUploadCommand{FileName: "app.tar", FileSize: 10}, 1024); err == nil {
+	if err := validateUploadRequest(domain.ObjectStorageUploadCommand{FileName: "app.tar", FileSize: 10}, 1024); err == nil {
 		t.Fatal("expected non-zip rejection")
 	}
-	if err := validateUploadRequest(port.ObjectStorageUploadCommand{FileName: "app.zip", FileSize: 0}, 1024); err == nil {
+	if err := validateUploadRequest(domain.ObjectStorageUploadCommand{FileName: "app.zip", FileSize: 0}, 1024); err == nil {
 		t.Fatal("expected empty file rejection")
 	}
-	if err := validateUploadRequest(port.ObjectStorageUploadCommand{FileName: "app.zip", FileSize: 2048}, 1024); err == nil {
+	if err := validateUploadRequest(domain.ObjectStorageUploadCommand{FileName: "app.zip", FileSize: 2048}, 1024); err == nil {
 		t.Fatal("expected size limit rejection")
 	}
-	if err := validateUploadRequest(port.ObjectStorageUploadCommand{FileName: "app.zip", FileSize: 10}, 1024); err != nil {
+	if err := validateUploadRequest(domain.ObjectStorageUploadCommand{FileName: "app.zip", FileSize: 10}, 1024); err != nil {
 		t.Fatalf("valid zip rejected: %v", err)
 	}
 }
@@ -146,7 +146,7 @@ func TestBuildPublicURLPrefersAssetBaseURL(t *testing.T) {
 
 func TestCreateUploadReturnsPresignedPutHeaders(t *testing.T) {
 	storage := enabledStorage()
-	result, err := storage.CreateUpload(context.Background(), "team-a", "api", port.ObjectStorageUploadCommand{
+	result, err := storage.CreateUpload(context.Background(), "team-a", "api", domain.ObjectStorageUploadCommand{
 		FileName:    "src.zip",
 		ContentType: "",
 		FileSize:    12,
@@ -240,7 +240,7 @@ func TestDisabledStorageRejectsOperations(t *testing.T) {
 	if storage.IsEnabled() {
 		t.Fatal("should be disabled")
 	}
-	_, err := storage.CreateUpload(context.Background(), "ns", "app", port.ObjectStorageUploadCommand{FileName: "a.zip", FileSize: 1})
+	_, err := storage.CreateUpload(context.Background(), "ns", "app", domain.ObjectStorageUploadCommand{FileName: "a.zip", FileSize: 1})
 	if err == nil {
 		t.Fatal("expected disabled error")
 	}

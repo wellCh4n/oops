@@ -18,7 +18,6 @@ import (
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 	"github.com/wellch4n/oops/internal/service"
 )
 
@@ -94,9 +93,9 @@ func (m *memoryUsers) FindAll(_ context.Context) ([]*domain.User, error) {
 	}
 	return out, nil
 }
-func (m *memoryUsers) FindPage(ctx context.Context, keyword string, page, size int) (port.PageResult[*domain.User], error) {
+func (m *memoryUsers) FindPage(ctx context.Context, keyword string, page, size int) (domain.PageResult[*domain.User], error) {
 	all, _ := m.FindAll(ctx)
-	return port.NewPageResult(all, int64(len(all)), size), nil
+	return domain.NewPageResult(all, int64(len(all)), size), nil
 }
 func (m *memoryUsers) DeleteByID(_ context.Context, id string) error {
 	delete(m.byID, id)

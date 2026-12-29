@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 	"github.com/wellch4n/oops/internal/service"
 )
 
@@ -16,7 +15,7 @@ type PageDTO[T any] struct {
 	TotalPages int   `json:"totalPages"`
 }
 
-func convertPage[S any, T any](page port.PageResult[S], convert func(S) T) PageDTO[T] {
+func convertPage[S any, T any](page domain.PageResult[S], convert func(S) T) PageDTO[T] {
 	data := make([]T, 0, len(page.Data))
 	for _, item := range page.Data {
 		data = append(data, convert(item))

@@ -13,10 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wellch4n/oops/internal/config"
-	"github.com/wellch4n/oops/internal/port"
 )
-
-var _ port.NamedLockRegistry = (*MysqlNamedLockRegistry)(nil)
 
 // MysqlNamedLockRegistry owns one session independently of the query pool.
 // Repeated local acquisitions must not increment MySQL's recursive lock count.

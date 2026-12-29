@@ -12,7 +12,6 @@ import (
 	"k8s.io/streaming/pkg/httpstream"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func executor(c *ClientBundle, ns, pod, container string, command []string, opts remotecommand.StreamOptions) (remotecommand.Executor, error) {
@@ -83,7 +82,7 @@ func (s *terminalSession) Next() *remotecommand.TerminalSize {
 	}
 }
 
-type terminalWriter struct{ sink port.StreamSink }
+type terminalWriter struct{ sink domain.StreamSink }
 
 func (w terminalWriter) Write(p []byte) (int, error) {
 	if !w.sink.IsOpen() {
@@ -95,7 +94,7 @@ func (w terminalWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (g *Gateway) Open(ctx context.Context, env *domain.Environment, ns, pod, container string, sink port.StreamSink) (port.TerminalSession, error) {
+func (g *Gateway) Open(ctx context.Context, env *domain.Environment, ns, pod, container string, sink domain.StreamSink) (domain.TerminalSession, error) {
 	c, e := g.direct(env)
 	if e != nil {
 		return nil, e

@@ -16,11 +16,11 @@ import (
 
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
+	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/feishu"
 	"github.com/wellch4n/oops/internal/gitclient"
 	"github.com/wellch4n/oops/internal/kubernetes"
 	"github.com/wellch4n/oops/internal/metrics"
-	"github.com/wellch4n/oops/internal/port"
 	"github.com/wellch4n/oops/internal/registry"
 	"github.com/wellch4n/oops/internal/scheduler"
 	"github.com/wellch4n/oops/internal/service"
@@ -229,7 +229,7 @@ func run() error {
 	resourceAlertJob.Start(ctx)
 
 	// Start optional inbound Feishu event long connection (opt-in)
-	feishuEvents := feishu.NewEventClient(cfg.Oops.Feishu, func(ev port.ExternalUserDeactivatedEvent) {
+	feishuEvents := feishu.NewEventClient(cfg.Oops.Feishu, func(ev domain.ExternalUserDeactivatedEvent) {
 		evCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		service.HandleExternalUserDeactivated(evCtx, ev, extAccountRepo, userService)

@@ -3,21 +3,20 @@ package service
 import (
 	"context"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 type NodeService struct {
-	envs    port.EnvironmentRepository
-	gateway port.ClusterNodeGateway
+	envs    EnvironmentRepository
+	gateway ClusterNodeGateway
 }
 
-func NewNodeService(envs port.EnvironmentRepository, gw port.ClusterNodeGateway) *NodeService {
+func NewNodeService(envs EnvironmentRepository, gw ClusterNodeGateway) *NodeService {
 	return &NodeService{envs: envs, gateway: gw}
 }
 
-func (s *NodeService) GetNodes(ctx context.Context, envName string) ([]port.NodeStatusView, error) {
+func (s *NodeService) GetNodes(ctx context.Context, envName string) ([]domain.NodeStatusView, error) {
 	env, err := s.requireEnv(ctx, envName)
 	if err != nil {
 		return nil, err
@@ -25,7 +24,7 @@ func (s *NodeService) GetNodes(ctx context.Context, envName string) ([]port.Node
 	return s.gateway.GetNodes(ctx, env)
 }
 
-func (s *NodeService) GetNodeMetrics(ctx context.Context, envName string) ([]port.NodeMetricSnapshot, error) {
+func (s *NodeService) GetNodeMetrics(ctx context.Context, envName string) ([]domain.NodeMetricSnapshot, error) {
 	env, err := s.requireEnv(ctx, envName)
 	if err != nil {
 		return nil, err
@@ -47,17 +46,17 @@ func (s *NodeService) requireEnv(ctx context.Context, envName string) (*domain.E
 		return nil, err
 	}
 	if env == nil {
-		return nil, bizerr.Newf("Environment not found: %s", envName)
+		return nil, apperr.Newf("Environment not found: %s", envName)
 	}
 	return env, nil
 }
 
 type ServiceAccountService struct {
-	envs    port.EnvironmentRepository
-	gateway port.ServiceAccountGateway
+	envs    EnvironmentRepository
+	gateway ServiceAccountGateway
 }
 
-func NewServiceAccountService(envs port.EnvironmentRepository, gw port.ServiceAccountGateway) *ServiceAccountService {
+func NewServiceAccountService(envs EnvironmentRepository, gw ServiceAccountGateway) *ServiceAccountService {
 	return &ServiceAccountService{envs: envs, gateway: gw}
 }
 
@@ -67,7 +66,7 @@ func (s *ServiceAccountService) ListServiceAccountNames(ctx context.Context, nam
 		return nil, err
 	}
 	if env == nil {
-		return nil, bizerr.Newf("Environment not found: %s", envName)
+		return nil, apperr.Newf("Environment not found: %s", envName)
 	}
 	return s.gateway.ListServiceAccountNames(ctx, env, namespace)
 }

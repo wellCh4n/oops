@@ -5,9 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 	"github.com/wellch4n/oops/internal/service"
 )
 
@@ -85,7 +84,7 @@ func (h *Handler) savePodFileContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.Path) == "" {
-		writeError(w, bizerr.New("Path is required"))
+		writeError(w, apperr.New("Path is required"))
 		return
 	}
 	if err := h.deps.PodFiles.WriteTextFile(r.Context(), env, urlParam(r, "namespace"), urlParam(r, "pod"), resolvedContainer(r, urlParam(r, "name")), req.Path, req.Content); err != nil {
@@ -126,7 +125,7 @@ func (h *Handler) createPodDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.Path) == "" {
-		writeError(w, bizerr.New("Path is required"))
+		writeError(w, apperr.New("Path is required"))
 		return
 	}
 	if err := h.deps.PodFiles.CreateDirectory(r.Context(), env, urlParam(r, "namespace"), urlParam(r, "pod"), resolvedContainer(r, urlParam(r, "name")), req.Path); err != nil {
@@ -147,7 +146,7 @@ func (h *Handler) renamePodFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.FromPath) == "" || strings.TrimSpace(req.ToPath) == "" {
-		writeError(w, bizerr.New("fromPath and toPath are required"))
+		writeError(w, apperr.New("fromPath and toPath are required"))
 		return
 	}
 	if err := h.deps.PodFiles.RenamePath(r.Context(), env, urlParam(r, "namespace"), urlParam(r, "pod"), resolvedContainer(r, urlParam(r, "name")), req.FromPath, req.ToPath); err != nil {
@@ -165,7 +164,7 @@ func (h *Handler) writeFileDownload(w http.ResponseWriter, r *http.Request, env 
 	}
 	maxDownload := h.deps.PodFiles.MaxDownloadSizeBytes()
 	if fileSize > maxDownload {
-		writeError(w, bizerr.Newf("File too large: %d bytes (max %d MB)", fileSize, maxDownload/(1024*1024)))
+		writeError(w, apperr.Newf("File too large: %d bytes (max %d MB)", fileSize, maxDownload/(1024*1024)))
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -178,22 +177,22 @@ func (h *Handler) writeFileDownload(w http.ResponseWriter, r *http.Request, env 
 
 func (h *Handler) writeFileUpload(w http.ResponseWriter, r *http.Request, env *domain.Environment, namespace, podName, container string) {
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeError(w, bizerr.New("File is required"))
+		writeError(w, apperr.New("File is required"))
 		return
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil || header == nil {
-		writeError(w, bizerr.New("File is required"))
+		writeError(w, apperr.New("File is required"))
 		return
 	}
 	defer file.Close()
 	if header.Size == 0 {
-		writeError(w, bizerr.New("File is required"))
+		writeError(w, apperr.New("File is required"))
 		return
 	}
 	maxUpload := h.deps.PodFiles.MaxUploadSizeBytes()
 	if header.Size > maxUpload {
-		writeError(w, bizerr.Newf("File too large: %d bytes (max %d MB)", header.Size, maxUpload/(1024*1024)))
+		writeError(w, apperr.Newf("File too large: %d bytes (max %d MB)", header.Size, maxUpload/(1024*1024)))
 		return
 	}
 	targetPath, err := resolveUploadTargetPath(queryString(r, "path"), header.Filename)
@@ -210,7 +209,7 @@ func (h *Handler) writeFileUpload(w http.ResponseWriter, r *http.Request, env *d
 
 func (h *Handler) listIDEs(w http.ResponseWriter, r *http.Request) {
 	if h.deps.IDEs == nil {
-		writeError(w, bizerr.New("IDE feature is disabled"))
+		writeError(w, apperr.New("IDE feature is disabled"))
 		return
 	}
 	list, err := h.deps.IDEs.List(r.Context(), urlParam(r, "application"), queryString(r, "environment"))
@@ -223,7 +222,7 @@ func (h *Handler) listIDEs(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) defaultIDEConfig(w http.ResponseWriter, r *http.Request) {
 	if h.deps.IDEs == nil {
-		writeError(w, bizerr.New("IDE feature is disabled"))
+		writeError(w, apperr.New("IDE feature is disabled"))
 		return
 	}
 	cfg, err := h.deps.IDEs.GetDefaultConfig(r.Context(), queryString(r, "environment"))
@@ -236,10 +235,10 @@ func (h *Handler) defaultIDEConfig(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) createIDE(w http.ResponseWriter, r *http.Request) {
 	if h.deps.IDEs == nil {
-		writeError(w, bizerr.New("IDE feature is disabled"))
+		writeError(w, apperr.New("IDE feature is disabled"))
 		return
 	}
-	var cmd port.CreateIDECommand
+	var cmd domain.CreateIDECommand
 	if err := decodeJSON(r, &cmd); err != nil {
 		writeError(w, err)
 		return
@@ -254,7 +253,7 @@ func (h *Handler) createIDE(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) deleteIDE(w http.ResponseWriter, r *http.Request) {
 	if h.deps.IDEs == nil {
-		writeError(w, bizerr.New("IDE feature is disabled"))
+		writeError(w, apperr.New("IDE feature is disabled"))
 		return
 	}
 	if err := h.deps.IDEs.Delete(r.Context(), urlParam(r, "name"), queryString(r, "environment")); err != nil {
@@ -279,7 +278,7 @@ func (h *Handler) executeSandbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream != nil && *req.Stream {
-		serveSSENoCloser(w, r, func(sink port.EventStreamSink) error {
+		serveSSENoCloser(w, r, func(sink domain.EventStreamSink) error {
 			return h.deps.Sandboxes.StreamExecution(r.Context(), req.toService(), currentPrincipal(r).UserID, sink)
 		})
 		return
@@ -339,7 +338,7 @@ func (h *Handler) execSandboxInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream != nil && *req.Stream {
-		serveSSENoCloser(w, r, func(sink port.EventStreamSink) error {
+		serveSSENoCloser(w, r, func(sink domain.EventStreamSink) error {
 			return h.deps.Sandboxes.StreamExecInstance(r.Context(), urlParam(r, "id"), service.SandboxInstanceExecRequest{
 				Command:        req.Command,
 				TimeoutSeconds: req.TimeoutSeconds,
@@ -416,7 +415,7 @@ func (h *Handler) saveSandboxFileContent(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if strings.TrimSpace(req.Path) == "" {
-		writeError(w, bizerr.New("Path is required"))
+		writeError(w, apperr.New("Path is required"))
 		return
 	}
 	if err := h.deps.PodFiles.WriteTextFile(r.Context(), target.Environment, target.Namespace, target.PodName, sandboxContainer, req.Path, req.Content); err != nil {
@@ -457,7 +456,7 @@ func (h *Handler) renameSandboxFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.FromPath) == "" || strings.TrimSpace(req.ToPath) == "" {
-		writeError(w, bizerr.New("fromPath and toPath are required"))
+		writeError(w, apperr.New("fromPath and toPath are required"))
 		return
 	}
 	if err := h.deps.PodFiles.RenamePath(r.Context(), target.Environment, target.Namespace, target.PodName, sandboxContainer, req.FromPath, req.ToPath); err != nil {
@@ -478,7 +477,7 @@ func (h *Handler) createSandboxDirectory(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if strings.TrimSpace(req.Path) == "" {
-		writeError(w, bizerr.New("Path is required"))
+		writeError(w, apperr.New("Path is required"))
 		return
 	}
 	if err := h.deps.PodFiles.CreateDirectory(r.Context(), target.Environment, target.Namespace, target.PodName, sandboxContainer, req.Path); err != nil {

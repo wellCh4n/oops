@@ -17,10 +17,9 @@ import (
 
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
-type zipStore struct{ port.ObjectStorage }
+type zipStore struct{}
 
 func (zipStore) ResolveDownloadURL(ctx context.Context, key string) (string, error) {
 	return "https://files/" + key + "?sig=one&two", nil
@@ -182,7 +181,7 @@ func TestPipelineStop(t *testing.T) {
 			check(t, e)
 			equal(t, len(statuses), 1)
 			if tc.state == "finished" {
-				equal(t, statuses["id"], port.PipelineJobStatusFailed)
+				equal(t, statuses["id"], domain.PipelineJobStatusFailed)
 			}
 		})
 	}

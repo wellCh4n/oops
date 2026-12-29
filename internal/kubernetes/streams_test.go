@@ -18,7 +18,6 @@ import (
 	"k8s.io/client-go/tools/cache"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 type message struct{ event, id, data string }
@@ -81,7 +80,7 @@ func TestLogBatch(t *testing.T) {
 		if len(msg.data) > maxLogBytes {
 			t.Fatal(len(msg.data))
 		}
-		var b port.LogBatch
+		var b domain.LogBatch
 		check(t, json.Unmarshal([]byte(msg.data), &b))
 		if len(b.Lines) > 500 {
 			t.Fatal(len(b.Lines))

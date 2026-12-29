@@ -9,9 +9,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 	"github.com/wellch4n/oops/internal/service"
 )
 
@@ -23,6 +22,12 @@ const (
 	maxEventsLimit     = 200
 )
 
+// UploadStorage is the minimal object storage surface needed by MCP upload tools.
+type UploadStorage interface {
+	IsEnabled() bool
+	CreateUpload(ctx context.Context, namespace, appName string, cmd domain.ObjectStorageUploadCommand) (*domain.ObjectStorageUploadResult, error)
+}
+
 type Deps struct {
 	Namespaces        *service.NamespaceService
 	Environments      *service.EnvironmentService
@@ -31,7 +36,7 @@ type Deps struct {
 	ConfigMaps        *service.ConfigMapService
 	Deployments       *service.DeploymentService
 	Pipelines         *service.PipelineService
-	ObjectStorage     port.ObjectStorage
+	ObjectStorage     UploadStorage
 	AgentPrompt       string
 	UserIDFromContext func(context.Context) (string, bool)
 }
@@ -73,7 +78,7 @@ func requireUserID(ctx context.Context, deps Deps) (string, error) {
 			return uid, nil
 		}
 	}
-	return "", bizerr.New("Unauthenticated MCP request")
+	return "", apperr.New("Unauthenticated MCP request")
 }
 
 func jsonResult(v any) (*mcp.CallToolResult, any, error) {
@@ -207,7 +212,7 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 			return nil, nil, err
 		}
 		if profile == nil {
-			return nil, nil, bizerr.New("Application not found")
+			return nil, nil, apperr.New("Application not found")
 		}
 		bc, _ := deps.Applications.GetBuildConfig(ctx, in.Namespace, in.ApplicationName)
 		envs, _ := deps.Applications.GetEnvironments(ctx, in.Namespace, in.ApplicationName)
@@ -400,14 +405,14 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 		if strings.TrimSpace(in.Since) != "" {
 			t, err := time.Parse(time.RFC3339, strings.TrimSpace(in.Since))
 			if err != nil {
-				return nil, nil, bizerr.Newf("Invalid timestamp for since: %s", in.Since)
+				return nil, nil, apperr.Newf("Invalid timestamp for since: %s", in.Since)
 			}
 			sinceTime = t
 		}
 		if strings.TrimSpace(in.Until) != "" {
 			t, err := time.Parse(time.RFC3339, strings.TrimSpace(in.Until))
 			if err != nil {
-				return nil, nil, bizerr.Newf("Invalid timestamp for until: %s", in.Until)
+				return nil, nil, apperr.Newf("Invalid timestamp for until: %s", in.Until)
 			}
 			untilTime = t
 		}
@@ -459,10 +464,10 @@ func registerConfigMapTools(s *mcp.Server, deps Deps) {
 	})
 
 	type setCMIn struct {
-		Namespace       string                        `json:"namespace"`
-		ApplicationName string                        `json:"applicationName"`
-		Environment     string                        `json:"environment"`
-		Items           []port.UpdateConfigMapCommand `json:"items"`
+		Namespace       string                          `json:"namespace"`
+		ApplicationName string                          `json:"applicationName"`
+		Environment     string                          `json:"environment"`
+		Items           []domain.UpdateConfigMapCommand `json:"items"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "set_application_config_items",
@@ -488,7 +493,7 @@ func registerDeploymentTools(s *mcp.Server, deps Deps) {
 		Name:        "prepare_zip_source_upload",
 		Description: "Create a presigned PUT URL to upload a ZIP source archive for an application.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in prepareZipIn) (*mcp.CallToolResult, any, error) {
-		res, err := deps.ObjectStorage.CreateUpload(ctx, in.Namespace, in.ApplicationName, port.ObjectStorageUploadCommand{
+		res, err := deps.ObjectStorage.CreateUpload(ctx, in.Namespace, in.ApplicationName, domain.ObjectStorageUploadCommand{
 			FileName:    in.FileName,
 			ContentType: "application/zip",
 			FileSize:    in.FileSize,
@@ -602,7 +607,7 @@ func registerPipelineTools(s *mcp.Server, deps Deps) {
 			return nil, nil, err
 		}
 		if p == nil {
-			return nil, nil, bizerr.New("Pipeline not found")
+			return nil, nil, apperr.New("Pipeline not found")
 		}
 		return jsonResult(p)
 	})

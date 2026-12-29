@@ -5,7 +5,6 @@ import (
 	"database/sql"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 const fieldsBuildConfig = "namespace,application_name,source_type,source_config,docker_file_config,build_image,environment_configs"
@@ -138,8 +137,8 @@ func replaceBindings(ctx context.Context, tx *sql.Tx, app *domain.Application) e
 	return nil
 }
 
-func (r *ApplicationRepository) UpdateRuntimeSpecLocked(ctx context.Context, namespace, name string, updater func(*domain.ApplicationRuntimeSpec) (*domain.ApplicationRuntimeSpec, error)) (port.RuntimeSpecUpdateResult, error) {
-	var result port.RuntimeSpecUpdateResult
+func (r *ApplicationRepository) UpdateRuntimeSpecLocked(ctx context.Context, namespace, name string, updater func(*domain.ApplicationRuntimeSpec) (*domain.ApplicationRuntimeSpec, error)) (domain.RuntimeSpecUpdateResult, error) {
+	var result domain.RuntimeSpecUpdateResult
 	err := transaction(ctx, r.db, func(tx *sql.Tx) error {
 		found, err := lockApp(ctx, tx, namespace, name)
 		if err != nil || !found {
@@ -168,13 +167,13 @@ func (r *ApplicationRepository) UpdateRuntimeSpecLocked(ctx context.Context, nam
 		return err
 	})
 	if err != nil {
-		return port.RuntimeSpecUpdateResult{}, err
+		return domain.RuntimeSpecUpdateResult{}, err
 	}
 	return result, nil
 }
 
-func (r *ApplicationRepository) UpdateExpertConfigLocked(ctx context.Context, namespace, name string, updater func(*domain.ApplicationExpertConfig) (*domain.ApplicationExpertConfig, error)) (port.ExpertConfigUpdateResult, error) {
-	var result port.ExpertConfigUpdateResult
+func (r *ApplicationRepository) UpdateExpertConfigLocked(ctx context.Context, namespace, name string, updater func(*domain.ApplicationExpertConfig) (*domain.ApplicationExpertConfig, error)) (domain.ExpertConfigUpdateResult, error) {
+	var result domain.ExpertConfigUpdateResult
 	err := transaction(ctx, r.db, func(tx *sql.Tx) error {
 		found, err := lockApp(ctx, tx, namespace, name)
 		if err != nil || !found {
@@ -203,7 +202,7 @@ func (r *ApplicationRepository) UpdateExpertConfigLocked(ctx context.Context, na
 		return err
 	})
 	if err != nil {
-		return port.ExpertConfigUpdateResult{}, err
+		return domain.ExpertConfigUpdateResult{}, err
 	}
 	return result, nil
 }

@@ -14,10 +14,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
-func (g *Gateway) GetNodes(ctx context.Context, env *domain.Environment) ([]port.NodeStatusView, error) {
+func (g *Gateway) GetNodes(ctx context.Context, env *domain.Environment) ([]domain.NodeStatusView, error) {
 	c, e := g.client(env)
 	if e != nil {
 		return nil, e
@@ -26,10 +25,10 @@ func (g *Gateway) GetNodes(ctx context.Context, env *domain.Environment) ([]port
 	if e != nil {
 		return nil, e
 	}
-	out := make([]port.NodeStatusView, 0, len(nodes.Items))
+	out := make([]domain.NodeStatusView, 0, len(nodes.Items))
 	for _, n := range nodes.Items {
 		info := n.Status.NodeInfo
-		v := port.NodeStatusView{
+		v := domain.NodeStatusView{
 			Name:                    n.Name,
 			Hostname:                cmp.Or(n.Labels[v1.LabelHostname], n.Name),
 			CreationTimestamp:       timestamp(n.CreationTimestamp.Time),
@@ -76,7 +75,7 @@ func (g *Gateway) GetNodes(ctx context.Context, env *domain.Environment) ([]port
 		}
 		out = append(out, v)
 	}
-	slices.SortFunc(out, func(a, b port.NodeStatusView) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(out, func(a, b domain.NodeStatusView) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
 
@@ -127,17 +126,17 @@ func podAllocation(p v1.PodSpec) allocation {
 	return total
 }
 
-func (g *Gateway) GetNodeMetrics(ctx context.Context, env *domain.Environment) ([]port.NodeMetricSnapshot, error) {
+func (g *Gateway) GetNodeMetrics(ctx context.Context, env *domain.Environment) ([]domain.NodeMetricSnapshot, error) {
 	c, e := g.client(env)
 	if e != nil {
 		return nil, e
 	}
-	nodes := map[string]port.NodeMetricSnapshot{}
+	nodes := map[string]domain.NodeMetricSnapshot{}
 	if c.Metrics != nil {
 		list, err := c.Metrics.MetricsV1beta1().NodeMetricses().List(ctx, meta.ListOptions{})
 		if err == nil {
 			for _, n := range list.Items {
-				nodes[n.Name] = port.NodeMetricSnapshot{
+				nodes[n.Name] = domain.NodeMetricSnapshot{
 					NodeName:    n.Name,
 					CPUMillis:   ptr(millis(n.Usage)),
 					MemoryBytes: ptr(memoryBytes(n.Usage)),
@@ -157,7 +156,7 @@ func (g *Gateway) GetNodeMetrics(ctx context.Context, env *domain.Environment) (
 			a.add(podAllocation(p.Spec))
 			totals[name] = a
 			if _, ok := nodes[name]; !ok {
-				nodes[name] = port.NodeMetricSnapshot{NodeName: name}
+				nodes[name] = domain.NodeMetricSnapshot{NodeName: name}
 			}
 		}
 		for name, n := range nodes {
@@ -169,7 +168,7 @@ func (g *Gateway) GetNodeMetrics(ctx context.Context, env *domain.Environment) (
 			nodes[name] = n
 		}
 	}
-	out := make([]port.NodeMetricSnapshot, 0, len(nodes))
+	out := make([]domain.NodeMetricSnapshot, 0, len(nodes))
 	for _, name := range slices.Sorted(maps.Keys(nodes)) {
 		out = append(out, nodes[name])
 	}
@@ -185,12 +184,12 @@ func (g *Gateway) SetSchedulable(ctx context.Context, env *domain.Environment, n
 	return e
 }
 
-func (g *Gateway) GetCurrentMetrics(ctx context.Context, env *domain.Environment, ns, name string) ([]port.PodMetricSnapshot, error) {
+func (g *Gateway) GetCurrentMetrics(ctx context.Context, env *domain.Environment, ns, name string) ([]domain.PodMetricSnapshot, error) {
 	pods, _, e := g.pods(ctx, env, ns, name, true)
 	if e != nil {
 		return nil, e
 	}
-	out := []port.PodMetricSnapshot{}
+	out := []domain.PodMetricSnapshot{}
 	if len(pods) == 0 {
 		return out, nil
 	}
@@ -213,13 +212,13 @@ func (g *Gateway) GetCurrentMetrics(ctx context.Context, env *domain.Environment
 		if !names[p.Name] {
 			continue
 		}
-		item := port.PodMetricSnapshot{PodName: p.Name}
+		item := domain.PodMetricSnapshot{PodName: p.Name}
 		for _, container := range p.Containers {
 			item.CPUMillis += int64(container.Usage.Cpu().AsApproximateFloat64() * 1000)
 			item.MemoryBytes += memoryBytes(container.Usage)
 		}
 		out = append(out, item)
 	}
-	slices.SortFunc(out, func(a, b port.PodMetricSnapshot) int { return strings.Compare(a.PodName, b.PodName) })
+	slices.SortFunc(out, func(a, b domain.PodMetricSnapshot) int { return strings.Compare(a.PodName, b.PodName) })
 	return out, nil
 }

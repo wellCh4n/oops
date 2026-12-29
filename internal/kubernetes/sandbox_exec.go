@@ -16,12 +16,11 @@ import (
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/remotecommand"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
-func sandboxJob(ns string, s port.SandboxJobSpec) (*batch.Job, error) {
+func sandboxJob(ns string, s domain.SandboxJobSpec) (*batch.Job, error) {
 	id := resourceID()
 	m := metadata(ns, sandboxPrefix+id)
 	m.Labels = sandboxLabels(id, "ephemeral", s.CreatedByUserID, "")
@@ -56,7 +55,7 @@ func sandboxState(p *v1.Pod) v1.ContainerState {
 	return v1.ContainerState{}
 }
 
-func (g *SandboxGateway) runJob(ctx context.Context, env *domain.Environment, s port.SandboxJobSpec, emit func(string) error) (int, error) {
+func (g *SandboxGateway) runJob(ctx context.Context, env *domain.Environment, s domain.SandboxJobSpec, emit func(string) error) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.TimeoutSeconds+30)*time.Second)
 	defer cancel()
 	c, e := g.gateway.direct(env)
@@ -146,16 +145,16 @@ func (g *SandboxGateway) runJob(ctx context.Context, env *domain.Environment, s 
 	}
 }
 
-func (g *SandboxGateway) Execute(ctx context.Context, env *domain.Environment, s port.SandboxJobSpec) (*port.SandboxExecutionResult, error) {
+func (g *SandboxGateway) Execute(ctx context.Context, env *domain.Environment, s domain.SandboxJobSpec) (*domain.SandboxExecutionResult, error) {
 	var out strings.Builder
 	code, e := g.runJob(ctx, env, s, func(line string) error { out.WriteString(line); out.WriteByte('\n'); return nil })
 	if e != nil {
 		return nil, fmt.Errorf("Sandbox execution failed: %w", e)
 	}
-	return &port.SandboxExecutionResult{ExitCode: code, Output: out.String()}, nil
+	return &domain.SandboxExecutionResult{ExitCode: code, Output: out.String()}, nil
 }
 
-func (g *SandboxGateway) Stream(ctx context.Context, env *domain.Environment, s port.SandboxJobSpec, sink port.EventStreamSink) error {
+func (g *SandboxGateway) Stream(ctx context.Context, env *domain.Environment, s domain.SandboxJobSpec, sink domain.EventStreamSink) error {
 	code, e := g.runJob(ctx, env, s, func(line string) error { return sink.Send("log", "", line) })
 	if e != nil {
 		return e
@@ -177,25 +176,25 @@ func (g *SandboxGateway) exec(ctx context.Context, env *domain.Environment, id, 
 	defer c.Close()
 	e = execPod(ctx, c, env.WorkNamespace, sandboxPrefix+id+"-0", "sandbox", []string{"/bin/sh", "-c", command}, remotecommand.StreamOptions{Stdout: out, Stderr: stderr})
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return -1, bizerr.New("Sandbox exec timed out")
+		return -1, apperr.New("Sandbox exec timed out")
 	}
 	var status interface{ ExitStatus() int }
 	if errors.As(e, &status) {
 		return status.ExitStatus(), nil
 	}
 	if e != nil {
-		return -1, bizerr.Wrap("Sandbox exec failed: "+e.Error(), e)
+		return -1, apperr.Wrap("Sandbox exec failed: "+e.Error(), e)
 	}
 	return 0, nil
 }
 
-func (g *SandboxGateway) ExecInstance(ctx context.Context, env *domain.Environment, id, command string, seconds int) (*port.SandboxExecutionResult, error) {
+func (g *SandboxGateway) ExecInstance(ctx context.Context, env *domain.Environment, id, command string, seconds int) (*domain.SandboxExecutionResult, error) {
 	var out, stderr bytes.Buffer
 	code, e := g.exec(ctx, env, id, command, seconds, &out, &stderr)
 	if e != nil {
 		return nil, e
 	}
-	return &port.SandboxExecutionResult{ExitCode: code, Output: out.String() + stderr.String()}, nil
+	return &domain.SandboxExecutionResult{ExitCode: code, Output: out.String() + stderr.String()}, nil
 }
 
 type lineWriter struct {
@@ -222,7 +221,7 @@ func (w *lineWriter) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func (g *SandboxGateway) StreamExecInstance(ctx context.Context, env *domain.Environment, id, command string, seconds int, sink port.EventStreamSink) error {
+func (g *SandboxGateway) StreamExecInstance(ctx context.Context, env *domain.Environment, id, command string, seconds int, sink domain.EventStreamSink) error {
 	var mu sync.Mutex
 	send := func(line string) error { mu.Lock(); defer mu.Unlock(); return sink.Send("log", "", line) }
 	out, stderr := &lineWriter{send: send}, &lineWriter{send: send}

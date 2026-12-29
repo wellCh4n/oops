@@ -18,7 +18,6 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func applicationContainer(s *apps.StatefulSet) *v1.Container {
@@ -219,19 +218,19 @@ func (g *Gateway) ApplyExpertConfig(ctx context.Context, env *domain.Environment
 	})
 }
 
-func (g *Gateway) GetApplicationResources(ctx context.Context, env *domain.Environment, ns, name string) ([]port.ApplicationResourceView, error) {
+func (g *Gateway) GetApplicationResources(ctx context.Context, env *domain.Environment, ns, name string) ([]domain.ApplicationResourceView, error) {
 	c, e := g.client(env)
 	if e != nil {
 		return nil, e
 	}
-	out := []port.ApplicationResourceView{}
+	out := []domain.ApplicationResourceView{}
 	appendView := func(kind string, obj meta.Object) error {
 		obj.SetManagedFields(nil)
 		data, e := yaml.Marshal(obj)
 		if e != nil {
 			return e
 		}
-		out = append(out, port.ApplicationResourceView{Kind: kind, Name: obj.GetName(), Data: string(data)})
+		out = append(out, domain.ApplicationResourceView{Kind: kind, Name: obj.GetName(), Data: string(data)})
 		return nil
 	}
 	s, e := workload(ctx, c, ns, name)

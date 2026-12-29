@@ -19,9 +19,8 @@ import (
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/go-git/go-git/v5/storage/memory"
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -36,7 +35,7 @@ const (
 
 type cachedBranches struct {
 	expires  time.Time
-	branches []port.GitBranchView
+	branches []domain.GitBranchView
 }
 
 // GoGitRepositoryGateway lists remote refs from the OOPS process with go-git.
@@ -50,7 +49,7 @@ func NewGoGitRepositoryGateway() *GoGitRepositoryGateway {
 	return &GoGitRepositoryGateway{cache: make(map[string]cachedBranches)}
 }
 
-func (g *GoGitRepositoryGateway) ListRemoteBranches(ctx context.Context, env *domain.Environment, repositoryURL string) ([]port.GitBranchView, error) {
+func (g *GoGitRepositoryGateway) ListRemoteBranches(ctx context.Context, env *domain.Environment, repositoryURL string) ([]domain.GitBranchView, error) {
 	envName := ""
 	if env != nil {
 		envName = env.Name
@@ -67,7 +66,7 @@ func (g *GoGitRepositoryGateway) ListRemoteBranches(ctx context.Context, env *do
 	return branches, nil
 }
 
-func (g *GoGitRepositoryGateway) cached(key string) ([]port.GitBranchView, bool) {
+func (g *GoGitRepositoryGateway) cached(key string) ([]domain.GitBranchView, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	entry, ok := g.cache[key]
@@ -77,13 +76,13 @@ func (g *GoGitRepositoryGateway) cached(key string) ([]port.GitBranchView, bool)
 	return cloneBranches(entry.branches), true
 }
 
-func (g *GoGitRepositoryGateway) store(key string, branches []port.GitBranchView) {
+func (g *GoGitRepositoryGateway) store(key string, branches []domain.GitBranchView) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.cache[key] = cachedBranches{expires: time.Now().Add(cacheTTL), branches: cloneBranches(branches)}
 }
 
-func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *domain.Environment, repositoryURL string) ([]port.GitBranchView, error) {
+func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *domain.Environment, repositoryURL string) ([]domain.GitBranchView, error) {
 	var credential *domain.GitCredential
 	if env != nil {
 		credential = env.GitCredential
@@ -109,7 +108,7 @@ func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *d
 			envName = env.Name
 		}
 		log.Printf("Failed to list remote branches of %s in environment %s: %v", repositoryURL, envName, err)
-		return nil, bizerr.Wrap(describeFailure(repositoryURL, err), err)
+		return nil, apperr.Wrap(describeFailure(repositoryURL, err), err)
 	}
 
 	tips := make(map[string]plumbing.Hash)
@@ -124,7 +123,7 @@ func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *d
 	}
 
 	commits := fetchTipCommits(ctx, repositoryURL, tips, auth)
-	views := make([]port.GitBranchView, 0, len(tips))
+	views := make([]domain.GitBranchView, 0, len(tips))
 	for name, hash := range tips {
 		views = append(views, toView(name, hash, commits[hash]))
 	}
@@ -221,8 +220,8 @@ type commitMeta struct {
 	CommittedAt time.Time
 }
 
-func toView(name string, hash plumbing.Hash, commit *commitMeta) port.GitBranchView {
-	view := port.GitBranchView{Name: name, CommitID: hash.String()}
+func toView(name string, hash plumbing.Hash, commit *commitMeta) domain.GitBranchView {
+	view := domain.GitBranchView{Name: name, CommitID: hash.String()}
 	if commit == nil {
 		return view
 	}
@@ -261,7 +260,7 @@ func isSSHURL(repositoryURL string) bool {
 func authMethod(overSSH bool, credential *domain.GitCredential) (transport.AuthMethod, error) {
 	if overSSH {
 		if credential == nil || strings.TrimSpace(credential.PrivateKey) == "" {
-			return nil, bizerr.New("The repository is cloned over SSH, but the environment has no git private key configured.")
+			return nil, apperr.New("The repository is cloned over SSH, but the environment has no git private key configured.")
 		}
 		return sshAuth(credential)
 	}
@@ -287,7 +286,7 @@ func sshAuth(credential *domain.GitCredential) (transport.AuthMethod, error) {
 	}
 	keys, err := gitssh.NewPublicKeys(user, []byte(normalized), "")
 	if err != nil {
-		return nil, bizerr.Wrap("Failed to parse the environment git private key: "+err.Error(), err)
+		return nil, apperr.Wrap("Failed to parse the environment git private key: "+err.Error(), err)
 	}
 	keys.HostKeyCallback = ssh.InsecureIgnoreHostKey()
 	return keys, nil
@@ -323,10 +322,8 @@ func abbreviate(message string, max int) string {
 	return string(runes[:max-3]) + "..."
 }
 
-func cloneBranches(branches []port.GitBranchView) []port.GitBranchView {
-	out := make([]port.GitBranchView, len(branches))
+func cloneBranches(branches []domain.GitBranchView) []domain.GitBranchView {
+	out := make([]domain.GitBranchView, len(branches))
 	copy(out, branches)
 	return out
 }
-
-var _ port.GitRepositoryGateway = (*GoGitRepositoryGateway)(nil)

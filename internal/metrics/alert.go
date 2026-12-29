@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/wellch4n/oops/internal/bizerr"
+	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
 )
@@ -26,7 +26,7 @@ func NewPrometheusResourceAlertProbe(transport PrometheusQueryTransport, history
 func (p *PrometheusResourceAlertProbe) PodsSustainedAbove(ctx context.Context, env *domain.Environment, namespace, appName string, metric domain.ResourceMetric, threshold int64, window time.Duration) ([]string, error) {
 	backend := p.history.Backend
 	if !backendConfigured(backend) {
-		return nil, bizerr.MonitoringNotAvailable()
+		return nil, apperr.MonitoringNotAvailable()
 	}
 	selector, err := podSelector(namespace, appName)
 	if err != nil {

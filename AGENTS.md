@@ -16,18 +16,17 @@ OOPS is a Kubernetes-based PaaS (Platform as a Service) for deploying applicatio
 The backend follows a clean layered architecture:
 
 - **`cmd/oops/main.go`**: Composition root, CLI flags (`--config`, `--port`), startup migrations, default admin bootstrap, K8s informer reconcile, schedulers, Feishu event client, HTTP/WS/SSE/MCP server, and graceful shutdown.
-- **`internal/domain/`**: Pure domain model split by aggregate (`application`, `delivery`, `environment`, `routing`, `identity`, `sandbox`, `shared`) with zero framework or K8s SDK dependencies.
-- **`internal/port/`**: Repository interfaces, external gateway interfaces (K8s, Git, Registry, S3, Metrics, Feishu), `NamedLockRegistry`, and shared application DTOs.
-- **`internal/service/`**: Application services (use cases) and in-process async/sync event dispatcher (`events.go`, `user_service.go`, `environment_service.go`, `application_service.go`, `deployment_service.go`, `node_service.go`, `git_service.go`, `podfs_service.go`, `metrics_service.go`, `ide_service.go`, `asset_service.go`, `sandbox_service.go`).
+- **`internal/domain/`**: Pure domain model, value objects, read models, pagination, and transport-neutral stream contracts (`application`, `delivery`, `environment`, `routing`, `identity`, `sandbox`, `shared`, `views`, `specs`, `external`, `stream`, `pagination`) with zero framework or K8s SDK dependencies.
+- **`internal/service/`**: Application services (use cases), consumer-defined repository/gateway interfaces (`interfaces.go`), and in-process async/sync event dispatcher (`events.go`, `user_service.go`, `environment_service.go`, `application_service.go`, `deployment_service.go`, `node_service.go`, `git_service.go`, `podfs_service.go`, `metrics_service.go`, `ide_service.go`, `asset_service.go`, `sandbox_service.go`).
 - **`internal/store/`**: MySQL persistence (`database/sql` + `jmoiron/sqlx` + `go-sql-driver/mysql`), Goose migrations (`migrations/`), AES-256-GCM secret column encryption, JSON column codecs, and the dedicated-connection `MysqlNamedLockRegistry`.
 - **`internal/kubernetes/`**: Official Kubernetes `client-go` adapters (`ClientPool`, Traefik `v1alpha1` CRDs, `InformerManager` with live StatefulSet reverse-sync, Buildah pipeline builder, deploy processor chain with `RolloutUnsticker`, runtime/configmap/node/metrics/IDE/sandbox gateways, SSE log streaming, WebSocket TTY exec, PodFS).
 - **`internal/metrics/`**, **`internal/storage/`**, **`internal/gitclient/`**, **`internal/registry/`**, **`internal/feishu/`**: Prometheus API-server-proxy metrics & alerts, AWS SDK v2 S3 presigned uploads/assets, `go-git` branch listing, OCI `/v2/` registry validation, and Feishu OAuth / card messaging / WebSocket event client.
-- **`internal/scheduler/`**: Background schedulers (`PipelineInstanceScanJob`, `ScheduledRestartJob`, `ResourceAlertScanJob`) coordinated via `NamedLockRegistry`.
+- **`internal/scheduler/`**: Background schedulers (`PipelineInstanceScanJob`, `ScheduledRestartJob`, `ResourceAlertScanJob`) and minimal consumer interfaces (`interfaces.go`), coordinated via `NamedLockRegistry`.
 - **`internal/transport/`**:
   - `httpapi/` — `chi` router serving `/api/**`, dual-mapped `/openapi/**`, Skill CLI (`/openapi/skill/oops.py`), SSE streams, WebSocket terminals, and `/mcp`
   - `mcp/` — Stateless Streamable HTTP MCP server (`github.com/modelcontextprotocol/go-sdk`)
   - `sse/` & `ws/` — SSE keepalive/flush adapter and Gorilla WebSocket terminal bridge
-- **`internal/config/`**, **`internal/crypto/`**, **`internal/cronexpr/`**, **`internal/k8smeta/`**, **`internal/bizerr/`**: YAML config loading, AES/JWT/bcrypt/NanoID/PEM helpers, 5-field cron evaluator, K8s resource quantity/name helpers, and business error types.
+- **`internal/config/`**, **`internal/crypto/`**, **`internal/cronexpr/`**, **`internal/k8smeta/`**, **`internal/apperr/`**: YAML config loading, AES/JWT/bcrypt/NanoID/PEM helpers, 5-field cron evaluator, K8s resource quantity/name helpers, and application error types.
 - **`migrations/`** & **`assets/`**: Embedded SQL migrations (`00001_initial_schema.sql`), `ide-default-config.json`, and `skill/oops.py`.
 
 **Multi-host support**: Environment entity stores K8s API server credentials, allowing management of multiple clusters.
@@ -350,7 +349,7 @@ Token claims: `sub` = username, `userId` (custom), `role` (`ADMIN` or `USER`). `
 ### Kubernetes Client
 The `internal/domain` layer holds no `client-go` dependency — `domain.KubernetesApiServer` is just a config holder (`URL`, `Token`). `client-go` clients are constructed in `internal/kubernetes` via `ClientPool` (TTL cache keyed by `url|token`, 10-minute idle eviction) or `NewDirectClient` for short-lived tasks, validation/migration, log streams, and WebSocket terminals.
 
-`internal/service` and `internal/transport` must NOT import `k8s.io/client-go` or `internal/kubernetes`. Instead, they call K8s through `internal/port` gateway interfaces (`ClusterNodeGateway`, `ApplicationRuntimeGateway`, `PipelineLogStreamGateway`, `TerminalSessionGateway`, etc.), each implemented in `internal/kubernetes/`.
+`internal/service` and `internal/transport` must NOT import `k8s.io/client-go` or `internal/kubernetes`. Instead, each consumer defines the minimal interface it needs (e.g. `internal/service/interfaces.go`, `internal/scheduler/interfaces.go`, `internal/transport/ws.TerminalOpener`), satisfied implicitly by concrete structs in `internal/kubernetes/`.
 
 ## WebSocket Protocols
 
@@ -453,6 +452,7 @@ MySQL and all other OOPS settings are provided in `application.yml`. All compose
 
 ### Backend
 - Idiomatic Go (`gofmt`, `go vet`, explicit error handling, `context.Context` propagation, race-free concurrency).
+- Consumer-defined interfaces: callers declare minimal interfaces for dependencies they invoke; concrete infrastructure packages (`store`, `kubernetes`, `feishu`, `storage`, `metrics`, `gitclient`) return concrete structs and never import interface packages.
 - Constructor-based dependency injection wired in `cmd/oops/main.go`.
 - Clear descriptive identifiers and clean package boundaries (`domain` and `service` never import `k8s.io/client-go`, `database/sql`, or HTTP transport packages).
 

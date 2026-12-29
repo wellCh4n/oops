@@ -6,17 +6,16 @@ import (
 
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 func TestPublishesADeactivationWhenSomeoneLeaves(t *testing.T) {
-	var published []port.ExternalUserDeactivatedEvent
+	var published []domain.ExternalUserDeactivatedEvent
 	client := NewEventClient(config.FeishuConfig{
 		Enabled:              true,
 		AppID:                "cli_test",
 		AppSecret:            "secret",
 		SyncUserDeactivation: true,
-	}, func(event port.ExternalUserDeactivatedEvent) {
+	}, func(event domain.ExternalUserDeactivatedEvent) {
 		published = append(published, event)
 	})
 
@@ -43,8 +42,8 @@ func TestPublishesADeactivationWhenSomeoneLeaves(t *testing.T) {
 }
 
 func TestPrefersTheEnterpriseEmail(t *testing.T) {
-	var published []port.ExternalUserDeactivatedEvent
-	client := NewEventClient(config.FeishuConfig{Enabled: true, AppID: "cli_test", AppSecret: "secret", SyncUserDeactivation: true}, func(event port.ExternalUserDeactivatedEvent) {
+	var published []domain.ExternalUserDeactivatedEvent
+	client := NewEventClient(config.FeishuConfig{Enabled: true, AppID: "cli_test", AppSecret: "secret", SyncUserDeactivation: true}, func(event domain.ExternalUserDeactivatedEvent) {
 		published = append(published, event)
 	})
 
@@ -61,8 +60,8 @@ func TestPrefersTheEnterpriseEmail(t *testing.T) {
 }
 
 func TestToleratesAnEventWithoutAUserId(t *testing.T) {
-	var published []port.ExternalUserDeactivatedEvent
-	client := NewEventClient(config.FeishuConfig{Enabled: true, AppID: "cli_test", AppSecret: "secret", SyncUserDeactivation: true}, func(event port.ExternalUserDeactivatedEvent) {
+	var published []domain.ExternalUserDeactivatedEvent
+	client := NewEventClient(config.FeishuConfig{Enabled: true, AppID: "cli_test", AppSecret: "secret", SyncUserDeactivation: true}, func(event domain.ExternalUserDeactivatedEvent) {
 		published = append(published, event)
 	})
 

@@ -11,7 +11,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 	"github.com/wellch4n/oops/internal/config"
 	"github.com/wellch4n/oops/internal/crypto"
-	"github.com/wellch4n/oops/internal/port"
+	"github.com/wellch4n/oops/internal/domain"
 )
 
 // Open returns the application pool. Migrations and named locks use separate sessions.
@@ -91,8 +91,8 @@ func many[T any](ctx context.Context, q dbtx, scan func(row) (T, error), query s
 	return items, rows.Err()
 }
 
-func pageOf[T any](ctx context.Context, q dbtx, scan func(row) (T, error), columns, from, order string, args, orderArgs []any, page, size int) (port.PageResult[T], error) {
-	var empty port.PageResult[T]
+func pageOf[T any](ctx context.Context, q dbtx, scan func(row) (T, error), columns, from, order string, args, orderArgs []any, page, size int) (domain.PageResult[T], error) {
+	var empty domain.PageResult[T]
 	if size <= 0 {
 		return empty, errors.New("page size must be positive")
 	}
@@ -102,7 +102,7 @@ func pageOf[T any](ctx context.Context, q dbtx, scan func(row) (T, error), colum
 	}
 	page = max(page, 1)
 	if total == 0 || int64(page-1) > (total-1)/int64(size) {
-		return port.NewPageResult[T](nil, total, size), nil
+		return domain.NewPageResult[T](nil, total, size), nil
 	}
 	args = append(args, orderArgs...)
 	args = append(args, size, (page-1)*size)
@@ -110,7 +110,7 @@ func pageOf[T any](ctx context.Context, q dbtx, scan func(row) (T, error), colum
 	if err != nil {
 		return empty, err
 	}
-	return port.NewPageResult(items, total, size), nil
+	return domain.NewPageResult(items, total, size), nil
 }
 
 func exists(ctx context.Context, q dbtx, query string, args ...any) (bool, error) {

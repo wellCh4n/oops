@@ -7,10 +7,7 @@ import (
 	"time"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
-
-var _ port.PipelineRepository = (*PipelineRepository)(nil)
 
 type PipelineRepository struct{ db *sql.DB }
 
@@ -66,7 +63,7 @@ func (r *PipelineRepository) FindAllByNamespace(ctx context.Context, namespace s
 	return many(ctx, r.db, scanPipeline, selectPipeline+" WHERE namespace=?", namespace)
 }
 
-func (r *PipelineRepository) FindPage(ctx context.Context, namespace, appName, environment, operatorID string, page, size int) (port.PageResult[*domain.Pipeline], error) {
+func (r *PipelineRepository) FindPage(ctx context.Context, namespace, appName, environment, operatorID string, page, size int) (domain.PageResult[*domain.Pipeline], error) {
 	from := "FROM pipeline WHERE 1=1"
 	var args []any
 	for _, f := range []struct{ column, value string }{{"namespace", namespace}, {"application_name", appName}, {"environment", environment}, {"operator_id", operatorID}} {

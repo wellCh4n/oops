@@ -13,7 +13,6 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/wellch4n/oops/internal/domain"
-	"github.com/wellch4n/oops/internal/port"
 )
 
 type ttySink struct{ *testSink }
@@ -139,7 +138,7 @@ func TestEphemeralSandboxAPI(t *testing.T) {
 	defer pool.Close()
 	sb := NewSandboxGateway(&Gateway{Pool: pool})
 	env := &domain.Environment{KubernetesApiServer: &domain.KubernetesApiServer{URL: server.URL}, WorkNamespace: "work"}
-	spec := port.SandboxJobSpec{Image: "test", Command: "command", TimeoutSeconds: 3, TTLSecondsAfterFinished: 60}
+	spec := domain.SandboxJobSpec{Image: "test", Command: "command", TimeoutSeconds: 3, TTLSecondsAfterFinished: 60}
 	result, e := sb.Execute(t.Context(), env, spec)
 	check(t, e)
 	equal(t, result.Output, "a\nb\n")
