@@ -18,7 +18,7 @@ The backend follows a clean layered architecture:
 - **`cmd/oops/main.go`**: Composition root, CLI flags (`--config`, `--port`), startup migrations, default admin bootstrap, K8s informer reconcile, schedulers, Feishu event client, HTTP/WS/SSE/MCP server, and graceful shutdown.
 - **`internal/domain/`**: Pure domain model, value objects, read models, pagination, and transport-neutral stream contracts (`application`, `delivery`, `environment`, `routing`, `identity`, `sandbox`, `shared`, `views`, `specs`, `external`, `stream`, `pagination`) with zero framework or K8s SDK dependencies.
 - **`internal/service/`**: Application services (use cases), consumer-defined repository/gateway interfaces (`interfaces.go`), and in-process async/sync event dispatcher (`events.go`, `user_service.go`, `environment_service.go`, `application_service.go`, `deployment_service.go`, `node_service.go`, `git_service.go`, `podfs_service.go`, `metrics_service.go`, `ide_service.go`, `asset_service.go`, `sandbox_service.go`).
-- **`internal/store/`**: MySQL persistence (`database/sql` + `jmoiron/sqlx` + `go-sql-driver/mysql`), Goose migrations (`migrations/`), AES-256-GCM secret column encryption, JSON column codecs, and the dedicated-connection `MysqlNamedLockRegistry`.
+- **`internal/store/`**: MySQL persistence (stdlib `database/sql` + `go-sql-driver/mysql`), Goose migrations (`migrations/`), AES-256-GCM secret column encryption, JSON column codecs, and the dedicated-connection `MysqlNamedLockRegistry`.
 - **`internal/kubernetes/`**: Official Kubernetes `client-go` adapters (`ClientPool`, Traefik `v1alpha1` CRDs, `InformerManager` with live StatefulSet reverse-sync, Buildah pipeline builder, deploy processor chain with `RolloutUnsticker`, runtime/configmap/node/metrics/IDE/sandbox gateways, SSE log streaming, WebSocket TTY exec, PodFS).
 - **`internal/metrics/`**, **`internal/storage/`**, **`internal/gitclient/`**, **`internal/registry/`**, **`internal/feishu/`**: Prometheus API-server-proxy metrics & alerts, AWS SDK v2 S3 presigned uploads/assets, `go-git` branch listing, OCI `/v2/` registry validation, and Feishu OAuth / card messaging / WebSocket event client.
 - **`internal/scheduler/`**: Background schedulers (`PipelineInstanceScanJob`, `ScheduledRestartJob`, `ResourceAlertScanJob`) and minimal consumer interfaces (`interfaces.go`), coordinated via `NamedLockRegistry`.
@@ -33,7 +33,7 @@ The backend follows a clean layered architecture:
 
 Key technologies:
 - Official Kubernetes `client-go` (v0.38) for all cluster operations, informers, exec, logs, and metrics
-- MySQL 8.x via `go-sql-driver/mysql` + `sqlx` + `goose` (all timezone handling delegated strictly to the MySQL driver DSN `parseTime=true&loc=...`, never converted in application code)
+- MySQL 8.x via stdlib `database/sql` + `go-sql-driver/mysql` + `goose` (all timezone handling delegated strictly to the MySQL driver DSN `parseTime=true&loc=...`, never converted in application code)
 - `chi` v5 HTTP router, Gorilla WebSocket for terminals, SSE for pipeline/pod logs and status watch
 - Official `modelcontextprotocol/go-sdk` for the stateless `/mcp` server
 - JWT-based authentication (`golang-jwt/jwt/v5`) with Feishu (Lark) OAuth and event long-connection support
