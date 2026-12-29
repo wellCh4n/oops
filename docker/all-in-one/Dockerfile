@@ -3,7 +3,7 @@
 # --- Stage 1: frontend build ---
 FROM node:22-slim AS web-deps
 WORKDIR /build/web
-RUN corepack enable && corepack prepare pnpm@10.33.2 --activate
+RUN corepack enable && corepack prepare pnpm@12.31.0 --activate
 
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
