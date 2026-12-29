@@ -247,7 +247,7 @@ func (g *Gateway) StreamFile(ctx context.Context, env *domain.Environment, ns, p
 	return g.fileExec(ctx, env, ns, pod, container, catScript, nil, out, p)
 }
 
-const uploadScript = `cat > "$1"`
+const uploadScript = `mkdir -p "$(dirname "$1")" && cat > "$1"`
 
 func (g *Gateway) UploadFile(ctx context.Context, env *domain.Environment, ns, pod, container, p string, input io.Reader) error {
 	if e := validatePath(p); e != nil {

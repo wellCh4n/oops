@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/client-go/dynamic"
 	kube "k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -68,13 +70,32 @@ func (t translatingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	r, e := t.RoundTripper.RoundTrip(req.WithContext(ctx))
 	if e != nil {
 		done()
-		if errors.Is(e, context.Canceled) {
+		if errors.Is(e, context.Canceled) && !errors.Is(e, context.DeadlineExceeded) {
 			return nil, e
 		}
 		return nil, apperr.EnvironmentUnreachable("Failed to reach Kubernetes API server: "+e.Error(), e)
 	}
+	if translated := translateStatusError(r); translated != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 4096))
+		_ = r.Body.Close()
+		done()
+		return nil, translated
+	}
 	r.Body = &responseBody{r.Body, done}
 	return r, nil
+}
+
+func translateStatusError(r *http.Response) error {
+	switch {
+	case r.StatusCode == http.StatusUnauthorized:
+		return apperr.EnvironmentUnreachable("Kubernetes API authentication failed (HTTP 401). Please verify the environment's API token.", nil)
+	case r.StatusCode == http.StatusForbidden:
+		return apperr.EnvironmentUnreachable("Kubernetes API access forbidden (HTTP 403). Please verify the service account RBAC permissions.", nil)
+	case r.StatusCode == http.StatusTooManyRequests || r.StatusCode >= http.StatusInternalServerError:
+		return apperr.EnvironmentUnreachable(fmt.Sprintf("Kubernetes API server returned HTTP %d. Please retry later.", r.StatusCode), nil)
+	default:
+		return nil
+	}
 }
 
 func NewDirectClient(api *domain.KubernetesApiServer) (*ClientBundle, error) {
@@ -93,10 +114,17 @@ func newClient(api *domain.KubernetesApiServer, timeout time.Duration) (*ClientB
 		QPS:             50,
 		Burst:           100,
 	}
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
-	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-	tr.ResponseHeaderTimeout = 30 * time.Second
+	tr := utilnet.SetTransportDefaults(&http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSClientConfig:     &tls.Config{InsecureSkipVerify: true},
+		MaxIdleConns:        100,
+		IdleConnTimeout:     90 * time.Second,
+		TLSHandshakeTimeout: 10 * time.Second,
+	})
+	if timeout > 0 {
+		tr.ResponseHeaderTimeout = 30 * time.Second
+	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	rt, err := rest.HTTPWrappersForConfig(cfg, translatingTransport{tr, lifetime})
 	defer func() {

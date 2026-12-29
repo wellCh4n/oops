@@ -150,7 +150,10 @@ func newTestEnv(t *testing.T) *testEnv {
 		AccessToken: &userToken, Enabled: true,
 	}
 	users := service.NewUserService(newMemoryUsers(admin, plain))
-	jwt := crypto.NewJWTManager("0123456789abcdef0123456789abcdef", time.Hour)
+	jwt, err := crypto.NewJWTManager("0123456789abcdef0123456789abcdef", time.Hour)
+	if err != nil {
+		t.Fatalf("jwt: %v", err)
+	}
 	cfg := config.Defaults()
 	cfg.Oops.Agent.Prompt = "hello \"agent\""
 	router := NewRouter(Deps{

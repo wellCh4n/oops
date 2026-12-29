@@ -389,19 +389,28 @@ func (s *ApplicationService) UpdateBuildConfig(ctx context.Context, namespace, n
 				prevVars[old.Environment] = old.BuildVariables
 			}
 			merged := make([]domain.BuildEnvironmentConfig, 0, len(*cmd.EnvironmentConfigs))
+			seenEnvs := make(map[string]struct{}, len(*cmd.EnvironmentConfigs))
 			for _, entry := range *cmd.EnvironmentConfigs {
+				envName := strings.TrimSpace(entry.Environment)
+				if envName == "" {
+					continue
+				}
+				if _, dup := seenEnvs[envName]; dup {
+					return apperr.Newf("Duplicate environment config: %s", envName)
+				}
+				seenEnvs[envName] = struct{}{}
 				var resolvedVars []domain.BuildVariable
 				if entry.BuildVariables == nil {
-					resolvedVars = prevVars[entry.Environment]
+					resolvedVars = prevVars[envName]
 				} else {
-					normalized, err := domain.NormalizeBuildVariables(entry.Environment, entry.BuildVariables)
+					normalized, err := domain.NormalizeBuildVariables(envName, entry.BuildVariables)
 					if err != nil {
 						return err
 					}
 					resolvedVars = normalized
 				}
 				merged = append(merged, domain.BuildEnvironmentConfig{
-					Environment:    entry.Environment,
+					Environment:    envName,
 					BuildCommand:   entry.BuildCommand,
 					BuildVariables: resolvedVars,
 				})

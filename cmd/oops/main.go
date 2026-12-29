@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -86,7 +85,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("init crypto cipher: %w", err)
 	}
-	jwtManager := crypto.NewJWTManager(cfg.Oops.JWT.Secret, cfg.JWTExpiration())
+	jwtManager, err := crypto.NewJWTManager(cfg.Oops.JWT.Secret, cfg.JWTExpiration())
+	if err != nil {
+		return fmt.Errorf("init jwt manager: %w", err)
+	}
 
 	// Repositories
 	userRepo := store.NewUserRepository(db)
@@ -207,10 +209,31 @@ func run() error {
 		return nil
 	})
 
-	// Warm up environment informers asynchronously so unreachable clusters do not delay boot.
-	if envs, err := envRepo.FindAll(ctx); err == nil && len(envs) > 0 {
-		go k8sGW.Informers.Reconcile(envs)
-	}
+	// Warm up environment informers asynchronously and reconcile every 30s so multi-server
+	// environment changes or transient boot DB errors converge automatically.
+	go func() {
+		reconcile := func() {
+			rCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			envs, err := envRepo.FindAll(rCtx)
+			if err != nil {
+				slog.Warn("Failed to list environments for informer reconcile", "error", err)
+				return
+			}
+			k8sGW.Informers.Reconcile(envs)
+		}
+		reconcile()
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				reconcile()
+			}
+		}
+	}()
 
 	// Start background schedulers
 	pipelineScanJob := scheduler.NewPipelineScanJob(
@@ -280,6 +303,7 @@ func run() error {
 		ObjectStorage:       objStorage,
 		Terminals:           k8sGW,
 		MCPHandler:          mcpHandler,
+		ShutdownCtx:         ctx,
 	})
 
 	addr := fmt.Sprintf(":%d", cfg.Server.Port)
@@ -287,9 +311,6 @@ func run() error {
 		Addr:              addr,
 		Handler:           router,
 		ReadHeaderTimeout: 30 * time.Second,
-		BaseContext: func(net.Listener) context.Context {
-			return ctx
-		},
 	}
 
 	errCh := make(chan error, 1)

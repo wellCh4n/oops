@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 
@@ -8,27 +9,34 @@ import (
 	"github.com/wellch4n/oops/internal/transport/sse"
 )
 
-func serveSSE(w http.ResponseWriter, r *http.Request, start func(sink domain.EventStreamSink) (io.Closer, error)) {
-	stream, err := sse.NewStream(w, r)
+func (h *Handler) serveSSE(w http.ResponseWriter, r *http.Request, start func(sink domain.EventStreamSink) (io.Closer, error)) {
+	stream, err := sse.NewStream(w, r, h.deps.ShutdownCtx)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	closer, err := start(stream)
 	if err != nil {
-		_ = stream.Send("error", "", err.Error())
-		_ = stream.Send("end", "", "")
+		if !stream.Started() {
+			stream.Abort()
+			writeError(w, err)
+			return
+		}
+		encoded, _ := json.Marshal(err.Error())
+		_ = stream.Send("error", "", string(encoded))
+		_ = stream.Send("end", "", "{}")
 		_ = stream.Close()
 		return
 	}
+	stream.Start()
 	if closer != nil {
 		stream.Attach(closer)
 	}
 	stream.Wait()
 }
 
-func serveSSENoCloser(w http.ResponseWriter, r *http.Request, start func(sink domain.EventStreamSink) error) {
-	serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
+func (h *Handler) serveSSENoCloser(w http.ResponseWriter, r *http.Request, start func(sink domain.EventStreamSink) error) {
+	h.serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
 		return nil, start(sink)
 	})
 }

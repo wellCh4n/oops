@@ -17,12 +17,16 @@ import (
 )
 
 func TestLoginURLContainsAppIDAndRedirect(t *testing.T) {
+	jwtMgr, err := crypto.NewJWTManager("0123456789abcdef0123456789abcdef", time.Hour)
+	if err != nil {
+		t.Fatalf("jwt: %v", err)
+	}
 	strategy := NewAuthStrategy(config.FeishuConfig{
 		Enabled:     true,
 		AppID:       "cli_test",
 		AppSecret:   "secret",
 		RedirectURI: "https://oops.example/auth/feishu/callback",
-	}, newMemoryAccounts(), newMemoryUsers(), crypto.NewJWTManager("0123456789abcdef0123456789abcdef", time.Hour))
+	}, newMemoryAccounts(), newMemoryUsers(), jwtMgr)
 
 	loginURL := strategy.LoginURL()
 	parsed, err := url.Parse(loginURL)
@@ -52,7 +56,10 @@ func TestAuthenticateCreatesUserAndReturnsJWT(t *testing.T) {
 
 	users := newMemoryUsers()
 	accounts := newMemoryAccounts()
-	jwt := crypto.NewJWTManager("0123456789abcdef0123456789abcdef", time.Hour)
+	jwt, err := crypto.NewJWTManager("0123456789abcdef0123456789abcdef", time.Hour)
+	if err != nil {
+		t.Fatalf("jwt: %v", err)
+	}
 	client := lark.NewClient("cli_test", "secret", lark.WithOpenBaseUrl(server.URL))
 	strategy := NewAuthStrategyWithClient(config.FeishuConfig{
 		Enabled:     true,

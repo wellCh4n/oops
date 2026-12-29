@@ -14,44 +14,79 @@ const keepaliveInterval = 25 * time.Second
 
 // Stream implements domain.EventStreamSink over an HTTP Server-Sent Events response,
 // owning the 25s `:keepalive` heartbeat and graceful handle teardown on disconnect.
+//
+// Headers are written lazily on the first Send or explicit Start call so synchronous
+// lookup failures before streaming starts can still respond with a normal JSON error.
 type Stream struct {
 	w       http.ResponseWriter
 	flusher http.Flusher
 	ctx     context.Context
 	cancel  context.CancelFunc
 
-	mu     sync.Mutex
-	closed bool
-	closer io.Closer
-	done   chan struct{}
+	mu         sync.Mutex
+	started    bool
+	closed     bool
+	closer     io.Closer
+	done       chan struct{}
+	stopCancel func() bool
 }
 
-// NewStream initializes an SSE response with the required headers and starts the keepalive goroutine.
-func NewStream(w http.ResponseWriter, r *http.Request) (*Stream, error) {
+// NewStream prepares an SSE stream without immediately flushing HTTP headers.
+// Call Start() once upstream setup succeeds, or Abort() to abandon before writing.
+func NewStream(w http.ResponseWriter, r *http.Request, shutdownCtx context.Context) (*Stream, error) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		return nil, fmt.Errorf("streaming unsupported")
 	}
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
-
 	ctx, cancel := context.WithCancel(r.Context())
-	s := &Stream{
-		w:       w,
-		flusher: flusher,
-		ctx:     ctx,
-		cancel:  cancel,
-		done:    make(chan struct{}),
+	var stopCancel func() bool
+	if shutdownCtx != nil {
+		stopCancel = context.AfterFunc(shutdownCtx, cancel)
 	}
-	go s.keepaliveLoop()
-	return s, nil
+	return &Stream{
+		w:          w,
+		flusher:    flusher,
+		ctx:        ctx,
+		cancel:     cancel,
+		done:       make(chan struct{}),
+		stopCancel: stopCancel,
+	}, nil
 }
 
-// Context returns a context cancelled when either the client disconnects or Close is called.
+// Start flushes the SSE 200 headers (if not already sent) and starts the keepalive loop.
+func (s *Stream) Start() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureStartedLocked()
+}
+
+// Started reports whether SSE headers have already been written to the response.
+func (s *Stream) Started() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.started
+}
+
+// Abort releases resources for a stream that failed before writing any response headers.
+func (s *Stream) Abort() {
+	_ = s.Close()
+}
+
+func (s *Stream) ensureStartedLocked() {
+	if s.started || s.closed {
+		return
+	}
+	s.started = true
+	s.w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	s.w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	s.w.Header().Set("Connection", "keep-alive")
+	s.w.Header().Set("X-Accel-Buffering", "no")
+	s.w.WriteHeader(http.StatusOK)
+	s.flusher.Flush()
+	go s.keepaliveLoop()
+}
+
+// Context returns a context cancelled when either the client disconnects, server shuts down, or Close is called.
 func (s *Stream) Context() context.Context {
 	return s.ctx
 }
@@ -91,6 +126,7 @@ func (s *Stream) Send(event, id, data string) error {
 	if s.closed || s.ctx.Err() != nil {
 		return io.ErrClosedPipe
 	}
+	s.ensureStartedLocked()
 	var b strings.Builder
 	if event != "" {
 		b.WriteString("event:")
@@ -131,6 +167,9 @@ func (s *Stream) closeLocked() io.Closer {
 		return nil
 	}
 	s.closed = true
+	if s.stopCancel != nil {
+		s.stopCancel()
+	}
 	s.cancel()
 	close(s.done)
 	c := s.closer

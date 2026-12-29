@@ -146,11 +146,14 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 	_ = p.TransitionTo(domain.PipelineStatusDeploying)
 	r.notifier.PublishPipelineNotification(NewPipelineNotification(p, NotifyDeploying, msgs.Deploying))
 
+	deployCtx, deployCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer deployCancel()
+
 	var env *domain.Environment
 	var rolloutState *domain.RolloutState
 	deployErr := func() error {
 		var err error
-		env, err = r.envs.FindByName(ctx, p.Environment)
+		env, err = r.envs.FindByName(deployCtx, p.Environment)
 		if err != nil {
 			return err
 		}
@@ -178,21 +181,24 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 			expCfg = app.ExpertConfig.FindEnvironmentConfig(p.Environment)
 		}
 
-		rolloutState, err = r.planInitialRollout(ctx, p, env, rtSpec)
+		rolloutState, err = r.planInitialRollout(deployCtx, p, env, rtSpec)
 		if err != nil {
 			return err
 		}
-		allDomains, err := r.domains.FindAll(ctx)
+		allDomains, err := r.domains.FindAll(deployCtx)
 		if err != nil {
 			return err
 		}
-		return r.deployer.Deploy(ctx, p, app, env, rtSpec, hc, svcCfg, expCfg, rolloutState, allDomains)
+		return r.deployer.Deploy(deployCtx, p, app, env, rtSpec, hc, svcCfg, expCfg, rolloutState, allDomains)
 	}()
+
+	finalizeCtx, finalizeCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer finalizeCancel()
 
 	if deployErr != nil {
 		if rolloutState != nil && env != nil {
 			if abortState, err := rolloutState.AdvanceTo(0); err == nil {
-				if revErr := r.runtimeGW.ApplyRolloutStep(ctx, env, p.Namespace, p.ApplicationName, p.ID, abortState); revErr != nil {
+				if revErr := r.runtimeGW.ApplyRolloutStep(finalizeCtx, env, p.Namespace, p.ApplicationName, p.ID, abortState); revErr != nil {
 					slog.Warn("Failed to revert canary baseline after deploy error", "pipelineId", p.ID, "error", revErr)
 				}
 			}
@@ -202,7 +208,7 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 			msg = msgs.FailedFallback
 		}
 		now := time.Now()
-		failed, _ := r.pipelines.UpdateStatusAndMessageIfMatch(ctx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusError, msg, &now)
+		failed, _ := r.pipelines.UpdateStatusAndMessageIfMatch(finalizeCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusError, msg, &now)
 		if failed > 0 {
 			p.Message = msg
 			p.Status = domain.PipelineStatusError
@@ -215,9 +221,9 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 	var updated int64
 	if rolloutState != nil {
 		emptyMsg := ""
-		updated, err = r.pipelines.UpdateStatusAndRolloutIfMatch(ctx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusRollingOut, rolloutState, &emptyMsg, nil)
+		updated, err = r.pipelines.UpdateStatusAndRolloutIfMatch(finalizeCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusRollingOut, rolloutState, &emptyMsg, nil)
 	} else {
-		updated, err = r.pipelines.UpdateStatusIfMatch(ctx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusRollingOut, nil)
+		updated, err = r.pipelines.UpdateStatusIfMatch(finalizeCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusRollingOut, nil)
 	}
 	if err != nil {
 		return err
@@ -377,23 +383,26 @@ func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, ap
 		return "", err
 	}
 
-	submission, err := s.buildExecutor.Submit(ctx, p, app, app.BuildConfig, env)
+	submitCtx, submitCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer submitCancel()
+
+	submission, err := s.buildExecutor.Submit(submitCtx, p, app, app.BuildConfig, env)
 	if err != nil {
 		msg := strings.TrimSpace(err.Error())
 		if msg == "" {
 			msg = "提交构建任务失败，请查看日志。"
 		}
 		now := time.Now()
-		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(ctx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusError, msg, &now)
+		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(submitCtx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusError, msg, &now)
 		return "", err
 	}
-	updated, err := s.pipelines.UpdateStatusAndArtifactIfMatch(ctx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusRunning, submission.Artifact)
+	updated, err := s.pipelines.UpdateStatusAndArtifactIfMatch(submitCtx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusRunning, submission.Artifact)
 	if err != nil {
 		return "", err
 	}
 	if updated == 0 {
 		if s.jobGW != nil {
-			if delErr := s.jobGW.Stop(ctx, env, p.JobName()); delErr != nil {
+			if delErr := s.jobGW.Stop(submitCtx, env, p.JobName()); delErr != nil {
 				slog.Warn("Failed to clean up build job after concurrent stop", "pipelineId", p.ID, "error", delErr)
 			}
 		}
@@ -639,12 +648,15 @@ func (s *PipelineService) AdjustRollout(ctx context.Context, namespace, appName,
 	}
 	_ = p.TransitionTo(domain.PipelineStatusDeploying)
 
-	if err := s.runtimeGW.ApplyRolloutStep(ctx, env, namespace, appName, p.ID, nextState); err != nil {
-		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(ctx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusPaused, prevMessage, nil)
+	rolloutCtx, rolloutCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer rolloutCancel()
+
+	if err := s.runtimeGW.ApplyRolloutStep(rolloutCtx, env, namespace, appName, p.ID, nextState); err != nil {
+		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(rolloutCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusPaused, prevMessage, nil)
 		return nil, apperr.Wrap("Failed to adjust rollout: "+err.Error(), err)
 	}
 	emptyMsg := ""
-	updated, err := s.pipelines.UpdateStatusAndRolloutIfMatch(ctx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusRollingOut, nextState, &emptyMsg, nil)
+	updated, err := s.pipelines.UpdateStatusAndRolloutIfMatch(rolloutCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusRollingOut, nextState, &emptyMsg, nil)
 	if err != nil {
 		return nil, err
 	}

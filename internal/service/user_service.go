@@ -166,6 +166,9 @@ func (s *UserService) UpdateUser(ctx context.Context, id string, role domain.Use
 		return err
 	}
 	if role != "" {
+		if role != domain.UserRoleAdmin && role != domain.UserRoleUser {
+			return apperr.Newf("Invalid user role: %s", role)
+		}
 		user.Role = role
 	}
 	user.Email = email

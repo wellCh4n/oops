@@ -47,13 +47,20 @@ func NewHandler(deps Deps) http.Handler {
 	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return server
 	}, &mcp.StreamableHTTPOptions{
-		Stateless: true,
+		Stateless:                  true,
+		DisableLocalhostProtection: true,
 	})
 }
 
 // NewServer constructs the configured *mcp.Server with all OOPS MCP tools registered.
 func NewServer(deps Deps) *mcp.Server {
-	instructions := "OOPS Kubernetes PaaS MCP server. Call get_platform_context first to discover namespaces, environments, and domains."
+	instructions := strings.Join([]string{
+		"OOPS Kubernetes PaaS MCP server. Call get_platform_context first to discover namespaces, environments, and domains.",
+		"Always confirm with the user before making write or deployment changes.",
+		"When configuring runtime resources, CPU values are in cores (e.g. '0.5', '1') and memory values are in Mi without suffix (e.g. '512', '1024'); set replicas >= 1 to start pods.",
+		"For ZIP applications, call prepare_zip_upload first, upload the local archive via HTTP PUT, then call deploy_application with sourceType='ZIP' and the returned objectKey.",
+		"Application and environment deletion are intentionally not exposed via MCP.",
+	}, "\n")
 	if trimmed := strings.TrimSpace(deps.AgentPrompt); trimmed != "" {
 		instructions = instructions + "\n\n" + trimmed
 	}
@@ -70,6 +77,40 @@ func NewServer(deps Deps) *mcp.Server {
 	registerDeploymentTools(server, deps)
 	registerPipelineTools(server, deps)
 	return server
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func readOnlyToolAnnotations(title string) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{
+		Title:           title,
+		ReadOnlyHint:    true,
+		DestructiveHint: boolPtr(false),
+		IdempotentHint:  true,
+		OpenWorldHint:   boolPtr(false),
+	}
+}
+
+func writeToolAnnotations(title string, idempotent bool) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{
+		Title:           title,
+		ReadOnlyHint:    false,
+		DestructiveHint: boolPtr(false),
+		IdempotentHint:  idempotent,
+		OpenWorldHint:   boolPtr(false),
+	}
+}
+
+func jsonTextResult(v any) (*mcp.CallToolResult, any, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{
+			&mcp.TextContent{Text: string(raw)},
+		},
+	}, nil, nil
 }
 
 func requireUserID(ctx context.Context, deps Deps) (string, error) {
@@ -134,6 +175,7 @@ func registerDiscoveryTools(s *mcp.Server, deps Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_platform_context",
 		Description: "List available OOPS namespaces, Kubernetes environments (credentials redacted), and managed domains with their bound environments, plus any operator-configured prompt instructions.",
+		Annotations: readOnlyToolAnnotations("Get Platform Context"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
 		namespaces, err := deps.Namespaces.GetNamespaces(ctx)
 		if err != nil {
@@ -181,6 +223,7 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_applications",
 		Description: "List applications in a namespace (or pass namespace='all' for all namespaces).",
+		Annotations: readOnlyToolAnnotations("List Applications"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listAppsIn) (*mcp.CallToolResult, any, error) {
 		uid, err := requireUserID(ctx, deps)
 		if err != nil {
@@ -206,6 +249,7 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_application_overview",
 		Description: "Get the complete configuration summary of an application in one call: profile, build config, bound environments, service exposure, runtime spec, and last successful pipeline.",
+		Annotations: readOnlyToolAnnotations("Get Application Overview"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in appKeyIn) (*mcp.CallToolResult, any, error) {
 		profile, err := deps.Applications.GetApplicationView(ctx, in.Namespace, in.ApplicationName)
 		if err != nil {
@@ -270,21 +314,27 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 		return jsonResult(map[string]any{"id": id, "namespace": in.Namespace, "applicationName": in.ApplicationName})
 	})
 
+	type mcpBuildEnvIn struct {
+		Environment    string                  `json:"environment" jsonschema:"Target environment name"`
+		BuildCommand   string                  `json:"buildCommand,omitempty" jsonschema:"Compile command for this environment"`
+		BuildVariables *[]domain.BuildVariable `json:"buildVariables,omitempty" jsonschema:"Build variables for this environment. Omit to preserve existing variables; pass [] to clear them. Plaintext, not secrets."`
+	}
 	type updateBuildIn struct {
-		Namespace          string                           `json:"namespace"`
-		ApplicationName    string                           `json:"applicationName"`
-		SourceType         string                           `json:"sourceType"`
-		Repository         string                           `json:"repository,omitempty"`
-		Image              string                           `json:"image,omitempty"`
-		DockerfileType     string                           `json:"dockerfileType,omitempty"`
-		DockerfilePath     string                           `json:"dockerfilePath,omitempty"`
-		DockerfileContent  string                           `json:"dockerfileContent,omitempty"`
-		BuildImage         string                           `json:"buildImage,omitempty"`
-		EnvironmentConfigs *[]domain.BuildEnvironmentConfig `json:"environmentConfigs,omitempty"`
+		Namespace          string           `json:"namespace"`
+		ApplicationName    string           `json:"applicationName"`
+		SourceType         string           `json:"sourceType" jsonschema:"GIT, ZIP, or IMAGE"`
+		Repository         string           `json:"repository,omitempty"`
+		Image              string           `json:"image,omitempty"`
+		DockerfileType     string           `json:"dockerfileType,omitempty"`
+		DockerfilePath     string           `json:"dockerfilePath,omitempty"`
+		DockerfileContent  string           `json:"dockerfileContent,omitempty"`
+		BuildImage         string           `json:"buildImage,omitempty"`
+		EnvironmentConfigs *[]mcpBuildEnvIn `json:"environmentConfigs,omitempty"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_application_build",
-		Description: "Configure how an application is built or sourced (GIT, ZIP, or IMAGE).",
+		Description: "Configure how an application is built or sourced (GIT, ZIP, or IMAGE). Omit buildVariables on an environment to preserve existing variables; pass [] to clear them.",
+		Annotations: writeToolAnnotations("Update Application Build", true),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateBuildIn) (*mcp.CallToolResult, any, error) {
 		rawSource := strings.ToUpper(strings.TrimSpace(in.SourceType))
 		if rawSource == "" {
@@ -302,13 +352,29 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 			}
 			df = &domain.DockerFileConfig{Type: dfType, Path: in.DockerfilePath, Content: in.DockerfileContent}
 		}
+		var envCfgs *[]domain.BuildEnvironmentConfig
+		if in.EnvironmentConfigs != nil {
+			converted := make([]domain.BuildEnvironmentConfig, 0, len(*in.EnvironmentConfigs))
+			for _, item := range *in.EnvironmentConfigs {
+				var vars []domain.BuildVariable
+				if item.BuildVariables != nil {
+					vars = *item.BuildVariables
+				}
+				converted = append(converted, domain.BuildEnvironmentConfig{
+					Environment:    item.Environment,
+					BuildCommand:   item.BuildCommand,
+					BuildVariables: vars,
+				})
+			}
+			envCfgs = &converted
+		}
 		if err := deps.Applications.UpdateBuildConfig(ctx, in.Namespace, in.ApplicationName, service.BuildConfigInput{
 			SourceType:         st,
 			Repository:         in.Repository,
 			Image:              in.Image,
 			DockerFileConfig:   df,
 			BuildImage:         in.BuildImage,
-			EnvironmentConfigs: in.EnvironmentConfigs,
+			EnvironmentConfigs: envCfgs,
 		}); err != nil {
 			return nil, nil, err
 		}
@@ -323,6 +389,7 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_application_environments",
 		Description: "Set the full list of environments bound to an application.",
+		Annotations: writeToolAnnotations("Update Application Environments", true),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateEnvsIn) (*mcp.CallToolResult, any, error) {
 		if in.Environments == nil {
 			return nil, nil, apperr.New("Missing required parameter: environments")
@@ -337,47 +404,112 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 		return jsonResult(map[string]any{"updated": true})
 	})
 
+	type mcpServiceEnvIn struct {
+		Environment       string `json:"environment"`
+		Host              string `json:"host,omitempty"`
+		HTTPS             *bool  `json:"https,omitempty"`
+		BasicAuthEnabled  *bool  `json:"basicAuthEnabled,omitempty"`
+		BasicAuthUsername string `json:"basicAuthUsername,omitempty"`
+		BasicAuthPassword string `json:"basicAuthPassword,omitempty"`
+	}
 	type updateServiceIn struct {
-		Namespace          string                             `json:"namespace"`
-		ApplicationName    string                             `json:"applicationName"`
-		Port               *int                               `json:"port,omitempty"`
-		InternalPorts      []int                              `json:"internalPorts,omitempty"`
-		EnvironmentConfigs *[]service.ServiceEnvironmentInput `json:"environmentConfigs,omitempty"`
+		Namespace          string             `json:"namespace"`
+		ApplicationName    string             `json:"applicationName"`
+		Port               *int               `json:"port,omitempty"`
+		InternalPorts      []int              `json:"internalPorts,omitempty"`
+		EnvironmentConfigs *[]mcpServiceEnvIn `json:"environmentConfigs,omitempty"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_application_service",
-		Description: "Configure container port, internal ports, and per-environment external domains.",
+		Description: "Replace the full service exposure configuration (container port, internal ports, and per-environment external domains).",
+		Annotations: writeToolAnnotations("Update Application Service", true),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateServiceIn) (*mcp.CallToolResult, any, error) {
+		var envCfgs *[]service.ServiceEnvironmentInput
+		if in.EnvironmentConfigs != nil {
+			converted := make([]service.ServiceEnvironmentInput, 0, len(*in.EnvironmentConfigs))
+			for _, item := range *in.EnvironmentConfigs {
+				converted = append(converted, service.ServiceEnvironmentInput{
+					Environment:       item.Environment,
+					Host:              item.Host,
+					HTTPS:             item.HTTPS,
+					BasicAuthEnabled:  item.BasicAuthEnabled,
+					BasicAuthUsername: item.BasicAuthUsername,
+					BasicAuthPassword: item.BasicAuthPassword,
+				})
+			}
+			envCfgs = &converted
+		}
 		if err := deps.Applications.UpdateServiceConfig(ctx, in.Namespace, in.ApplicationName, service.ServiceConfigInput{
 			Port:               in.Port,
 			InternalPorts:      in.InternalPorts,
-			EnvironmentConfigs: in.EnvironmentConfigs,
+			EnvironmentConfigs: envCfgs,
 		}); err != nil {
 			return nil, nil, err
 		}
 		return jsonResult(map[string]any{"updated": true})
 	})
 
+	type mcpRuntimeEnvIn struct {
+		Environment   string `json:"environment"`
+		CPURequest    string `json:"cpuRequest,omitempty" jsonschema:"CPU request in cores (e.g. '0.5', '1')"`
+		CPULimit      string `json:"cpuLimit,omitempty" jsonschema:"CPU limit in cores (e.g. '1', '2')"`
+		MemoryRequest string `json:"memoryRequest,omitempty" jsonschema:"Memory request in Mi without suffix (e.g. '512')"`
+		MemoryLimit   string `json:"memoryLimit,omitempty" jsonschema:"Memory limit in Mi without suffix (e.g. '1024')"`
+		Replicas      *int   `json:"replicas,omitempty" jsonschema:"Replica count (>= 1 to run pods)"`
+	}
+	type mcpProbeIn struct {
+		Enabled             *bool  `json:"enabled,omitempty"`
+		Path                string `json:"path,omitempty"`
+		InitialDelaySeconds *int   `json:"initialDelaySeconds,omitempty"`
+		PeriodSeconds       *int   `json:"periodSeconds,omitempty"`
+		TimeoutSeconds      *int   `json:"timeoutSeconds,omitempty"`
+		FailureThreshold    *int   `json:"failureThreshold,omitempty"`
+	}
 	type updateRuntimeIn struct {
-		Namespace          string                             `json:"namespace"`
-		ApplicationName    string                             `json:"applicationName"`
-		EnvironmentConfigs *[]domain.RuntimeEnvironmentConfig `json:"environmentConfigs"`
-		Liveness           *domain.Probe                      `json:"liveness,omitempty"`
-		Readiness          *domain.Probe                      `json:"readiness,omitempty"`
+		Namespace          string             `json:"namespace"`
+		ApplicationName    string             `json:"applicationName"`
+		EnvironmentConfigs *[]mcpRuntimeEnvIn `json:"environmentConfigs"`
+		Liveness           *mcpProbeIn        `json:"liveness,omitempty"`
+		Readiness          *mcpProbeIn        `json:"readiness,omitempty"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_application_runtime",
-		Description: "Configure per-environment CPU/memory requests/limits, replica counts, and health checks. Always include the full environmentConfigs list.",
+		Description: "Configure per-environment CPU (cores) / memory (Mi without suffix) requests/limits, replica counts, and health checks. Always include the full environmentConfigs list.",
+		Annotations: writeToolAnnotations("Update Application Runtime", true),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateRuntimeIn) (*mcp.CallToolResult, any, error) {
 		if in.EnvironmentConfigs == nil {
 			return nil, nil, apperr.New("Missing required parameter: environmentConfigs")
 		}
+		envCfgs := make([]domain.RuntimeEnvironmentConfig, 0, len(*in.EnvironmentConfigs))
+		for _, item := range *in.EnvironmentConfigs {
+			envCfgs = append(envCfgs, domain.RuntimeEnvironmentConfig{
+				Environment:   item.Environment,
+				CPURequest:    item.CPURequest,
+				CPULimit:      item.CPULimit,
+				MemoryRequest: item.MemoryRequest,
+				MemoryLimit:   item.MemoryLimit,
+				Replicas:      item.Replicas,
+			})
+		}
 		var hc *domain.HealthCheck
 		if in.Liveness != nil || in.Readiness != nil {
-			hc = &domain.HealthCheck{Liveness: in.Liveness, Readiness: in.Readiness}
+			toProbe := func(p *mcpProbeIn) *domain.Probe {
+				if p == nil {
+					return nil
+				}
+				return &domain.Probe{
+					Enabled:             p.Enabled,
+					Path:                p.Path,
+					InitialDelaySeconds: p.InitialDelaySeconds,
+					PeriodSeconds:       p.PeriodSeconds,
+					TimeoutSeconds:      p.TimeoutSeconds,
+					FailureThreshold:    p.FailureThreshold,
+				}
+			}
+			hc = &domain.HealthCheck{Liveness: toProbe(in.Liveness), Readiness: toProbe(in.Readiness)}
 		}
 		if err := deps.Applications.UpdateRuntimeSpec(ctx, in.Namespace, in.ApplicationName, service.RuntimeSpecInput{
-			EnvironmentConfigs: *in.EnvironmentConfigs,
+			EnvironmentConfigs: envCfgs,
 			HealthCheck:        hc,
 		}); err != nil {
 			return nil, nil, err
@@ -394,6 +526,7 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_application_status",
 		Description: "Inspect live Kubernetes pod statuses, currently deployed image, and recent Kubernetes events for an application in an environment.",
+		Annotations: readOnlyToolAnnotations("Get Application Status"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in appStatusIn) (*mcp.CallToolResult, any, error) {
 		limit := clampInt(in.EventsLimit, defaultEventsLimit, 1, maxEventsLimit)
 		img, err := deps.Applications.GetCurrentImage(ctx, in.Namespace, in.ApplicationName, in.Environment)
@@ -427,6 +560,7 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_pod_logs",
 		Description: "Read the trailing log lines from a pod (capped at 64 KB to keep context bounded).",
+		Annotations: readOnlyToolAnnotations("Get Pod Logs"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in podLogsIn) (*mcp.CallToolResult, any, error) {
 		lines := clampInt(in.MaxLines, defaultPodLogLines, 1, maxPodLogLines)
 		var sinceTime, untilTime time.Time
@@ -479,12 +613,13 @@ func registerConfigMapTools(s *mcp.Server, deps Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_application_config_items",
 		Description: "Read ConfigMap and Secret environment variables and mounted config files for an application in an environment.",
+		Annotations: readOnlyToolAnnotations("Get Application Config Items"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in getCMIn) (*mcp.CallToolResult, any, error) {
 		items, err := deps.ConfigMaps.GetConfigMaps(ctx, in.Namespace, in.ApplicationName, in.Environment)
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(items)
+		return jsonTextResult(items)
 	})
 
 	type updateCMIn struct {
@@ -618,6 +753,7 @@ func registerPipelineTools(s *mcp.Server, deps Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_pipelines",
 		Description: "List deployment pipelines. Pass namespace='all' and/or applicationName='all' to query across scopes.",
+		Annotations: readOnlyToolAnnotations("List Pipelines"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listPipelinesIn) (*mcp.CallToolResult, any, error) {
 		ns := strings.TrimSpace(in.Namespace)
 		if ns == "" {
@@ -650,6 +786,7 @@ func registerPipelineTools(s *mcp.Server, deps Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_pipeline",
 		Description: "Get details of a single deployment pipeline.",
+		Annotations: readOnlyToolAnnotations("Get Pipeline"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in pipelineKeyIn) (*mcp.CallToolResult, any, error) {
 		p, err := deps.Pipelines.GetPipelineDetail(ctx, in.Namespace, in.ApplicationName, in.PipelineID)
 		if err != nil {

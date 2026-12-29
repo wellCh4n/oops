@@ -188,7 +188,7 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]userResponse, 0, len(users))
 	for _, user := range users {
-		out = append(out, newUserResponse(user))
+		out = append(out, newUserResponse(user, false))
 	}
 	writeSuccess(w, out)
 }
@@ -203,7 +203,7 @@ func (h *Handler) listUsersPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, convertPage(page, newUserResponse))
+	writeSuccess(w, convertPage(page, func(user *domain.User) userResponse { return newUserResponse(user, false) }))
 }
 
 func (h *Handler) currentUser(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +220,7 @@ func (h *Handler) currentUser(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, "User not found")
 		return
 	}
-	writeSuccess(w, newUserResponse(user))
+	writeSuccess(w, newUserResponse(user, true))
 }
 
 func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
@@ -384,7 +384,7 @@ func (h *Handler) getEnvironment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, newEnvironmentResponse(env, false))
+	writeSuccess(w, newEnvironmentResponse(env, !currentPrincipal(r).IsAdmin()))
 }
 
 type environmentPayload struct {

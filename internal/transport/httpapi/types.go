@@ -51,9 +51,13 @@ type userResponse struct {
 	Enabled     bool            `json:"enabled"`
 }
 
-func newUserResponse(user *domain.User) userResponse {
+func newUserResponse(user *domain.User, includeAccessToken bool) userResponse {
 	if user == nil {
 		return userResponse{}
+	}
+	var token *string
+	if includeAccessToken {
+		token = user.AccessToken
 	}
 	return userResponse{
 		ID:          user.ID,
@@ -61,7 +65,7 @@ func newUserResponse(user *domain.User) userResponse {
 		Username:    user.Username,
 		Email:       user.Email,
 		Role:        user.Role,
-		AccessToken: user.AccessToken,
+		AccessToken: token,
 		Enabled:     user.Enabled,
 	}
 }

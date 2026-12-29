@@ -21,15 +21,18 @@ type JWTManager struct {
 	expiration time.Duration
 }
 
-// NewJWTManager creates a JWTManager with the given secret and expiration duration.
-func NewJWTManager(secret string, expiration time.Duration) *JWTManager {
+// NewJWTManager creates a JWTManager with the given secret (>= 32 bytes) and expiration duration.
+func NewJWTManager(secret string, expiration time.Duration) (*JWTManager, error) {
+	if len(secret) < 32 {
+		return nil, errors.New("oops.jwt.secret must be at least 32 bytes")
+	}
 	if expiration <= 0 {
 		expiration = 7 * 24 * time.Hour
 	}
 	return &JWTManager{
 		secret:     []byte(secret),
 		expiration: expiration,
-	}
+	}, nil
 }
 
 // Generate signs a new JWT token for the user.

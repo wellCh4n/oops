@@ -403,6 +403,9 @@ func sshUser(repositoryURL string) string {
 }
 
 func describeFailure(repositoryURL string, err error) string {
+	if errors.Is(err, transport.ErrAuthenticationRequired) || errors.Is(err, transport.ErrAuthorizationFailed) {
+		return "Git authentication failed, check the git credential of the environment."
+	}
 	reason := strings.ToLower(err.Error())
 	if strings.Contains(reason, "repository not found") || strings.Contains(reason, "not found") {
 		return "Repository not found: " + repositoryURL

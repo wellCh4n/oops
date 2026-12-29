@@ -50,6 +50,7 @@ type Deps struct {
 	ObjectStorage       UploadStorage
 	Terminals           TerminalOpener
 	MCPHandler          http.Handler
+	ShutdownCtx         context.Context
 }
 
 // Handler serves the OOPS HTTP API.

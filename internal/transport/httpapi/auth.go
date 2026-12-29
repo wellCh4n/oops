@@ -40,10 +40,15 @@ func corsMiddleware(next http.Handler) http.Handler {
 		if origin == "" {
 			origin = "*"
 		}
+		allowHeaders := r.Header.Get("Access-Control-Request-Headers")
+		if strings.TrimSpace(allowHeaders) == "" {
+			allowHeaders = "Authorization, Content-Type, Accept, Cache-Control, Last-Event-ID"
+		}
+		w.Header().Add("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "*")
+		w.Header().Set("Access-Control-Allow-Headers", allowHeaders)
 		w.Header().Set("Access-Control-Expose-Headers", "*")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
@@ -76,7 +81,11 @@ func jwtAuthMiddleware(jwtManager *crypto.JWTManager, users *service.UserService
 			} else {
 				user, err = users.FindByUsername(r.Context(), claims.Subject)
 			}
-			if err != nil || user == nil || !user.Enabled {
+			if err != nil {
+				writeFailureStatus(w, http.StatusServiceUnavailable, "Authentication service temporarily unavailable")
+				return
+			}
+			if user == nil || !user.Enabled {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -104,7 +113,11 @@ func openAPIAuthMiddleware(users *service.UserService) func(http.Handler) http.H
 				return
 			}
 			user, err := users.FindByAccessToken(r.Context(), token)
-			if err != nil || user == nil || !user.Enabled {
+			if err != nil {
+				writeFailureStatus(w, http.StatusServiceUnavailable, "Authentication service temporarily unavailable")
+				return
+			}
+			if user == nil || !user.Enabled {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}

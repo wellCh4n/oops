@@ -316,7 +316,7 @@ func (h *Handler) getApplicationStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) watchApplicationStatus(w http.ResponseWriter, r *http.Request) {
-	serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
+	h.serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
 		return h.deps.Applications.WatchApplicationStatus(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"), queryString(r, "environment"), sink)
 	})
 }
@@ -349,7 +349,7 @@ func (h *Handler) getCurrentImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) streamPodLog(w http.ResponseWriter, r *http.Request) {
-	serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
+	h.serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
 		return h.deps.Applications.StreamPodLog(r.Context(), urlParam(r, "namespace"), urlParam(r, "pod"), queryString(r, "environment"), r.Header.Get("Last-Event-ID"), sink)
 	})
 }

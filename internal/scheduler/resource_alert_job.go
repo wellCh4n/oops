@@ -169,8 +169,15 @@ func (j *ResourceAlertScanJob) Scan(ctx context.Context) {
 	var changed []*domain.ApplicationAlertState
 	var events []service.ApplicationAlertEvent
 
+	warnedEnvs := make(map[string]struct{})
 	for _, o := range outcomes {
 		if o.err != nil {
+			if !o.monitoringMissing {
+				if _, seen := warnedEnvs[o.target.env.Name]; !seen {
+					warnedEnvs[o.target.env.Name] = struct{}{}
+					slog.Warn("Resource alert probe failed for environment", "env", o.target.env.Name, "error", o.err)
+				}
+			}
 			continue
 		}
 		t := o.target

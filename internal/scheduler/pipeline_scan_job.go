@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/service"
 )
@@ -262,13 +261,7 @@ func (j *PipelineScanJob) runPipelineJobScan(ctx context.Context, targetIDs map[
 		}
 		statuses, err := j.jobGW.GetStatuses(ctx, env, ids)
 		if err != nil {
-			if apperr.IsEnvironmentUnreachable(err) {
-				slog.Warn("Cannot read build status in environment, retrying next scan", "env", envName, "error", err)
-				continue
-			}
-			for _, p := range list {
-				j.failPipeline(ctx, p, err)
-			}
+			slog.Warn("Cannot read build status in environment, retrying next scan", "env", envName, "error", err)
 			continue
 		}
 
@@ -362,7 +355,7 @@ func (j *PipelineScanJob) runRollingOutScan(ctx context.Context, targets map[wor
 }
 
 func (j *PipelineScanJob) processRollingOutPipeline(ctx context.Context, p *domain.Pipeline) {
-	defer j.releaseWhenFinished(ctx, p)
+	defer func() { j.releaseWhenFinished(ctx, p) }()
 
 	fresh, err := j.pipelines.FindByNamespaceAndApplicationNameAndID(ctx, p.Namespace, p.ApplicationName, p.ID)
 	if err != nil || fresh == nil || fresh.Status != domain.PipelineStatusRollingOut {

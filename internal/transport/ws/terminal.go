@@ -103,6 +103,22 @@ type TerminalOpener interface {
 	Open(ctx context.Context, env *domain.Environment, namespace, podName, container string, sink domain.StreamSink) (domain.TerminalSession, error)
 }
 
+// RejectTerminal upgrades the request to a WebSocket and immediately closes it
+// with ClosePolicyViolation (1008) and the given reason so clients receive a
+// structured close frame instead of an empty HTTP 200.
+func RejectTerminal(w http.ResponseWriter, r *http.Request, reason string) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	if len(reason) > 120 {
+		reason = reason[:120]
+	}
+	_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+	_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, reason))
+	_ = conn.Close()
+}
+
 // ServeTerminal upgrades the HTTP request to a WebSocket and bridges it to a Kubernetes pod TTY exec session.
 func ServeTerminal(w http.ResponseWriter, r *http.Request, gw TerminalOpener, env *domain.Environment, namespace, podName, container string) {
 	conn, err := upgrader.Upgrade(w, r, nil)

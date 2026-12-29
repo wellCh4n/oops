@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -176,10 +177,24 @@ func (h *Handler) writeFileDownload(w http.ResponseWriter, r *http.Request, env 
 }
 
 func (h *Handler) writeFileUpload(w http.ResponseWriter, r *http.Request, env *domain.Environment, namespace, podName, container string) {
+	maxUpload := h.deps.PodFiles.MaxUploadSizeBytes()
+	if maxUpload > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, maxUpload+(1<<20))
+	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, apperr.Newf("File too large (max %d MB)", maxUpload/(1024*1024)))
+			return
+		}
 		writeError(w, apperr.New("File is required"))
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 	file, header, err := r.FormFile("file")
 	if err != nil || header == nil {
 		writeError(w, apperr.New("File is required"))
@@ -190,8 +205,7 @@ func (h *Handler) writeFileUpload(w http.ResponseWriter, r *http.Request, env *d
 		writeError(w, apperr.New("File is required"))
 		return
 	}
-	maxUpload := h.deps.PodFiles.MaxUploadSizeBytes()
-	if header.Size > maxUpload {
+	if maxUpload > 0 && header.Size > maxUpload {
 		writeError(w, apperr.Newf("File too large: %d bytes (max %d MB)", header.Size, maxUpload/(1024*1024)))
 		return
 	}
@@ -278,7 +292,7 @@ func (h *Handler) executeSandbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream != nil && *req.Stream {
-		serveSSENoCloser(w, r, func(sink domain.EventStreamSink) error {
+		h.serveSSENoCloser(w, r, func(sink domain.EventStreamSink) error {
 			return h.deps.Sandboxes.StreamExecution(r.Context(), req.toService(), currentPrincipal(r).UserID, sink)
 		})
 		return
@@ -338,7 +352,7 @@ func (h *Handler) execSandboxInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream != nil && *req.Stream {
-		serveSSENoCloser(w, r, func(sink domain.EventStreamSink) error {
+		h.serveSSENoCloser(w, r, func(sink domain.EventStreamSink) error {
 			return h.deps.Sandboxes.StreamExecInstance(r.Context(), urlParam(r, "id"), service.SandboxInstanceExecRequest{
 				Command:        req.Command,
 				TimeoutSeconds: req.TimeoutSeconds,

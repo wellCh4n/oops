@@ -22,22 +22,37 @@ type resourceClient[T meta.Object] interface {
 }
 
 func save[T meta.Object](ctx context.Context, api resourceClient[T], obj T) (T, error) {
-	old, err := api.Get(ctx, obj.GetName(), meta.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return api.Create(ctx, obj, meta.CreateOptions{})
+	var zero T
+	var lastErr error
+	for range 3 {
+		old, err := api.Get(ctx, obj.GetName(), meta.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			created, createErr := api.Create(ctx, obj, meta.CreateOptions{})
+			if apierrors.IsAlreadyExists(createErr) {
+				lastErr = createErr
+				continue
+			}
+			return created, createErr
+		}
+		if err != nil {
+			return old, err
+		}
+		obj.SetResourceVersion(old.GetResourceVersion())
+		if s, ok := any(obj).(*v1.Service); ok {
+			existing := any(old).(*v1.Service)
+			s.Spec.ClusterIP = existing.Spec.ClusterIP
+			s.Spec.ClusterIPs = existing.Spec.ClusterIPs
+			s.Spec.IPFamilies = existing.Spec.IPFamilies
+			s.Spec.IPFamilyPolicy = existing.Spec.IPFamilyPolicy
+		}
+		updated, updateErr := api.Update(ctx, obj, meta.UpdateOptions{})
+		if apierrors.IsConflict(updateErr) {
+			lastErr = updateErr
+			continue
+		}
+		return updated, updateErr
 	}
-	if err != nil {
-		return old, err
-	}
-	obj.SetResourceVersion(old.GetResourceVersion())
-	if s, ok := any(obj).(*v1.Service); ok {
-		existing := any(old).(*v1.Service)
-		s.Spec.ClusterIP = existing.Spec.ClusterIP
-		s.Spec.ClusterIPs = existing.Spec.ClusterIPs
-		s.Spec.IPFamilies = existing.Spec.IPFamilies
-		s.Spec.IPFamilyPolicy = existing.Spec.IPFamilyPolicy
-	}
-	return api.Update(ctx, obj, meta.UpdateOptions{})
+	return zero, lastErr
 }
 
 func (g *Gateway) CanConnect(ctx context.Context, api *domain.KubernetesApiServer) bool {

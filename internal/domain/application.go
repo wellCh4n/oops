@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/k8smeta"
@@ -409,7 +410,7 @@ func NormalizeBuildVariables(environment string, vars []BuildVariable) ([]BuildV
 	seen := make(map[string]struct{}, len(vars))
 	for _, v := range vars {
 		name := strings.TrimSpace(v.Name)
-		if len(name) > MaxBuildVariableNameLength {
+		if utf8.RuneCountInString(name) > MaxBuildVariableNameLength {
 			return nil, apperr.Newf("Build variable name '%s' for environment %s exceeds %d characters", name, environment, MaxBuildVariableNameLength)
 		}
 		if !buildVariableNameRe.MatchString(name) {
@@ -422,7 +423,7 @@ func NormalizeBuildVariables(environment string, vars []BuildVariable) ([]BuildV
 			return nil, apperr.Newf("Duplicate build variable '%s' for environment %s", name, environment)
 		}
 		seen[name] = struct{}{}
-		if len(v.Value) > MaxBuildVariableValueLength {
+		if utf8.RuneCountInString(v.Value) > MaxBuildVariableValueLength {
 			return nil, apperr.Newf("Build variable '%s' for environment %s exceeds %d characters", name, environment, MaxBuildVariableValueLength)
 		}
 		normalized = append(normalized, BuildVariable{Name: name, Value: v.Value})

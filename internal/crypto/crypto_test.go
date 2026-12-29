@@ -48,7 +48,10 @@ func TestNanoIDFormat(t *testing.T) {
 }
 
 func TestJWTAndPassword(t *testing.T) {
-	mgr := NewJWTManager("integration-jwt-secret-key-at-least-32-chars", time.Hour)
+	_, err := NewJWTManager("too-short", time.Hour)
+	require.Error(t, err)
+	mgr, err := NewJWTManager("integration-jwt-secret-key-at-least-32-chars", time.Hour)
+	require.NoError(t, err)
 	token, err := mgr.Generate("uid123", "admin", "ADMIN")
 	require.NoError(t, err)
 
