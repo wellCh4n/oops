@@ -178,7 +178,10 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 			expCfg = app.ExpertConfig.FindEnvironmentConfig(p.Environment)
 		}
 
-		rolloutState = r.planInitialRollout(ctx, p, env, rtSpec)
+		rolloutState, err = r.planInitialRollout(ctx, p, env, rtSpec)
+		if err != nil {
+			return err
+		}
 		allDomains, _ := r.domains.FindAll(ctx)
 		return r.deployer.Deploy(ctx, p, app, env, rtSpec, hc, svcCfg, expCfg, rolloutState, allDomains)
 	}()
@@ -231,19 +234,19 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 	return nil
 }
 
-func (r *ArtifactDeployRunner) planInitialRollout(ctx context.Context, p *domain.Pipeline, env *domain.Environment, rtSpec *domain.RuntimeEnvironmentConfig) *domain.RolloutState {
+func (r *ArtifactDeployRunner) planInitialRollout(ctx context.Context, p *domain.Pipeline, env *domain.Environment, rtSpec *domain.RuntimeEnvironmentConfig) (*domain.RolloutState, error) {
 	desired := 0
 	if rtSpec != nil && rtSpec.Replicas != nil {
 		desired = *rtSpec.Replicas
 	}
 	if p.EffectiveRolloutStrategy() != domain.RolloutStrategyCanary || p.TriggerType == domain.TriggerTypeRollback || desired <= 1 {
-		return nil
+		return nil, nil
 	}
 	baseline, err := r.runtimeGW.GetWorkloadBaseline(ctx, env, p.Namespace, p.ApplicationName)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return domain.PlanRolloutState(p.EffectiveRolloutStrategy(), p.TriggerType, desired, baseline)
+	return domain.PlanRolloutState(p.EffectiveRolloutStrategy(), p.TriggerType, desired, baseline), nil
 }
 
 // --- DeploymentService ---
@@ -254,6 +257,7 @@ type DeploymentService struct {
 	envs          EnvironmentRepository
 	users         *UserService
 	buildExecutor PipelineBuildExecutor
+	jobGW         PipelineJobGateway
 	deployRunner  *ArtifactDeployRunner
 	notifier      *Notifier
 }
@@ -264,6 +268,7 @@ func NewDeploymentService(
 	envs EnvironmentRepository,
 	users *UserService,
 	buildExecutor PipelineBuildExecutor,
+	jobGW PipelineJobGateway,
 	deployRunner *ArtifactDeployRunner,
 	notifier *Notifier,
 ) *DeploymentService {
@@ -273,6 +278,7 @@ func NewDeploymentService(
 		envs:          envs,
 		users:         users,
 		buildExecutor: buildExecutor,
+		jobGW:         jobGW,
 		deployRunner:  deployRunner,
 		notifier:      notifier,
 	}
@@ -282,6 +288,16 @@ func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, ap
 	if cmd.Strategy == nil {
 		return "", apperr.New("Deploy strategy is required")
 	}
+	deployMode, err := domain.ParseDeployMode(cmd.DeployMode)
+	if err != nil {
+		return "", err
+	}
+	rolloutStrategy, err := domain.ParseRolloutStrategy(cmd.RolloutStrategy)
+	if err != nil {
+		return "", err
+	}
+	cmd.DeployMode = deployMode
+	cmd.RolloutStrategy = rolloutStrategy
 	app, err := s.apps.FindAggregate(ctx, namespace, appName)
 	if err != nil {
 		return "", err
@@ -368,11 +384,20 @@ func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, ap
 		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(ctx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusError, msg, &now)
 		return "", err
 	}
-	p.Artifact = submission.Artifact
-	_ = p.TransitionTo(domain.PipelineStatusRunning)
-	if _, err := s.pipelines.Save(ctx, p); err != nil {
+	updated, err := s.pipelines.UpdateStatusAndArtifactIfMatch(ctx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusRunning, submission.Artifact)
+	if err != nil {
 		return "", err
 	}
+	if updated == 0 {
+		if s.jobGW != nil {
+			if delErr := s.jobGW.Stop(ctx, env, p.JobName()); delErr != nil {
+				slog.Warn("Failed to clean up build job after concurrent stop", "pipelineId", p.ID, "error", delErr)
+			}
+		}
+		return "", apperr.New("Pipeline state changed concurrently, please retry")
+	}
+	p.Artifact = submission.Artifact
+	_ = p.TransitionTo(domain.PipelineStatusRunning)
 	s.notifier.PublishPipelineNotification(NewPipelineNotification(p, NotifyCreated, "发布流程已经启动，正在构建镜像。"))
 	return submission.PipelineID, nil
 }

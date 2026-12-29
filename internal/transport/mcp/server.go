@@ -1,10 +1,10 @@
 package mcpserver
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -214,17 +214,32 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 		if profile == nil {
 			return nil, nil, apperr.New("Application not found")
 		}
-		bc, _ := deps.Applications.GetBuildConfig(ctx, in.Namespace, in.ApplicationName)
-		envs, _ := deps.Applications.GetEnvironments(ctx, in.Namespace, in.ApplicationName)
-		sc, _ := deps.Applications.GetServiceConfig(ctx, in.Namespace, in.ApplicationName)
-		rt, _ := deps.Applications.GetRuntimeSpec(ctx, in.Namespace, in.ApplicationName)
-		last, _ := deps.Pipelines.GetLastSuccessfulPipeline(ctx, in.Namespace, in.ApplicationName)
+		bc, err := deps.Applications.GetBuildConfig(ctx, in.Namespace, in.ApplicationName)
+		if err != nil {
+			return nil, nil, err
+		}
+		envs, err := deps.Applications.GetEnvironments(ctx, in.Namespace, in.ApplicationName)
+		if err != nil {
+			return nil, nil, err
+		}
+		sc, err := deps.Applications.GetServiceConfig(ctx, in.Namespace, in.ApplicationName)
+		if err != nil {
+			return nil, nil, err
+		}
+		rt, err := deps.Applications.GetRuntimeSpec(ctx, in.Namespace, in.ApplicationName)
+		if err != nil {
+			return nil, nil, err
+		}
+		last, err := deps.Pipelines.GetLastSuccessfulPipeline(ctx, in.Namespace, in.ApplicationName)
+		if err != nil {
+			return nil, nil, err
+		}
 		return jsonResult(map[string]any{
 			"profile":                profile,
-			"buildConfig":            bc,
-			"environments":           envs,
-			"serviceConfig":          sc,
-			"runtimeSpec":            rt,
+			"buildConfig":            toBuildConfigView(bc),
+			"environments":           toEnvironmentBindingsView(envs),
+			"serviceConfig":          toServiceConfigView(sc),
+			"runtimeSpec":            toRuntimeSpecView(rt),
 			"lastSuccessfulPipeline": last,
 		})
 	})
@@ -334,22 +349,25 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 	})
 
 	type updateRuntimeIn struct {
-		Namespace          string                            `json:"namespace"`
-		ApplicationName    string                            `json:"applicationName"`
-		EnvironmentConfigs []domain.RuntimeEnvironmentConfig `json:"environmentConfigs,omitempty"`
-		Liveness           *domain.Probe                     `json:"liveness,omitempty"`
-		Readiness          *domain.Probe                     `json:"readiness,omitempty"`
+		Namespace          string                             `json:"namespace"`
+		ApplicationName    string                             `json:"applicationName"`
+		EnvironmentConfigs *[]domain.RuntimeEnvironmentConfig `json:"environmentConfigs"`
+		Liveness           *domain.Probe                      `json:"liveness,omitempty"`
+		Readiness          *domain.Probe                      `json:"readiness,omitempty"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_application_runtime",
-		Description: "Configure per-environment CPU/memory requests/limits, replica counts, and health checks.",
+		Description: "Configure per-environment CPU/memory requests/limits, replica counts, and health checks. Always include the full environmentConfigs list.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateRuntimeIn) (*mcp.CallToolResult, any, error) {
+		if in.EnvironmentConfigs == nil {
+			return nil, nil, apperr.New("Missing required parameter: environmentConfigs")
+		}
 		var hc *domain.HealthCheck
 		if in.Liveness != nil || in.Readiness != nil {
 			hc = &domain.HealthCheck{Liveness: in.Liveness, Readiness: in.Readiness}
 		}
 		if err := deps.Applications.UpdateRuntimeSpec(ctx, in.Namespace, in.ApplicationName, service.RuntimeSpecInput{
-			EnvironmentConfigs: in.EnvironmentConfigs,
+			EnvironmentConfigs: *in.EnvironmentConfigs,
 			HealthCheck:        hc,
 		}); err != nil {
 			return nil, nil, err
@@ -416,17 +434,13 @@ func registerApplicationTools(s *mcp.Server, deps Deps) {
 			}
 			untilTime = t
 		}
-		var buf bytes.Buffer
-		if err := deps.Applications.DownloadPodLog(ctx, in.Namespace, in.PodName, in.Environment, sinceTime, untilTime, &buf); err != nil {
+		capture := newTailLogCapture(maxPodLogBytes)
+		if err := deps.Applications.DownloadPodLog(ctx, in.Namespace, in.PodName, in.Environment, sinceTime, untilTime, capture); err != nil {
 			return nil, nil, err
 		}
-		raw := buf.Bytes()
-		totalBytes := int64(len(raw))
-		truncated := false
-		if len(raw) > maxPodLogBytes {
-			raw = raw[len(raw)-maxPodLogBytes:]
-			truncated = true
-		}
+		raw := capture.Bytes()
+		totalBytes := capture.TotalBytes()
+		truncated := capture.Truncated()
 		allLines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
 		if len(allLines) > lines {
 			allLines = allLines[len(allLines)-lines:]
@@ -463,17 +477,20 @@ func registerConfigMapTools(s *mcp.Server, deps Deps) {
 		return jsonResult(items)
 	})
 
-	type setCMIn struct {
-		Namespace       string                          `json:"namespace"`
-		ApplicationName string                          `json:"applicationName"`
-		Environment     string                          `json:"environment"`
-		Items           []domain.UpdateConfigMapCommand `json:"items"`
+	type updateCMIn struct {
+		Namespace       string                           `json:"namespace"`
+		ApplicationName string                           `json:"applicationName"`
+		Environment     string                           `json:"environment"`
+		Items           *[]domain.UpdateConfigMapCommand `json:"items"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "set_application_config_items",
-		Description: "Replace all ConfigMap/Secret env vars and mounted config files for an application in an environment.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setCMIn) (*mcp.CallToolResult, any, error) {
-		if err := deps.ConfigMaps.UpdateConfigMap(ctx, in.Namespace, in.ApplicationName, in.Environment, in.Items); err != nil {
+		Name:        "update_application_config_items",
+		Description: "Replace all ConfigMap/Secret env vars and mounted config files for an application in an environment. Always call get_application_config_items first and include existing entries to keep.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateCMIn) (*mcp.CallToolResult, any, error) {
+		if in.Items == nil {
+			return nil, nil, apperr.New("Missing required parameter: items")
+		}
+		if err := deps.ConfigMaps.UpdateConfigMap(ctx, in.Namespace, in.ApplicationName, in.Environment, *in.Items); err != nil {
 			return nil, nil, err
 		}
 		return jsonResult(map[string]any{"updated": true})
@@ -490,8 +507,8 @@ func registerDeploymentTools(s *mcp.Server, deps Deps) {
 		FileSize        int64  `json:"fileSize"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "prepare_zip_source_upload",
-		Description: "Create a presigned PUT URL to upload a ZIP source archive for an application.",
+		Name:        "prepare_zip_upload",
+		Description: "Create a one-time presigned S3 PUT URL for uploading a local ZIP archive before deploying a ZIP application.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in prepareZipIn) (*mcp.CallToolResult, any, error) {
 		res, err := deps.ObjectStorage.CreateUpload(ctx, in.Namespace, in.ApplicationName, domain.ObjectStorageUploadCommand{
 			FileName:    in.FileName,
@@ -501,7 +518,13 @@ func registerDeploymentTools(s *mcp.Server, deps Deps) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res)
+		return jsonResult(map[string]any{
+			"objectKey":    res.ObjectKey,
+			"uploadUrl":    res.UploadURL,
+			"headers":      res.Headers,
+			"curlTemplate": buildCurlTemplate(res),
+			"nextStep":     "Upload your local ZIP archive to uploadUrl with HTTP PUT, then call deploy_application with sourceType='ZIP' and objectKey='" + res.ObjectKey + "'.",
+		})
 	})
 
 	type deployIn struct {
@@ -524,17 +547,25 @@ func registerDeploymentTools(s *mcp.Server, deps Deps) {
 		if err != nil {
 			return nil, nil, err
 		}
-		st := domain.ApplicationSourceType(strings.ToUpper(strings.TrimSpace(in.SourceType)))
-		if st == "" {
-			st = domain.SourceTypeGit
+		rawSource := strings.ToUpper(strings.TrimSpace(in.SourceType))
+		if rawSource == "" {
+			return nil, nil, apperr.New("Missing required parameter: sourceType")
 		}
-		dm := domain.DeployMode(strings.ToUpper(strings.TrimSpace(in.DeployMode)))
-		if dm == "" {
-			dm = domain.DeployModeImmediate
+		st := domain.ApplicationSourceType(rawSource)
+		if st != domain.SourceTypeGit && st != domain.SourceTypeZip && st != domain.SourceTypeImage {
+			return nil, nil, apperr.Newf("Invalid sourceType: %s", in.SourceType)
 		}
-		rs := domain.RolloutStrategy(strings.ToUpper(strings.TrimSpace(in.RolloutStrategy)))
-		if rs == "" {
-			rs = domain.RolloutStrategyFull
+		dm, err := domain.ParseDeployMode(domain.DeployMode(strings.ToUpper(strings.TrimSpace(in.DeployMode))))
+		if err != nil {
+			return nil, nil, err
+		}
+		rs, err := domain.ParseRolloutStrategy(domain.RolloutStrategy(strings.ToUpper(strings.TrimSpace(in.RolloutStrategy))))
+		if err != nil {
+			return nil, nil, err
+		}
+		tag := strings.TrimSpace(in.Tag)
+		if st == domain.SourceTypeImage && tag == "" {
+			tag = "latest"
 		}
 		pipelineID, err := deps.Deployments.DeployApplication(ctx, in.Namespace, in.ApplicationName, service.DeployCommand{
 			Environment:     in.Environment,
@@ -545,13 +576,21 @@ func registerDeploymentTools(s *mcp.Server, deps Deps) {
 				Branch:    in.Branch,
 				ObjectKey: in.ObjectKey,
 				URL:       in.URL,
-				Tag:       in.Tag,
+				Tag:       tag,
 			},
 		}, uid)
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(map[string]any{"pipelineId": pipelineID})
+		return jsonResult(map[string]any{
+			"pipelineId":      pipelineID,
+			"namespace":       in.Namespace,
+			"applicationName": in.ApplicationName,
+			"environment":     in.Environment,
+			"sourceType":      string(st),
+			"deployMode":      string(dm),
+			"rolloutStrategy": string(rs),
+		})
 	})
 }
 
@@ -676,3 +715,193 @@ func registerPipelineTools(s *mcp.Server, deps Deps) {
 		return jsonResult(map[string]any{"stopped": true, "pipelineId": in.PipelineID})
 	})
 }
+
+// --- MCP wire views & bounded log helper ---
+
+type buildConfigView struct {
+	ID                 string                          `json:"id"`
+	CreatedTime        time.Time                       `json:"createdTime"`
+	Namespace          string                          `json:"namespace"`
+	ApplicationName    string                          `json:"applicationName"`
+	SourceType         domain.ApplicationSourceType    `json:"sourceType"`
+	Repository         string                          `json:"repository"`
+	Image              string                          `json:"image"`
+	DockerFileConfig   *domain.DockerFileConfig        `json:"dockerFileConfig"`
+	BuildImage         string                          `json:"buildImage"`
+	EnvironmentConfigs []domain.BuildEnvironmentConfig `json:"environmentConfigs"`
+}
+
+func toBuildConfigView(cfg *domain.ApplicationBuildConfig) *buildConfigView {
+	if cfg == nil {
+		return nil
+	}
+	st := cfg.SourceType
+	if st == "" {
+		st = domain.SourceTypeGit
+	}
+	return &buildConfigView{
+		ID:                 cfg.ID,
+		CreatedTime:        cfg.CreatedTime,
+		Namespace:          cfg.Namespace,
+		ApplicationName:    cfg.ApplicationName,
+		SourceType:         st,
+		Repository:         cfg.Repository(),
+		Image:              cfg.Image(),
+		DockerFileConfig:   cfg.DockerFileConfig,
+		BuildImage:         cfg.BuildImage,
+		EnvironmentConfigs: cfg.EnvironmentConfigs,
+	}
+}
+
+type environmentBindingView struct {
+	ID              string    `json:"id"`
+	CreatedTime     time.Time `json:"createdTime"`
+	Namespace       string    `json:"namespace"`
+	ApplicationName string    `json:"applicationName"`
+	Environment     string    `json:"environment"`
+}
+
+func toEnvironmentBindingsView(bindings []domain.ApplicationEnvironment) []environmentBindingView {
+	out := make([]environmentBindingView, 0, len(bindings))
+	for _, b := range bindings {
+		out = append(out, environmentBindingView{
+			ID:              b.ID,
+			CreatedTime:     b.CreatedTime,
+			Namespace:       b.Namespace,
+			ApplicationName: b.ApplicationName,
+			Environment:     b.Environment,
+		})
+	}
+	return out
+}
+
+type serviceEnvironmentView struct {
+	Environment          string  `json:"environment"`
+	Host                 string  `json:"host"`
+	HTTPS                *bool   `json:"https"`
+	BasicAuthEnabled     *bool   `json:"basicAuthEnabled"`
+	BasicAuthUsername    string  `json:"basicAuthUsername"`
+	BasicAuthPassword    *string `json:"basicAuthPassword"`
+	BasicAuthPasswordSet bool    `json:"basicAuthPasswordSet"`
+}
+
+type serviceConfigView struct {
+	ID                 string                   `json:"id"`
+	CreatedTime        time.Time                `json:"createdTime"`
+	Namespace          string                   `json:"namespace"`
+	ApplicationName    string                   `json:"applicationName"`
+	Port               *int                     `json:"port"`
+	InternalPorts      []int                    `json:"internalPorts"`
+	EnvironmentConfigs []serviceEnvironmentView `json:"environmentConfigs"`
+}
+
+func toServiceConfigView(cfg *domain.ApplicationServiceConfig) *serviceConfigView {
+	if cfg == nil {
+		return nil
+	}
+	envs := make([]serviceEnvironmentView, 0, len(cfg.EnvironmentConfigs))
+	for _, item := range cfg.EnvironmentConfigs {
+		envs = append(envs, serviceEnvironmentView{
+			Environment:          item.Environment,
+			Host:                 item.Host,
+			HTTPS:                item.HTTPS,
+			BasicAuthEnabled:     item.BasicAuthEnabled,
+			BasicAuthUsername:    item.BasicAuthUsername,
+			BasicAuthPassword:    nil,
+			BasicAuthPasswordSet: strings.TrimSpace(item.BasicAuthPasswordHash) != "",
+		})
+	}
+	return &serviceConfigView{
+		ID:                 cfg.ID,
+		CreatedTime:        cfg.CreatedTime,
+		Namespace:          cfg.Namespace,
+		ApplicationName:    cfg.ApplicationName,
+		Port:               cfg.Port,
+		InternalPorts:      cfg.InternalPorts,
+		EnvironmentConfigs: envs,
+	}
+}
+
+type runtimeSpecView struct {
+	ID                 string                            `json:"id"`
+	CreatedTime        time.Time                         `json:"createdTime"`
+	Namespace          string                            `json:"namespace"`
+	ApplicationName    string                            `json:"applicationName"`
+	EnvironmentConfigs []domain.RuntimeEnvironmentConfig `json:"environmentConfigs"`
+	HealthCheck        *domain.HealthCheck               `json:"healthCheck"`
+}
+
+func toRuntimeSpecView(spec *domain.ApplicationRuntimeSpec) *runtimeSpecView {
+	if spec == nil {
+		return nil
+	}
+	return &runtimeSpecView{
+		ID:                 spec.ID,
+		CreatedTime:        spec.CreatedTime,
+		Namespace:          spec.Namespace,
+		ApplicationName:    spec.ApplicationName,
+		EnvironmentConfigs: spec.EnvironmentConfigs,
+		HealthCheck:        spec.HealthCheck,
+	}
+}
+
+func buildCurlTemplate(upload *domain.ObjectStorageUploadResult) string {
+	var b strings.Builder
+	b.WriteString("curl -fsSL -X PUT")
+	if len(upload.Headers) > 0 {
+		keys := make([]string, 0, len(upload.Headers))
+		for k := range upload.Headers {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			b.WriteString(" -H '")
+			b.WriteString(k)
+			b.WriteString(": ")
+			b.WriteString(upload.Headers[k])
+			b.WriteString("'")
+		}
+	}
+	b.WriteString(" --data-binary @<path-to-zip> '")
+	b.WriteString(upload.UploadURL)
+	b.WriteString("'")
+	return b.String()
+}
+
+type tailLogCapture struct {
+	limit      int
+	buf        []byte
+	totalBytes int64
+	truncated  bool
+}
+
+func newTailLogCapture(limit int) *tailLogCapture {
+	return &tailLogCapture{limit: limit}
+}
+
+func (c *tailLogCapture) Write(p []byte) (int, error) {
+	n := len(p)
+	c.totalBytes += int64(n)
+	if n == 0 || c.limit <= 0 {
+		return n, nil
+	}
+	if n >= c.limit {
+		if len(c.buf) > 0 || n > c.limit {
+			c.truncated = true
+		}
+		c.buf = append(c.buf[:0], p[n-c.limit:]...)
+		return n, nil
+	}
+	if len(c.buf)+n > c.limit {
+		c.truncated = true
+		drop := len(c.buf) + n - c.limit
+		copy(c.buf, c.buf[drop:])
+		c.buf = c.buf[:len(c.buf)-drop]
+	}
+	c.buf = append(c.buf, p...)
+	return n, nil
+}
+
+func (c *tailLogCapture) Bytes() []byte     { return c.buf }
+func (c *tailLogCapture) TotalBytes() int64 { return c.totalBytes }
+func (c *tailLogCapture) Truncated() bool   { return c.truncated }

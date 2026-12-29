@@ -159,7 +159,7 @@ func run() error {
 	indexService := service.NewIndexService(appRepo, pipelineRepo)
 
 	deployRunner := service.NewArtifactDeployRunner(pipelineRepo, envRepo, domainRepo, k8sGW, k8sGW, notifier)
-	deploymentService := service.NewDeploymentService(appRepo, pipelineRepo, envRepo, userService, k8sGW, deployRunner, notifier)
+	deploymentService := service.NewDeploymentService(appRepo, pipelineRepo, envRepo, userService, k8sGW, k8sGW, deployRunner, notifier)
 	pipelineService := service.NewPipelineService(pipelineRepo, appRepo, envRepo, userService, deployRunner, k8sGW, k8sGW, k8sGW, notifier)
 
 	nodeService := service.NewNodeService(envRepo, k8sGW)

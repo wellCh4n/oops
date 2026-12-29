@@ -174,6 +174,10 @@ func (r *PipelineRepository) UpdateStatusAndMessageIfMatch(ctx context.Context, 
 	return r.change(ctx, id, expected, target, finishedTime, statusChange{set: ",message=?", args: []any{message}})
 }
 
+func (r *PipelineRepository) UpdateStatusAndArtifactIfMatch(ctx context.Context, id string, expected, target domain.PipelineStatus, artifact string) (int64, error) {
+	return r.change(ctx, id, expected, target, nil, statusChange{set: ",artifact=?", args: []any{artifact}})
+}
+
 func (r *PipelineRepository) UpdateStatusAndRolloutIfMatch(ctx context.Context, id string, expected, target domain.PipelineStatus, rolloutState *domain.RolloutState, message *string, finishedTime *time.Time) (int64, error) {
 	return r.change(ctx, id, expected, target, finishedTime, statusChange{set: ",rollout_state=?,message=?", args: []any{blob(&rolloutState), message}})
 }

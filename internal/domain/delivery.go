@@ -220,6 +220,30 @@ type Pipeline struct {
 	FinishedTime           *time.Time
 }
 
+func ParseDeployMode(raw DeployMode) (DeployMode, error) {
+	if raw == "" {
+		return DeployModeImmediate, nil
+	}
+	switch raw {
+	case DeployModeImmediate, DeployModeManual:
+		return raw, nil
+	default:
+		return "", apperr.Newf("Invalid deployMode: %s", raw)
+	}
+}
+
+func ParseRolloutStrategy(raw RolloutStrategy) (RolloutStrategy, error) {
+	if raw == "" {
+		return RolloutStrategyFull, nil
+	}
+	switch raw {
+	case RolloutStrategyFull, RolloutStrategyCanary:
+		return raw, nil
+	default:
+		return "", apperr.Newf("Invalid rolloutStrategy: %s", raw)
+	}
+}
+
 func NewPipeline(namespace, appName, environment string, publishType ApplicationSourceType, deployMode DeployMode, rolloutStrategy RolloutStrategy, operatorID string) *Pipeline {
 	if deployMode == "" {
 		deployMode = DeployModeImmediate

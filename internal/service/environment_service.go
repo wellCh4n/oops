@@ -301,7 +301,16 @@ func (s *DomainService) Create(ctx context.Context, cmd UpsertDomainCommand) (*d
 	if err := applyCertFields(d, cmd); err != nil {
 		return nil, err
 	}
-	return s.domains.Save(ctx, d)
+	saved, err := s.domains.Save(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	if saved.CertNotAfter != nil {
+		if reloaded, err := s.domains.FindByID(ctx, saved.ID); err == nil && reloaded != nil {
+			return reloaded, nil
+		}
+	}
+	return saved, nil
 }
 
 func (s *DomainService) Update(ctx context.Context, id string, cmd UpsertDomainCommand) (*domain.Domain, error) {
@@ -338,7 +347,16 @@ func (s *DomainService) Update(ctx context.Context, id string, cmd UpsertDomainC
 	if err := applyCertFields(d, cmd); err != nil {
 		return nil, err
 	}
-	return s.domains.Save(ctx, d)
+	saved, err := s.domains.Save(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	if saved.CertNotAfter != nil {
+		if reloaded, err := s.domains.FindByID(ctx, saved.ID); err == nil && reloaded != nil {
+			return reloaded, nil
+		}
+	}
+	return saved, nil
 }
 
 func (s *DomainService) Delete(ctx context.Context, id string) error {

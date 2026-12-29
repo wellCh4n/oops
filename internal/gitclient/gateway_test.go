@@ -101,7 +101,7 @@ func TestSSHURLDetectionAndMissingPrivateKey(t *testing.T) {
 }
 
 func TestHTTPBasicAuthIsSelectedWhenCredentialsPresent(t *testing.T) {
-	auth, err := authMethod("https://github.com/org/repo.git", false, &domain.GitCredential{Username: "oops", Password: "secret"})
+	auth, err := authMethod(context.Background(), "https://github.com/org/repo.git", false, &domain.GitCredential{Username: "oops", Password: "secret"})
 	if err != nil {
 		t.Fatalf("auth: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestHTTPBasicAuthIsSelectedWhenCredentialsPresent(t *testing.T) {
 		t.Fatal("expected basic auth")
 	}
 
-	auth, err = authMethod("https://github.com/org/repo.git", false, nil)
+	auth, err = authMethod(context.Background(), "https://github.com/org/repo.git", false, nil)
 	if err != nil {
 		t.Fatalf("public auth: %v", err)
 	}
@@ -143,16 +143,23 @@ func TestSSHAuthUsesRepositoryURLUserNotHTTPSUsername(t *testing.T) {
 		{repoURL: "ssh://gitlab.example.com/group/repo.git", wantUser: "git"},
 	}
 	for _, tc := range cases {
-		auth, err := authMethod(tc.repoURL, true, cred)
+		auth, err := authMethod(context.Background(), tc.repoURL, true, cred)
 		if err != nil {
 			t.Fatalf("authMethod(%q): %v", tc.repoURL, err)
 		}
-		pk, ok := auth.(*gitssh.PublicKeys)
+		sshMethod, ok := auth.(gitssh.AuthMethod)
 		if !ok {
-			t.Fatalf("authMethod(%q) returned %T, want *gitssh.PublicKeys", tc.repoURL, auth)
+			t.Fatalf("authMethod(%q) returned %T, want gitssh.AuthMethod", tc.repoURL, auth)
 		}
-		if pk.User != tc.wantUser {
-			t.Fatalf("authMethod(%q).User = %q, want %q", tc.repoURL, pk.User, tc.wantUser)
+		cfg, err := sshMethod.ClientConfig()
+		if err != nil {
+			t.Fatalf("ClientConfig(%q): %v", tc.repoURL, err)
+		}
+		if cfg.User != tc.wantUser {
+			t.Fatalf("authMethod(%q).User = %q, want %q", tc.repoURL, cfg.User, tc.wantUser)
+		}
+		if cfg.Timeout != listTimeout {
+			t.Fatalf("authMethod(%q).Timeout = %v, want %v", tc.repoURL, cfg.Timeout, listTimeout)
 		}
 	}
 }

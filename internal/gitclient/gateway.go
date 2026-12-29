@@ -36,6 +36,7 @@ const (
 	sshSchemePrefix  = "ssh://"
 	listTimeout      = 15 * time.Second
 	cacheTTL         = 60 * time.Second
+	maxCacheEntries  = 500
 	maxMessageLength = 200
 	defaultSSHUser   = "git"
 )
@@ -77,7 +78,11 @@ func (g *GoGitRepositoryGateway) cached(key string) ([]domain.GitBranchView, boo
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	entry, ok := g.cache[key]
-	if !ok || time.Now().After(entry.expires) {
+	if !ok {
+		return nil, false
+	}
+	if time.Now().After(entry.expires) {
+		delete(g.cache, key)
 		return nil, false
 	}
 	return cloneBranches(entry.branches), true
@@ -86,7 +91,26 @@ func (g *GoGitRepositoryGateway) cached(key string) ([]domain.GitBranchView, boo
 func (g *GoGitRepositoryGateway) store(key string, branches []domain.GitBranchView) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.cache[key] = cachedBranches{expires: time.Now().Add(cacheTTL), branches: cloneBranches(branches)}
+	now := time.Now()
+	for k, v := range g.cache {
+		if now.After(v.expires) {
+			delete(g.cache, k)
+		}
+	}
+	if _, exists := g.cache[key]; !exists && len(g.cache) >= maxCacheEntries {
+		var oldestKey string
+		var oldestExp time.Time
+		for k, v := range g.cache {
+			if oldestKey == "" || v.expires.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = v.expires
+			}
+		}
+		if oldestKey != "" {
+			delete(g.cache, oldestKey)
+		}
+	}
+	g.cache[key] = cachedBranches{expires: now.Add(cacheTTL), branches: cloneBranches(branches)}
 }
 
 func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *domain.Environment, repositoryURL string) ([]domain.GitBranchView, error) {
@@ -96,13 +120,14 @@ func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *d
 	}
 	repositoryURL = normalizeRepositoryURL(repositoryURL)
 	overSSH := isSSHURL(repositoryURL)
-	auth, err := authMethod(repositoryURL, overSSH, credential)
-	if err != nil {
-		return nil, err
-	}
 
 	listCtx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
+
+	auth, err := authMethod(listCtx, repositoryURL, overSSH, credential)
+	if err != nil {
+		return nil, err
+	}
 
 	ep, err := transport.NewEndpoint(repositoryURL)
 	if err != nil {
@@ -166,17 +191,18 @@ func fetchTipCommits(
 		return commits
 	}
 
+	if !ar.Capabilities.Supports(capability.Shallow) || !ar.Capabilities.Supports(capability.Filter) {
+		log.Printf("Remote %s does not advertise shallow+filter capabilities, branches will carry the SHA only", repositoryURL)
+		return commits
+	}
+
 	wants := uniqueHashes(tips)
 	req := packp.NewUploadPackRequestFromCapabilities(ar.Capabilities)
 	req.Wants = wants
-	if ar.Capabilities.Supports(capability.Shallow) {
-		req.Depth = packp.DepthCommits(1)
-		_ = req.Capabilities.Set(capability.Shallow)
-	}
-	if ar.Capabilities.Supports(capability.Filter) {
-		req.Filter = packp.FilterBlobNone()
-		_ = req.Capabilities.Set(capability.Filter)
-	}
+	req.Depth = packp.DepthCommits(1)
+	_ = req.Capabilities.Set(capability.Shallow)
+	req.Filter = packp.FilterBlobNone()
+	_ = req.Capabilities.Set(capability.Filter)
 	if ar.Capabilities.Supports(capability.NoProgress) {
 		_ = req.Capabilities.Set(capability.NoProgress)
 	}
@@ -288,12 +314,12 @@ func isSSHURL(repositoryURL string) bool {
 	return strings.HasPrefix(url, sshSchemePrefix) || (!strings.Contains(url, "://") && strings.Contains(url, "@") && strings.Contains(url, ":"))
 }
 
-func authMethod(repositoryURL string, overSSH bool, credential *domain.GitCredential) (transport.AuthMethod, error) {
+func authMethod(ctx context.Context, repositoryURL string, overSSH bool, credential *domain.GitCredential) (transport.AuthMethod, error) {
 	if overSSH {
 		if credential == nil || strings.TrimSpace(credential.PrivateKey) == "" {
 			return nil, apperr.New("The repository is cloned over SSH, but the environment has no git private key configured.")
 		}
-		return sshAuth(repositoryURL, credential)
+		return sshAuth(ctx, repositoryURL, credential)
 	}
 	if credential == nil || credential.IsEmpty() {
 		return nil, nil
@@ -306,7 +332,21 @@ func authMethod(repositoryURL string, overSSH bool, credential *domain.GitCreden
 	return &githttp.BasicAuth{Username: username, Password: password}, nil
 }
 
-func sshAuth(repositoryURL string, credential *domain.GitCredential) (transport.AuthMethod, error) {
+type timedSSHAuth struct {
+	*gitssh.PublicKeys
+	timeout time.Duration
+}
+
+func (a *timedSSHAuth) ClientConfig() (*ssh.ClientConfig, error) {
+	cfg, err := a.PublicKeys.ClientConfig()
+	if err != nil {
+		return nil, err
+	}
+	cfg.Timeout = a.timeout
+	return cfg, nil
+}
+
+func sshAuth(ctx context.Context, repositoryURL string, credential *domain.GitCredential) (transport.AuthMethod, error) {
 	normalized := strings.ReplaceAll(credential.PrivateKey, "\r\n", "\n")
 	if !strings.HasSuffix(normalized, "\n") {
 		normalized += "\n"
@@ -316,7 +356,13 @@ func sshAuth(repositoryURL string, credential *domain.GitCredential) (transport.
 		return nil, apperr.Wrap("Failed to parse the environment git private key: "+err.Error(), err)
 	}
 	keys.HostKeyCallback = ssh.InsecureIgnoreHostKey()
-	return keys, nil
+	timeout := listTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining > 0 && remaining < timeout {
+			timeout = remaining
+		}
+	}
+	return &timedSSHAuth{PublicKeys: keys, timeout: timeout}, nil
 }
 
 func sshUser(repositoryURL string) string {

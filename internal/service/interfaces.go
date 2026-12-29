@@ -90,6 +90,7 @@ type PipelineRepository interface {
 	UpdateStatusIfMatch(ctx context.Context, id string, expected, target domain.PipelineStatus, finishedTime *time.Time) (int64, error)
 	UpdateStatusIfMatchAndRolloutState(ctx context.Context, id string, expected domain.PipelineStatus, expectedRollout *domain.RolloutState, target domain.PipelineStatus, finishedTime *time.Time) (int64, error)
 	UpdateStatusAndMessageIfMatch(ctx context.Context, id string, expected, target domain.PipelineStatus, message string, finishedTime *time.Time) (int64, error)
+	UpdateStatusAndArtifactIfMatch(ctx context.Context, id string, expected, target domain.PipelineStatus, artifact string) (int64, error)
 	UpdateStatusAndRolloutIfMatch(ctx context.Context, id string, expected, target domain.PipelineStatus, rolloutState *domain.RolloutState, message *string, finishedTime *time.Time) (int64, error)
 	MigrateNamespace(ctx context.Context, fromNamespace, toNamespace, appName string) (int64, error)
 	Query(ctx context.Context, namespace, appName string) ([]*domain.Pipeline, error)
