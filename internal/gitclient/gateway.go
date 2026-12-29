@@ -89,7 +89,7 @@ func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *d
 	}
 	repositoryURL = normalizeRepositoryURL(repositoryURL)
 	overSSH := isSSHURL(repositoryURL)
-	auth, err := authMethod(overSSH, credential)
+	auth, err := authMethod(repositoryURL, overSSH, credential)
 	if err != nil {
 		return nil, err
 	}
@@ -257,12 +257,12 @@ func isSSHURL(repositoryURL string) bool {
 	return strings.HasPrefix(url, sshSchemePrefix) || (!strings.Contains(url, "://") && strings.Contains(url, "@") && strings.Contains(url, ":"))
 }
 
-func authMethod(overSSH bool, credential *domain.GitCredential) (transport.AuthMethod, error) {
+func authMethod(repositoryURL string, overSSH bool, credential *domain.GitCredential) (transport.AuthMethod, error) {
 	if overSSH {
 		if credential == nil || strings.TrimSpace(credential.PrivateKey) == "" {
 			return nil, apperr.New("The repository is cloned over SSH, but the environment has no git private key configured.")
 		}
-		return sshAuth(credential)
+		return sshAuth(repositoryURL, credential)
 	}
 	if credential == nil || credential.IsEmpty() {
 		return nil, nil
@@ -275,21 +275,26 @@ func authMethod(overSSH bool, credential *domain.GitCredential) (transport.AuthM
 	return &githttp.BasicAuth{Username: username, Password: password}, nil
 }
 
-func sshAuth(credential *domain.GitCredential) (transport.AuthMethod, error) {
-	normalized := credential.PrivateKey
+func sshAuth(repositoryURL string, credential *domain.GitCredential) (transport.AuthMethod, error) {
+	normalized := strings.ReplaceAll(credential.PrivateKey, "\r\n", "\n")
 	if !strings.HasSuffix(normalized, "\n") {
 		normalized += "\n"
 	}
-	user := strings.TrimSpace(credential.Username)
-	if user == "" {
-		user = defaultSSHUser
-	}
-	keys, err := gitssh.NewPublicKeys(user, []byte(normalized), "")
+	keys, err := gitssh.NewPublicKeys(sshUser(repositoryURL), []byte(normalized), "")
 	if err != nil {
 		return nil, apperr.Wrap("Failed to parse the environment git private key: "+err.Error(), err)
 	}
 	keys.HostKeyCallback = ssh.InsecureIgnoreHostKey()
 	return keys, nil
+}
+
+func sshUser(repositoryURL string) string {
+	if ep, err := transport.NewEndpoint(repositoryURL); err == nil {
+		if user := strings.TrimSpace(ep.User); user != "" {
+			return user
+		}
+	}
+	return defaultSSHUser
 }
 
 func describeFailure(repositoryURL string, err error) string {

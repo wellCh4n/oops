@@ -2,14 +2,20 @@ package gitclient
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/wellch4n/oops/internal/domain"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestListRemoteBranchesFromTemporaryLocalRepo(t *testing.T) {
@@ -87,7 +93,7 @@ func TestSSHURLDetectionAndMissingPrivateKey(t *testing.T) {
 }
 
 func TestHTTPBasicAuthIsSelectedWhenCredentialsPresent(t *testing.T) {
-	auth, err := authMethod(false, &domain.GitCredential{Username: "oops", Password: "secret"})
+	auth, err := authMethod("https://github.com/org/repo.git", false, &domain.GitCredential{Username: "oops", Password: "secret"})
 	if err != nil {
 		t.Fatalf("auth: %v", err)
 	}
@@ -95,11 +101,50 @@ func TestHTTPBasicAuthIsSelectedWhenCredentialsPresent(t *testing.T) {
 		t.Fatal("expected basic auth")
 	}
 
-	auth, err = authMethod(false, nil)
+	auth, err = authMethod("https://github.com/org/repo.git", false, nil)
 	if err != nil {
 		t.Fatalf("public auth: %v", err)
 	}
 	if auth != nil {
 		t.Fatal("public repos should list anonymously")
+	}
+}
+
+func TestSSHAuthUsesRepositoryURLUserNotHTTPSUsername(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	block, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatalf("marshal key: %v", err)
+	}
+	crlfKey := strings.ReplaceAll(strings.TrimSuffix(string(pem.EncodeToMemory(block)), "\n"), "\n", "\r\n")
+	cred := &domain.GitCredential{
+		Username:   "https-user",
+		Password:   "https-token",
+		PrivateKey: crlfKey,
+	}
+
+	cases := []struct {
+		repoURL  string
+		wantUser string
+	}{
+		{repoURL: "git@github.com:TheForty6/website.git", wantUser: "git"},
+		{repoURL: "ssh://deploy@gitlab.example.com:2222/group/repo.git", wantUser: "deploy"},
+		{repoURL: "ssh://gitlab.example.com/group/repo.git", wantUser: "git"},
+	}
+	for _, tc := range cases {
+		auth, err := authMethod(tc.repoURL, true, cred)
+		if err != nil {
+			t.Fatalf("authMethod(%q): %v", tc.repoURL, err)
+		}
+		pk, ok := auth.(*gitssh.PublicKeys)
+		if !ok {
+			t.Fatalf("authMethod(%q) returned %T, want *gitssh.PublicKeys", tc.repoURL, auth)
+		}
+		if pk.User != tc.wantUser {
+			t.Fatalf("authMethod(%q).User = %q, want %q", tc.repoURL, pk.User, tc.wantUser)
+		}
 	}
 }
