@@ -14,7 +14,7 @@ import (
 	"github.com/wellch4n/oops/internal/k8smeta"
 )
 
-// --- Application DTOs / Commands ---
+// --- Application views and commands ---
 
 type ApplicationView struct {
 	ID                string                       `json:"id"`

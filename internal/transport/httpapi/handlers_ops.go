@@ -70,7 +70,7 @@ func (h *Handler) getPodFileContent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, FileContentResponse{Path: queryString(r, "path"), Content: content})
+	writeSuccess(w, fileContentResponse{Path: queryString(r, "path"), Content: content})
 }
 
 func (h *Handler) savePodFileContent(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +78,7 @@ func (h *Handler) savePodFileContent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req FileSaveRequest
+	var req fileSaveRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -119,7 +119,7 @@ func (h *Handler) createPodDirectory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req DirectoryCreateRequest
+	var req directoryCreateRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -140,7 +140,7 @@ func (h *Handler) renamePodFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req FileRenameRequest
+	var req fileRenameRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -272,7 +272,7 @@ func (h *Handler) listSandboxImages(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *Handler) executeSandbox(w http.ResponseWriter, r *http.Request) {
-	var req SandboxExecutionRequest
+	var req sandboxExecutionRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -332,7 +332,7 @@ func (h *Handler) deleteSandboxInstance(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) execSandboxInstance(w http.ResponseWriter, r *http.Request) {
-	var req SandboxInstanceExecRequest
+	var req sandboxInstanceExecRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -401,7 +401,7 @@ func (h *Handler) getSandboxFileContent(w http.ResponseWriter, r *http.Request) 
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, FileContentResponse{Path: queryString(r, "path"), Content: content})
+	writeSuccess(w, fileContentResponse{Path: queryString(r, "path"), Content: content})
 }
 
 func (h *Handler) saveSandboxFileContent(w http.ResponseWriter, r *http.Request) {
@@ -409,7 +409,7 @@ func (h *Handler) saveSandboxFileContent(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	var req FileSaveRequest
+	var req fileSaveRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -450,7 +450,7 @@ func (h *Handler) renameSandboxFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req FileRenameRequest
+	var req fileRenameRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -471,7 +471,7 @@ func (h *Handler) createSandboxDirectory(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	var req DirectoryCreateRequest
+	var req directoryCreateRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return

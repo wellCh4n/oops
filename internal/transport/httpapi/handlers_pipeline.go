@@ -31,7 +31,7 @@ func (h *Handler) listPipelines(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, convertPage(page, toPipelineDTO))
+	writeSuccess(w, convertPage(page, newPipelineResponse))
 }
 
 func (h *Handler) getPipeline(w http.ResponseWriter, r *http.Request) {
@@ -41,10 +41,10 @@ func (h *Handler) getPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if view == nil {
-		writeSuccess[*PipelineDTO](w, nil)
+		writeSuccess[*pipelineResponse](w, nil)
 		return
 	}
-	writeSuccess(w, toPipelineDTO(*view))
+	writeSuccess(w, newPipelineResponse(*view))
 }
 
 func (h *Handler) watchPipelineSteps(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +93,7 @@ func (h *Handler) rollbackPipeline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) adjustRollout(w http.ResponseWriter, r *http.Request) {
-	var req RolloutAdjustRequest
+	var req rolloutAdjustRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -108,10 +108,10 @@ func (h *Handler) adjustRollout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if view == nil {
-		writeSuccess[*PipelineDTO](w, nil)
+		writeSuccess[*pipelineResponse](w, nil)
 		return
 	}
-	writeSuccess(w, toPipelineDTO(*view))
+	writeSuccess(w, newPipelineResponse(*view))
 }
 
 func (h *Handler) deployApplication(w http.ResponseWriter, r *http.Request) {

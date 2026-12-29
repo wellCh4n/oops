@@ -8,19 +8,19 @@ import (
 	"github.com/wellch4n/oops/internal/service"
 )
 
-type PageDTO[T any] struct {
+type pageResponse[T any] struct {
 	Total      int64 `json:"total"`
 	Data       []T   `json:"data"`
 	Size       int   `json:"size"`
 	TotalPages int   `json:"totalPages"`
 }
 
-func convertPage[S any, T any](page domain.PageResult[S], convert func(S) T) PageDTO[T] {
+func convertPage[S any, T any](page domain.PageResult[S], convert func(S) T) pageResponse[T] {
 	data := make([]T, 0, len(page.Data))
 	for _, item := range page.Data {
 		data = append(data, convert(item))
 	}
-	return PageDTO[T]{
+	return pageResponse[T]{
 		Total:      page.Total,
 		Data:       data,
 		Size:       page.Size,
@@ -28,19 +28,19 @@ func convertPage[S any, T any](page domain.PageResult[S], convert func(S) T) Pag
 	}
 }
 
-type LoginRequest struct {
+type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
 
-type LoginResponse struct {
+type loginResponse struct {
 	Token    string          `json:"token"`
 	ID       string          `json:"id"`
 	Username string          `json:"username"`
 	Role     domain.UserRole `json:"role"`
 }
 
-type UserDTO struct {
+type userResponse struct {
 	ID          string          `json:"id"`
 	CreatedTime LocalTimestamp  `json:"createdTime"`
 	Username    string          `json:"username"`
@@ -51,11 +51,11 @@ type UserDTO struct {
 	Enabled     bool            `json:"enabled"`
 }
 
-func toUserDTO(user *domain.User) UserDTO {
+func newUserResponse(user *domain.User) userResponse {
 	if user == nil {
-		return UserDTO{}
+		return userResponse{}
 	}
-	return UserDTO{
+	return userResponse{
 		ID:          user.ID,
 		CreatedTime: NewLocalTimestamp(user.CreatedTime),
 		Username:    user.Username,
@@ -66,18 +66,18 @@ func toUserDTO(user *domain.User) UserDTO {
 	}
 }
 
-type NamespaceDTO struct {
+type namespaceResponse struct {
 	ID          string         `json:"id"`
 	CreatedTime LocalTimestamp `json:"createdTime"`
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 }
 
-func toNamespaceDTO(ns *domain.Namespace) NamespaceDTO {
+func newNamespaceResponse(ns *domain.Namespace) namespaceResponse {
 	if ns == nil {
-		return NamespaceDTO{}
+		return namespaceResponse{}
 	}
-	return NamespaceDTO{
+	return namespaceResponse{
 		ID:          ns.ID,
 		CreatedTime: NewLocalTimestamp(ns.CreatedTime),
 		Name:        ns.Name,
@@ -85,47 +85,47 @@ func toNamespaceDTO(ns *domain.Namespace) NamespaceDTO {
 	}
 }
 
-type KubernetesApiServerView struct {
+type kubernetesAPIServerResponse struct {
 	URL   string  `json:"url"`
 	Token *string `json:"token"`
 }
 
-type ImageRepositoryView struct {
+type imageRepositoryResponse struct {
 	URL      string  `json:"url"`
 	Username string  `json:"username"`
 	Password *string `json:"password"`
 }
 
-type EnvironmentDTO struct {
-	ID                  string                   `json:"id"`
-	Name                string                   `json:"name"`
-	KubernetesApiServer *KubernetesApiServerView `json:"kubernetesApiServer"`
-	WorkNamespace       string                   `json:"workNamespace"`
-	BuildStorageClass   string                   `json:"buildStorageClass"`
-	ImageRepository     *ImageRepositoryView     `json:"imageRepository"`
-	GitCredential       *domain.GitCredential    `json:"gitCredential"`
+type environmentResponse struct {
+	ID                  string                       `json:"id"`
+	Name                string                       `json:"name"`
+	KubernetesAPIServer *kubernetesAPIServerResponse `json:"kubernetesApiServer"`
+	WorkNamespace       string                       `json:"workNamespace"`
+	BuildStorageClass   string                       `json:"buildStorageClass"`
+	ImageRepository     *imageRepositoryResponse     `json:"imageRepository"`
+	GitCredential       *domain.GitCredential        `json:"gitCredential"`
 }
 
-func toEnvironmentDTO(env *domain.Environment, redacted bool) *EnvironmentDTO {
+func newEnvironmentResponse(env *domain.Environment, redacted bool) *environmentResponse {
 	if env == nil {
 		return nil
 	}
-	dto := &EnvironmentDTO{
+	resp := &environmentResponse{
 		ID:                env.ID,
 		Name:              env.Name,
 		WorkNamespace:     env.WorkNamespace,
 		BuildStorageClass: env.BuildStorageClass,
 	}
 	if env.KubernetesApiServer != nil {
-		view := &KubernetesApiServerView{URL: env.KubernetesApiServer.URL}
+		view := &kubernetesAPIServerResponse{URL: env.KubernetesApiServer.URL}
 		if !redacted {
 			token := env.KubernetesApiServer.Token
 			view.Token = &token
 		}
-		dto.KubernetesApiServer = view
+		resp.KubernetesAPIServer = view
 	}
 	if env.ImageRepository != nil {
-		view := &ImageRepositoryView{
+		view := &imageRepositoryResponse{
 			URL:      env.ImageRepository.URL,
 			Username: env.ImageRepository.Username,
 		}
@@ -133,15 +133,15 @@ func toEnvironmentDTO(env *domain.Environment, redacted bool) *EnvironmentDTO {
 			password := env.ImageRepository.Password
 			view.Password = &password
 		}
-		dto.ImageRepository = view
+		resp.ImageRepository = view
 	}
 	if !redacted {
-		dto.GitCredential = env.GitCredential
+		resp.GitCredential = env.GitCredential
 	}
-	return dto
+	return resp
 }
 
-type DomainDTO struct {
+type domainResponse struct {
 	ID              string                 `json:"id"`
 	Host            string                 `json:"host"`
 	Description     string                 `json:"description"`
@@ -154,12 +154,12 @@ type DomainDTO struct {
 	Environment     string                 `json:"environment"`
 }
 
-func toDomainDTO(d *domain.Domain) DomainDTO {
+func newDomainResponse(d *domain.Domain) domainResponse {
 	if d == nil {
-		return DomainDTO{}
+		return domainResponse{}
 	}
 	hasCert := d.CertPEM != nil && strings.TrimSpace(*d.CertPEM) != ""
-	return DomainDTO{
+	return domainResponse{
 		ID:              d.ID,
 		Host:            d.Host,
 		Description:     d.Description,
@@ -173,7 +173,7 @@ func toDomainDTO(d *domain.Domain) DomainDTO {
 	}
 }
 
-type ApplicationDTO struct {
+type applicationResponse struct {
 	ID                string                       `json:"id"`
 	CreatedTime       LocalTimestamp               `json:"createdTime"`
 	Name              string                       `json:"name"`
@@ -187,7 +187,7 @@ type ApplicationDTO struct {
 	SourceType        domain.ApplicationSourceType `json:"sourceType"`
 }
 
-func toApplicationDTO(view service.ApplicationView) ApplicationDTO {
+func newApplicationResponse(view service.ApplicationView) applicationResponse {
 	collaborators := view.Collaborators
 	if collaborators == nil {
 		collaborators = []string{}
@@ -196,7 +196,7 @@ func toApplicationDTO(view service.ApplicationView) ApplicationDTO {
 	if names == nil {
 		names = map[string]string{}
 	}
-	return ApplicationDTO{
+	return applicationResponse{
 		ID:                view.ID,
 		CreatedTime:       NewLocalTimestamp(view.CreatedTime),
 		Name:              view.Name,
@@ -211,7 +211,7 @@ func toApplicationDTO(view service.ApplicationView) ApplicationDTO {
 	}
 }
 
-type ApplicationIndexDTO struct {
+type applicationIndexResponse struct {
 	ID            string                           `json:"id"`
 	CreatedTime   LocalTimestamp                   `json:"createdTime"`
 	Name          string                           `json:"name"`
@@ -219,23 +219,23 @@ type ApplicationIndexDTO struct {
 	Icon          *string                          `json:"icon"`
 	Namespace     string                           `json:"namespace"`
 	Owner         string                           `json:"owner"`
-	BuildConfig   *BuildConfigDTO                  `json:"buildConfig"`
-	RuntimeSpec   *RuntimeSpecDTO                  `json:"runtimeSpec"`
-	ServiceConfig *ServiceConfigDTO                `json:"serviceConfig"`
-	ExpertConfig  *ExpertConfigDTO                 `json:"expertConfig"`
-	Environments  []EnvironmentBindingDTO          `json:"environments"`
+	BuildConfig   *buildConfigResponse             `json:"buildConfig"`
+	RuntimeSpec   *runtimeSpecResponse             `json:"runtimeSpec"`
+	ServiceConfig *serviceConfigResponse           `json:"serviceConfig"`
+	ExpertConfig  *expertConfigResponse            `json:"expertConfig"`
+	Environments  []environmentBindingResponse     `json:"environments"`
 	Collaborators []domain.ApplicationCollaborator `json:"collaborators"`
 }
 
-func toApplicationIndexDTO(app *domain.Application) ApplicationIndexDTO {
+func newApplicationIndexResponse(app *domain.Application) applicationIndexResponse {
 	if app == nil {
-		return ApplicationIndexDTO{}
+		return applicationIndexResponse{}
 	}
-	envs := make([]EnvironmentBindingDTO, 0, len(app.Environments))
+	envs := make([]environmentBindingResponse, 0, len(app.Environments))
 	for _, binding := range app.Environments {
-		envs = append(envs, toEnvironmentBindingDTO(binding))
+		envs = append(envs, newEnvironmentBindingResponse(binding))
 	}
-	return ApplicationIndexDTO{
+	return applicationIndexResponse{
 		ID:            app.ID,
 		CreatedTime:   NewLocalTimestamp(app.CreatedTime),
 		Name:          app.Name,
@@ -243,16 +243,16 @@ func toApplicationIndexDTO(app *domain.Application) ApplicationIndexDTO {
 		Icon:          app.Icon,
 		Namespace:     app.Namespace,
 		Owner:         app.Owner,
-		BuildConfig:   toBuildConfigDTO(app.BuildConfig),
-		RuntimeSpec:   toRuntimeSpecDTO(app.RuntimeSpec),
-		ServiceConfig: toServiceConfigDTO(app.ServiceConfig),
-		ExpertConfig:  toExpertConfigDTO(app.ExpertConfig),
+		BuildConfig:   newBuildConfigResponse(app.BuildConfig),
+		RuntimeSpec:   newRuntimeSpecResponse(app.RuntimeSpec),
+		ServiceConfig: newServiceConfigResponse(app.ServiceConfig),
+		ExpertConfig:  newExpertConfigResponse(app.ExpertConfig),
 		Environments:  envs,
 		Collaborators: app.Collaborators,
 	}
 }
 
-type BuildConfigDTO struct {
+type buildConfigResponse struct {
 	ID                 string                          `json:"id"`
 	CreatedTime        LocalTimestamp                  `json:"createdTime"`
 	Namespace          string                          `json:"namespace"`
@@ -265,7 +265,7 @@ type BuildConfigDTO struct {
 	EnvironmentConfigs []domain.BuildEnvironmentConfig `json:"environmentConfigs"`
 }
 
-func toBuildConfigDTO(cfg *domain.ApplicationBuildConfig) *BuildConfigDTO {
+func newBuildConfigResponse(cfg *domain.ApplicationBuildConfig) *buildConfigResponse {
 	if cfg == nil {
 		return nil
 	}
@@ -273,7 +273,7 @@ func toBuildConfigDTO(cfg *domain.ApplicationBuildConfig) *BuildConfigDTO {
 	if sourceType == "" {
 		sourceType = domain.SourceTypeGit
 	}
-	return &BuildConfigDTO{
+	return &buildConfigResponse{
 		ID:                 cfg.ID,
 		CreatedTime:        NewLocalTimestamp(cfg.CreatedTime),
 		Namespace:          cfg.Namespace,
@@ -287,7 +287,7 @@ func toBuildConfigDTO(cfg *domain.ApplicationBuildConfig) *BuildConfigDTO {
 	}
 }
 
-type RuntimeSpecDTO struct {
+type runtimeSpecResponse struct {
 	ID                 string                            `json:"id"`
 	CreatedTime        LocalTimestamp                    `json:"createdTime"`
 	Namespace          string                            `json:"namespace"`
@@ -296,11 +296,11 @@ type RuntimeSpecDTO struct {
 	HealthCheck        *domain.HealthCheck               `json:"healthCheck"`
 }
 
-func toRuntimeSpecDTO(spec *domain.ApplicationRuntimeSpec) *RuntimeSpecDTO {
+func newRuntimeSpecResponse(spec *domain.ApplicationRuntimeSpec) *runtimeSpecResponse {
 	if spec == nil {
 		return nil
 	}
-	return &RuntimeSpecDTO{
+	return &runtimeSpecResponse{
 		ID:                 spec.ID,
 		CreatedTime:        NewLocalTimestamp(spec.CreatedTime),
 		Namespace:          spec.Namespace,
@@ -310,7 +310,7 @@ func toRuntimeSpecDTO(spec *domain.ApplicationRuntimeSpec) *RuntimeSpecDTO {
 	}
 }
 
-type ExpertConfigDTO struct {
+type expertConfigResponse struct {
 	ID                 string                           `json:"id"`
 	CreatedTime        LocalTimestamp                   `json:"createdTime"`
 	Namespace          string                           `json:"namespace"`
@@ -318,11 +318,11 @@ type ExpertConfigDTO struct {
 	EnvironmentConfigs []domain.ExpertEnvironmentConfig `json:"environmentConfigs"`
 }
 
-func toExpertConfigDTO(cfg *domain.ApplicationExpertConfig) *ExpertConfigDTO {
+func newExpertConfigResponse(cfg *domain.ApplicationExpertConfig) *expertConfigResponse {
 	if cfg == nil {
 		return nil
 	}
-	return &ExpertConfigDTO{
+	return &expertConfigResponse{
 		ID:                 cfg.ID,
 		CreatedTime:        NewLocalTimestamp(cfg.CreatedTime),
 		Namespace:          cfg.Namespace,
@@ -331,7 +331,7 @@ func toExpertConfigDTO(cfg *domain.ApplicationExpertConfig) *ExpertConfigDTO {
 	}
 }
 
-type EnvironmentBindingDTO struct {
+type environmentBindingResponse struct {
 	ID              string         `json:"id"`
 	CreatedTime     LocalTimestamp `json:"createdTime"`
 	Namespace       string         `json:"namespace"`
@@ -339,8 +339,8 @@ type EnvironmentBindingDTO struct {
 	Environment     string         `json:"environment"`
 }
 
-func toEnvironmentBindingDTO(binding domain.ApplicationEnvironment) EnvironmentBindingDTO {
-	return EnvironmentBindingDTO{
+func newEnvironmentBindingResponse(binding domain.ApplicationEnvironment) environmentBindingResponse {
+	return environmentBindingResponse{
 		ID:              binding.ID,
 		CreatedTime:     NewLocalTimestamp(binding.CreatedTime),
 		Namespace:       binding.Namespace,
@@ -349,7 +349,7 @@ func toEnvironmentBindingDTO(binding domain.ApplicationEnvironment) EnvironmentB
 	}
 }
 
-type ServiceEnvironmentConfigDTO struct {
+type serviceEnvironmentConfigResponse struct {
 	Environment          string  `json:"environment"`
 	Host                 string  `json:"host"`
 	HTTPS                *bool   `json:"https"`
@@ -359,23 +359,23 @@ type ServiceEnvironmentConfigDTO struct {
 	BasicAuthPasswordSet bool    `json:"basicAuthPasswordSet"`
 }
 
-type ServiceConfigDTO struct {
-	ID                 string                        `json:"id"`
-	CreatedTime        LocalTimestamp                `json:"createdTime"`
-	Namespace          string                        `json:"namespace"`
-	ApplicationName    string                        `json:"applicationName"`
-	Port               *int                          `json:"port"`
-	InternalPorts      []int                         `json:"internalPorts"`
-	EnvironmentConfigs []ServiceEnvironmentConfigDTO `json:"environmentConfigs"`
+type serviceConfigResponse struct {
+	ID                 string                             `json:"id"`
+	CreatedTime        LocalTimestamp                     `json:"createdTime"`
+	Namespace          string                             `json:"namespace"`
+	ApplicationName    string                             `json:"applicationName"`
+	Port               *int                               `json:"port"`
+	InternalPorts      []int                              `json:"internalPorts"`
+	EnvironmentConfigs []serviceEnvironmentConfigResponse `json:"environmentConfigs"`
 }
 
-func toServiceConfigDTO(cfg *domain.ApplicationServiceConfig) *ServiceConfigDTO {
+func newServiceConfigResponse(cfg *domain.ApplicationServiceConfig) *serviceConfigResponse {
 	if cfg == nil {
 		return nil
 	}
-	envs := make([]ServiceEnvironmentConfigDTO, 0, len(cfg.EnvironmentConfigs))
+	envs := make([]serviceEnvironmentConfigResponse, 0, len(cfg.EnvironmentConfigs))
 	for _, item := range cfg.EnvironmentConfigs {
-		envs = append(envs, ServiceEnvironmentConfigDTO{
+		envs = append(envs, serviceEnvironmentConfigResponse{
 			Environment:          item.Environment,
 			Host:                 item.Host,
 			HTTPS:                item.HTTPS,
@@ -385,7 +385,7 @@ func toServiceConfigDTO(cfg *domain.ApplicationServiceConfig) *ServiceConfigDTO 
 			BasicAuthPasswordSet: strings.TrimSpace(item.BasicAuthPasswordHash) != "",
 		})
 	}
-	return &ServiceConfigDTO{
+	return &serviceConfigResponse{
 		ID:                 cfg.ID,
 		CreatedTime:        NewLocalTimestamp(cfg.CreatedTime),
 		Namespace:          cfg.Namespace,
@@ -396,7 +396,7 @@ func toServiceConfigDTO(cfg *domain.ApplicationServiceConfig) *ServiceConfigDTO 
 	}
 }
 
-type PipelineDTO struct {
+type pipelineResponse struct {
 	ID                     string                       `json:"id"`
 	CreatedTime            LocalTimestamp               `json:"createdTime"`
 	FinishedTime           *LocalTimestamp              `json:"finishedTime"`
@@ -423,8 +423,8 @@ type PipelineDTO struct {
 	RolloutActive          bool                         `json:"rolloutActive"`
 }
 
-func toPipelineDTO(view service.PipelineView) PipelineDTO {
-	return PipelineDTO{
+func newPipelineResponse(view service.PipelineView) pipelineResponse {
+	return pipelineResponse{
 		ID:                     view.ID,
 		CreatedTime:            NewLocalTimestamp(view.CreatedTime),
 		FinishedTime:           NewLocalTimestampPtr(view.FinishedTime),
@@ -452,11 +452,11 @@ func toPipelineDTO(view service.PipelineView) PipelineDTO {
 	}
 }
 
-func toPipelineIndexDTO(p *domain.Pipeline) PipelineDTO {
+func newPipelineIndexResponse(p *domain.Pipeline) pipelineResponse {
 	if p == nil {
-		return PipelineDTO{}
+		return pipelineResponse{}
 	}
-	return PipelineDTO{
+	return pipelineResponse{
 		ID:                     p.ID,
 		CreatedTime:            NewLocalTimestamp(p.CreatedTime),
 		FinishedTime:           NewLocalTimestampPtr(p.FinishedTime),
@@ -482,7 +482,7 @@ func toPipelineIndexDTO(p *domain.Pipeline) PipelineDTO {
 	}
 }
 
-type ActiveDeploymentDTO struct {
+type activeDeploymentResponse struct {
 	Namespace       string                `json:"namespace"`
 	ApplicationName string                `json:"applicationName"`
 	PipelineID      string                `json:"pipelineId"`
@@ -491,8 +491,8 @@ type ActiveDeploymentDTO struct {
 	CreatedTime     LocalTimestamp        `json:"createdTime"`
 }
 
-func toActiveDeploymentDTO(view service.ActiveDeploymentView) ActiveDeploymentDTO {
-	return ActiveDeploymentDTO{
+func newActiveDeploymentResponse(view service.ActiveDeploymentView) activeDeploymentResponse {
+	return activeDeploymentResponse{
 		Namespace:       view.Namespace,
 		ApplicationName: view.ApplicationName,
 		PipelineID:      view.PipelineID,
@@ -502,73 +502,73 @@ func toActiveDeploymentDTO(view service.ActiveDeploymentView) ActiveDeploymentDT
 	}
 }
 
-type CreateUserCommand struct {
+type createUserRequest struct {
 	Username string `json:"username"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
 
-type UpdateUserCommand struct {
+type updateUserRequest struct {
 	Role     domain.UserRole `json:"role"`
 	Email    string          `json:"email"`
 	Password string          `json:"password"`
 	Enabled  *bool           `json:"enabled"`
 }
 
-type UpdateMyProfileCommand struct {
+type updateMyProfileRequest struct {
 	Email string `json:"email"`
 }
 
-type ChangePasswordCommand struct {
+type changePasswordRequest struct {
 	OldPassword string `json:"oldPassword"`
 	NewPassword string `json:"newPassword"`
 }
 
-type NamespaceMigrationCommand struct {
+type namespaceMigrationRequest struct {
 	TargetNamespace string `json:"targetNamespace"`
 }
 
-type PipelineQuery struct {
+type pipelineQueryRequest struct {
 	Namespace       string `json:"namespace"`
 	ApplicationName string `json:"applicationName"`
 }
 
-type ApplicationQuery struct {
+type applicationQueryRequest struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
 }
 
-type AssetUploadRequest struct {
+type assetUploadRequest struct {
 	Path        string `json:"path"`
 	FileName    string `json:"fileName"`
 	ContentType string `json:"contentType"`
 	FileSize    int64  `json:"fileSize"`
 }
 
-type FileContentResponse struct {
+type fileContentResponse struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
 }
 
-type FileSaveRequest struct {
+type fileSaveRequest struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
 }
 
-type FileRenameRequest struct {
+type fileRenameRequest struct {
 	FromPath string `json:"fromPath"`
 	ToPath   string `json:"toPath"`
 }
 
-type DirectoryCreateRequest struct {
+type directoryCreateRequest struct {
 	Path string `json:"path"`
 }
 
-type RolloutAdjustRequest struct {
+type rolloutAdjustRequest struct {
 	TargetReplicas *int `json:"targetReplicas"`
 }
 
-type SandboxExecutionRequest struct {
+type sandboxExecutionRequest struct {
 	Environment             string                       `json:"environment"`
 	Image                   string                       `json:"image"`
 	Commands                []string                     `json:"commands"`
@@ -580,7 +580,7 @@ type SandboxExecutionRequest struct {
 	Stream                  *bool                        `json:"stream"`
 }
 
-func (r SandboxExecutionRequest) toService() service.SandboxExecutionRequest {
+func (r sandboxExecutionRequest) toService() service.SandboxExecutionRequest {
 	return service.SandboxExecutionRequest{
 		Environment:             r.Environment,
 		Image:                   r.Image,
@@ -593,7 +593,7 @@ func (r SandboxExecutionRequest) toService() service.SandboxExecutionRequest {
 	}
 }
 
-type SandboxInstanceExecRequest struct {
+type sandboxInstanceExecRequest struct {
 	Command        string `json:"command"`
 	TimeoutSeconds *int   `json:"timeoutSeconds"`
 	Stream         *bool  `json:"stream"`

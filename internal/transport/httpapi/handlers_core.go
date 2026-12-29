@@ -26,7 +26,7 @@ func (h *Handler) features(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	var req LoginRequest
+	var req loginRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -53,7 +53,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, LoginResponse{Token: token, ID: user.ID, Username: user.Username, Role: user.Role})
+	writeSuccess(w, loginResponse{Token: token, ID: user.ID, Username: user.Username, Role: user.Role})
 }
 
 func (h *Handler) externalProviders(w http.ResponseWriter, _ *http.Request) {
@@ -125,9 +125,9 @@ func (h *Handler) searchApplications(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	out := make([]ApplicationDTO, 0, len(views))
+	out := make([]applicationResponse, 0, len(views))
 	for _, view := range views {
-		out = append(out, toApplicationDTO(view))
+		out = append(out, newApplicationResponse(view))
 	}
 	writeSuccess(w, out)
 }
@@ -137,7 +137,7 @@ func (h *Handler) indexPipelines(w http.ResponseWriter, r *http.Request) {
 		writeError(w, missingService("Index service"))
 		return
 	}
-	var query PipelineQuery
+	var query pipelineQueryRequest
 	if err := decodeJSON(r, &query); err != nil {
 		writeError(w, err)
 		return
@@ -147,9 +147,9 @@ func (h *Handler) indexPipelines(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	out := make([]PipelineDTO, 0, len(list))
+	out := make([]pipelineResponse, 0, len(list))
 	for _, item := range list {
-		out = append(out, toPipelineIndexDTO(item))
+		out = append(out, newPipelineIndexResponse(item))
 	}
 	writeSuccess(w, out)
 }
@@ -159,7 +159,7 @@ func (h *Handler) indexApplications(w http.ResponseWriter, r *http.Request) {
 		writeError(w, missingService("Index service"))
 		return
 	}
-	var query ApplicationQuery
+	var query applicationQueryRequest
 	if err := decodeJSON(r, &query); err != nil {
 		writeError(w, err)
 		return
@@ -169,9 +169,9 @@ func (h *Handler) indexApplications(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	out := make([]ApplicationIndexDTO, 0, len(list))
+	out := make([]applicationIndexResponse, 0, len(list))
 	for _, item := range list {
-		out = append(out, toApplicationIndexDTO(item))
+		out = append(out, newApplicationIndexResponse(item))
 	}
 	writeSuccess(w, out)
 }
@@ -186,9 +186,9 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	out := make([]UserDTO, 0, len(users))
+	out := make([]userResponse, 0, len(users))
 	for _, user := range users {
-		out = append(out, toUserDTO(user))
+		out = append(out, newUserResponse(user))
 	}
 	writeSuccess(w, out)
 }
@@ -203,7 +203,7 @@ func (h *Handler) listUsersPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, convertPage(page, func(user *domain.User) UserDTO { return toUserDTO(user) }))
+	writeSuccess(w, convertPage(page, newUserResponse))
 }
 
 func (h *Handler) currentUser(w http.ResponseWriter, r *http.Request) {
@@ -220,11 +220,11 @@ func (h *Handler) currentUser(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, "User not found")
 		return
 	}
-	writeSuccess(w, toUserDTO(user))
+	writeSuccess(w, newUserResponse(user))
 }
 
 func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
-	var req CreateUserCommand
+	var req createUserRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -245,7 +245,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
-	var req UpdateUserCommand
+	var req updateUserRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -258,7 +258,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateMyProfile(w http.ResponseWriter, r *http.Request) {
-	var req UpdateMyProfileCommand
+	var req updateMyProfileRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -271,7 +271,7 @@ func (h *Handler) updateMyProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) changeMyPassword(w http.ResponseWriter, r *http.Request) {
-	var req ChangePasswordCommand
+	var req changePasswordRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
@@ -310,9 +310,9 @@ func (h *Handler) listNamespaces(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	out := make([]NamespaceDTO, 0, len(list))
+	out := make([]namespaceResponse, 0, len(list))
 	for _, ns := range list {
-		out = append(out, toNamespaceDTO(ns))
+		out = append(out, newNamespaceResponse(ns))
 	}
 	writeSuccess(w, out)
 }
@@ -367,9 +367,9 @@ func (h *Handler) writeEnvironments(w http.ResponseWriter, r *http.Request, reda
 		writeError(w, err)
 		return
 	}
-	out := make([]*EnvironmentDTO, 0, len(list))
+	out := make([]*environmentResponse, 0, len(list))
 	for _, env := range list {
-		out = append(out, toEnvironmentDTO(env, redacted))
+		out = append(out, newEnvironmentResponse(env, redacted))
 	}
 	writeSuccess(w, out)
 }
@@ -384,7 +384,7 @@ func (h *Handler) getEnvironment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, toEnvironmentDTO(env, false))
+	writeSuccess(w, newEnvironmentResponse(env, false))
 }
 
 type environmentPayload struct {
@@ -418,7 +418,7 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, toEnvironmentDTO(saved, false))
+	writeSuccess(w, newEnvironmentResponse(saved, false))
 }
 
 func (h *Handler) updateEnvironmentCluster(w http.ResponseWriter, r *http.Request) {
@@ -465,9 +465,9 @@ func (h *Handler) listDomains(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	out := make([]DomainDTO, 0, len(list))
+	out := make([]domainResponse, 0, len(list))
 	for _, item := range list {
-		out = append(out, toDomainDTO(item))
+		out = append(out, newDomainResponse(item))
 	}
 	writeSuccess(w, out)
 }
@@ -478,7 +478,7 @@ func (h *Handler) getDomain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, toDomainDTO(item))
+	writeSuccess(w, newDomainResponse(item))
 }
 
 func (h *Handler) createDomain(w http.ResponseWriter, r *http.Request) {
@@ -496,7 +496,7 @@ func (h *Handler) createDomain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, toDomainDTO(item))
+	writeSuccess(w, newDomainResponse(item))
 }
 
 func (h *Handler) updateDomain(w http.ResponseWriter, r *http.Request) {
@@ -510,7 +510,7 @@ func (h *Handler) updateDomain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, toDomainDTO(item))
+	writeSuccess(w, newDomainResponse(item))
 }
 
 func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request) {
@@ -622,7 +622,7 @@ func (h *Handler) listAssets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createAssetUploadURL(w http.ResponseWriter, r *http.Request) {
-	var req AssetUploadRequest
+	var req assetUploadRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return

@@ -28,7 +28,7 @@ func (h *Handler) listApplications(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, convertPage(page, toApplicationDTO))
+	writeSuccess(w, convertPage(page, newApplicationResponse))
 }
 
 func (h *Handler) activeDeployments(w http.ResponseWriter, r *http.Request) {
@@ -41,9 +41,9 @@ func (h *Handler) activeDeployments(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	out := make([]ActiveDeploymentDTO, 0, len(list))
+	out := make([]activeDeploymentResponse, 0, len(list))
 	for _, item := range list {
-		out = append(out, toActiveDeploymentDTO(item))
+		out = append(out, newActiveDeploymentResponse(item))
 	}
 	writeSuccess(w, out)
 }
@@ -59,11 +59,10 @@ func (h *Handler) getApplication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if view == nil {
-		writeSuccess[*ApplicationDTO](w, nil)
+		writeSuccess[*applicationResponse](w, nil)
 		return
 	}
-	dto := toApplicationDTO(*view)
-	writeSuccess(w, dto)
+	writeSuccess(w, newApplicationResponse(*view))
 }
 
 func (h *Handler) createApplication(w http.ResponseWriter, r *http.Request) {
@@ -102,12 +101,12 @@ func (h *Handler) deleteApplication(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) migrateNamespace(w http.ResponseWriter, r *http.Request) {
-	var cmd NamespaceMigrationCommand
-	if err := decodeJSON(r, &cmd); err != nil {
+	var req namespaceMigrationRequest
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
 	}
-	result, err := h.deps.NamespaceMigrations.MigrateNamespace(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"), cmd.TargetNamespace, currentPrincipal(r).UserID)
+	result, err := h.deps.NamespaceMigrations.MigrateNamespace(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"), req.TargetNamespace, currentPrincipal(r).UserID)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -121,7 +120,7 @@ func (h *Handler) getBuildConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, toBuildConfigDTO(cfg))
+	writeSuccess(w, newBuildConfigResponse(cfg))
 }
 
 func (h *Handler) updateBuildConfig(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +155,7 @@ func (h *Handler) getRuntimeSpec(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, toRuntimeSpecDTO(spec))
+	writeSuccess(w, newRuntimeSpecResponse(spec))
 }
 
 func (h *Handler) updateRuntimeSpec(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +177,7 @@ func (h *Handler) getExpertConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, toExpertConfigDTO(cfg))
+	writeSuccess(w, newExpertConfigResponse(cfg))
 }
 
 func (h *Handler) updateExpertConfig(w http.ResponseWriter, r *http.Request) {
@@ -238,9 +237,9 @@ func (h *Handler) getApplicationEnvironments(w http.ResponseWriter, r *http.Requ
 		writeError(w, err)
 		return
 	}
-	out := make([]EnvironmentBindingDTO, 0, len(bindings))
+	out := make([]environmentBindingResponse, 0, len(bindings))
 	for _, binding := range bindings {
-		out = append(out, toEnvironmentBindingDTO(binding))
+		out = append(out, newEnvironmentBindingResponse(binding))
 	}
 	writeSuccess(w, out)
 }
@@ -259,12 +258,12 @@ func (h *Handler) updateApplicationEnvironments(w http.ResponseWriter, r *http.R
 }
 
 func (h *Handler) getLastSuccessfulPipeline(w http.ResponseWriter, r *http.Request) {
-	dto, err := h.deps.Pipelines.GetLastSuccessfulPipeline(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"))
+	last, err := h.deps.Pipelines.GetLastSuccessfulPipeline(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, dto)
+	writeSuccess(w, last)
 }
 
 func (h *Handler) getServiceConfig(w http.ResponseWriter, r *http.Request) {
@@ -273,7 +272,7 @@ func (h *Handler) getServiceConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeSuccess(w, toServiceConfigDTO(cfg))
+	writeSuccess(w, newServiceConfigResponse(cfg))
 }
 
 func (h *Handler) updateServiceConfig(w http.ResponseWriter, r *http.Request) {

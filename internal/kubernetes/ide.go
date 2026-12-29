@@ -34,13 +34,13 @@ func (g *Gateway) GetDefaultIDEConfig(ctx context.Context, env *domain.Environme
 	if e = json.Unmarshal(raw, &defaults); e != nil {
 		return nil, e
 	}
-	dto := &domain.IDEConfig{
+	cfg := &domain.IDEConfig{
 		Settings:   jsonString(defaults.Settings),
 		Env:        defaults.Env,
 		Extensions: defaults.Extensions,
 	}
 	if env == nil {
-		return dto, nil
+		return cfg, nil
 	}
 	c, e := g.client(env)
 	if e != nil {
@@ -62,11 +62,11 @@ func (g *Gateway) GetDefaultIDEConfig(ctx context.Context, env *domain.Environme
 	if a && b && d {
 		return &domain.IDEConfig{Settings: settings, Env: vars, Extensions: extensions}, nil
 	}
-	cm.Data["settings.json"] = dto.Settings
-	cm.Data[".env"] = dto.Env
-	cm.Data["extensions"] = dto.Extensions
+	cm.Data["settings.json"] = cfg.Settings
+	cm.Data[".env"] = cfg.Env
+	cm.Data["extensions"] = cfg.Extensions
 	_, e = save(ctx, api, cm)
-	return dto, e
+	return cfg, e
 }
 
 func (g *Gateway) Create(ctx context.Context, namespace, appName string, env *domain.Environment, app *domain.Application, b *domain.ApplicationBuildConfig, req domain.CreateIDECommand) (string, error) {
