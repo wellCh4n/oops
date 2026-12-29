@@ -48,6 +48,14 @@ func TestListRemoteBranchesFromTemporaryLocalRepo(t *testing.T) {
 	if err := repository.Storer.SetReference(head); err != nil {
 		t.Fatalf("set head: %v", err)
 	}
+	cfg, err := repository.Config()
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	cfg.Raw.SetOption("uploadpack", "", "allowFilter", "true")
+	if err := repository.Storer.SetConfig(cfg); err != nil {
+		t.Fatalf("set config: %v", err)
+	}
 
 	gateway := NewGoGitRepositoryGateway()
 	branches, err := gateway.ListRemoteBranches(context.Background(), &domain.Environment{Name: "prod"}, repoDir)

@@ -2,7 +2,9 @@ package gitclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -12,10 +14,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/format/packfile"
+	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
+	"github.com/go-git/go-git/v5/plumbing/protocol/packp/capability"
+	"github.com/go-git/go-git/v5/plumbing/protocol/packp/sideband"
+	"github.com/go-git/go-git/v5/plumbing/storer"
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/go-git/go-git/v5/plumbing/transport/client"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/go-git/go-git/v5/storage/memory"
@@ -97,32 +104,39 @@ func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *d
 	listCtx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 
-	remote := git.NewRemote(memory.NewStorage(), &config.RemoteConfig{
-		Name: "origin",
-		URLs: []string{repositoryURL},
-	})
-	refs, err := remote.ListContext(listCtx, &git.ListOptions{Auth: auth})
+	ep, err := transport.NewEndpoint(repositoryURL)
 	if err != nil {
-		envName := ""
-		if env != nil {
-			envName = env.Name
+		return nil, g.failList(env, repositoryURL, err)
+	}
+	c, err := client.NewClient(ep)
+	if err != nil {
+		return nil, g.failList(env, repositoryURL, err)
+	}
+	session, err := c.NewUploadPackSession(ep, auth)
+	if err != nil {
+		return nil, g.failList(env, repositoryURL, err)
+	}
+	defer session.Close()
+
+	ar, err := session.AdvertisedReferencesContext(listCtx)
+	if err != nil {
+		if errors.Is(err, transport.ErrEmptyRemoteRepository) {
+			return []domain.GitBranchView{}, nil
 		}
-		log.Printf("Failed to list remote branches of %s in environment %s: %v", repositoryURL, envName, err)
-		return nil, apperr.Wrap(describeFailure(repositoryURL, err), err)
+		return nil, g.failList(env, repositoryURL, err)
 	}
 
 	tips := make(map[string]plumbing.Hash)
-	for _, ref := range refs {
-		name := ref.Name().String()
-		if strings.HasPrefix(name, branchRefPrefix) && !ref.Hash().IsZero() {
+	for name, hash := range ar.References {
+		if strings.HasPrefix(name, branchRefPrefix) && !hash.IsZero() {
 			branch := strings.TrimPrefix(name, branchRefPrefix)
 			if _, exists := tips[branch]; !exists {
-				tips[branch] = ref.Hash()
+				tips[branch] = hash
 			}
 		}
 	}
 
-	commits := fetchTipCommits(ctx, repositoryURL, tips, auth)
+	commits := fetchTipCommits(ctx, repositoryURL, session, ar, tips)
 	views := make([]domain.GitBranchView, 0, len(tips))
 	for name, hash := range tips {
 		views = append(views, toView(name, hash, commits[hash]))
@@ -131,69 +145,86 @@ func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *d
 	return views, nil
 }
 
-func fetchTipCommits(ctx context.Context, repositoryURL string, tips map[string]plumbing.Hash, auth transport.AuthMethod) map[plumbing.Hash]*commitMeta {
+func (g *GoGitRepositoryGateway) failList(env *domain.Environment, repositoryURL string, err error) error {
+	envName := ""
+	if env != nil {
+		envName = env.Name
+	}
+	log.Printf("Failed to list remote branches of %s in environment %s: %v", repositoryURL, envName, err)
+	return apperr.Wrap(describeFailure(repositoryURL, err), err)
+}
+
+func fetchTipCommits(
+	ctx context.Context,
+	repositoryURL string,
+	session transport.UploadPackSession,
+	ar *packp.AdvRefs,
+	tips map[string]plumbing.Hash,
+) map[plumbing.Hash]*commitMeta {
 	commits := make(map[plumbing.Hash]*commitMeta)
 	if len(tips) == 0 {
 		return commits
 	}
 
-	if localPath, ok := localRepositoryPath(repositoryURL); ok {
-		repository, err := git.PlainOpen(localPath)
-		if err != nil {
-			log.Printf("Could not read tip commits of %s, branches will carry the SHA only: %v", repositoryURL, err)
-			return commits
-		}
-		return readCommits(repository, tips)
+	wants := uniqueHashes(tips)
+	req := packp.NewUploadPackRequestFromCapabilities(ar.Capabilities)
+	req.Wants = wants
+	if ar.Capabilities.Supports(capability.Shallow) {
+		req.Depth = packp.DepthCommits(1)
+		_ = req.Capabilities.Set(capability.Shallow)
 	}
-
-	seen := make(map[plumbing.Hash]struct{})
-	refSpecs := make([]config.RefSpec, 0, len(tips))
-	for branch, hash := range tips {
-		if _, exists := seen[hash]; exists {
-			continue
-		}
-		seen[hash] = struct{}{}
-		refSpecs = append(refSpecs, config.RefSpec("refs/heads/"+branch+":refs/tips/"+hash.String()))
+	if ar.Capabilities.Supports(capability.Filter) {
+		req.Filter = packp.FilterBlobNone()
+		_ = req.Capabilities.Set(capability.Filter)
+	}
+	if ar.Capabilities.Supports(capability.NoProgress) {
+		_ = req.Capabilities.Set(capability.NoProgress)
 	}
 
 	fetchCtx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 
-	store := memory.NewStorage()
-	remote := git.NewRemote(store, &config.RemoteConfig{
-		Name: "origin",
-		URLs: []string{repositoryURL},
-	})
-	err := remote.FetchContext(fetchCtx, &git.FetchOptions{
-		RemoteURL: repositoryURL,
-		RefSpecs:  refSpecs,
-		Depth:     1,
-		Auth:      auth,
-		Tags:      git.NoTags,
-	})
-	repository, repoErr := git.Open(store, nil)
-	if repoErr != nil {
-		log.Printf("Could not read tip commits of %s, branches will carry the SHA only: %v", repositoryURL, repoErr)
-		return commits
-	}
-	if err != nil && err != git.NoErrAlreadyUpToDate {
+	resp, err := session.UploadPack(fetchCtx, req)
+	if err != nil {
 		log.Printf("Could not read tip commits of %s, branches will carry the SHA only: %v", repositoryURL, err)
 		return commits
 	}
-	return readCommits(repository, tips)
+	defer resp.Close()
+
+	store := memory.NewStorage()
+	if err := packfile.UpdateObjectStorage(store, demuxSideband(req.Capabilities, resp)); err != nil {
+		log.Printf("Could not read tip commits of %s, branches will carry the SHA only: %v", repositoryURL, err)
+		return commits
+	}
+	return readCommits(store, tips)
 }
 
-func localRepositoryPath(repositoryURL string) (string, bool) {
-	if strings.HasPrefix(repositoryURL, "file://") {
-		return strings.TrimPrefix(repositoryURL, "file://"), true
+func uniqueHashes(tips map[string]plumbing.Hash) []plumbing.Hash {
+	seen := make(map[plumbing.Hash]struct{}, len(tips))
+	wants := make([]plumbing.Hash, 0, len(tips))
+	for _, hash := range tips {
+		if _, exists := seen[hash]; exists {
+			continue
+		}
+		seen[hash] = struct{}{}
+		wants = append(wants, hash)
 	}
-	if info, err := os.Stat(repositoryURL); err == nil && info.IsDir() {
-		return repositoryURL, true
-	}
-	return "", false
+	sort.Slice(wants, func(i, j int) bool { return wants[i].String() < wants[j].String() })
+	return wants
 }
 
-func readCommits(repository *git.Repository, tips map[string]plumbing.Hash) map[plumbing.Hash]*commitMeta {
+func demuxSideband(caps *capability.List, reader io.Reader) io.Reader {
+	switch {
+	case caps.Supports(capability.Sideband):
+		return sideband.NewDemuxer(sideband.Sideband, reader)
+	case caps.Supports(capability.Sideband64k):
+		return sideband.NewDemuxer(sideband.Sideband64k, reader)
+	default:
+		return reader
+	}
+}
+
+func readCommits(s storer.EncodedObjectStorer, tips map[string]plumbing.Hash) map[plumbing.Hash]*commitMeta {
 	commits := make(map[plumbing.Hash]*commitMeta)
 	seen := make(map[plumbing.Hash]struct{})
 	for _, hash := range tips {
@@ -201,7 +232,7 @@ func readCommits(repository *git.Repository, tips map[string]plumbing.Hash) map[
 			continue
 		}
 		seen[hash] = struct{}{}
-		commit, err := repository.CommitObject(hash)
+		commit, err := object.GetCommit(s, hash)
 		if err != nil {
 			continue
 		}
