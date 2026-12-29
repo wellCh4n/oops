@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 	"github.com/wellch4n/oops/internal/domain"
@@ -111,8 +112,13 @@ func RejectTerminal(w http.ResponseWriter, r *http.Request, reason string) {
 	if err != nil {
 		return
 	}
-	if len(reason) > 120 {
-		reason = reason[:120]
+	for len(reason) > 120 {
+		_, size := utf8.DecodeLastRuneInString(reason)
+		if size <= 0 {
+			reason = reason[:120]
+			break
+		}
+		reason = reason[:len(reason)-size]
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
 	_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, reason))

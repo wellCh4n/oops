@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -75,27 +74,8 @@ func (t translatingTransport) RoundTrip(req *http.Request) (*http.Response, erro
 		}
 		return nil, apperr.EnvironmentUnreachable("Failed to reach Kubernetes API server: "+e.Error(), e)
 	}
-	if translated := translateStatusError(r); translated != nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 4096))
-		_ = r.Body.Close()
-		done()
-		return nil, translated
-	}
 	r.Body = &responseBody{r.Body, done}
 	return r, nil
-}
-
-func translateStatusError(r *http.Response) error {
-	switch {
-	case r.StatusCode == http.StatusUnauthorized:
-		return apperr.EnvironmentUnreachable("Kubernetes API authentication failed (HTTP 401). Please verify the environment's API token.", nil)
-	case r.StatusCode == http.StatusForbidden:
-		return apperr.EnvironmentUnreachable("Kubernetes API access forbidden (HTTP 403). Please verify the service account RBAC permissions.", nil)
-	case r.StatusCode == http.StatusTooManyRequests || r.StatusCode >= http.StatusInternalServerError:
-		return apperr.EnvironmentUnreachable(fmt.Sprintf("Kubernetes API server returned HTTP %d. Please retry later.", r.StatusCode), nil)
-	default:
-		return nil
-	}
 }
 
 func NewDirectClient(api *domain.KubernetesApiServer) (*ClientBundle, error) {

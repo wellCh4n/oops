@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"io"
 	"net/http"
 
@@ -48,15 +49,15 @@ func (h *Handler) getPipeline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) watchPipelineSteps(w http.ResponseWriter, r *http.Request) {
-	h.serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
-		return h.deps.Pipelines.WatchPipelineSteps(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"), urlParam(r, "id"), sink)
+	h.serveSSE(w, r, func(ctx context.Context, sink domain.EventStreamSink) (io.Closer, error) {
+		return h.deps.Pipelines.WatchPipelineSteps(ctx, urlParam(r, "namespace"), urlParam(r, "name"), urlParam(r, "id"), sink)
 	})
 }
 
 func (h *Handler) streamPipelineLog(w http.ResponseWriter, r *http.Request) {
-	h.serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
+	h.serveSSE(w, r, func(ctx context.Context, sink domain.EventStreamSink) (io.Closer, error) {
 		return h.deps.Pipelines.StreamPipelineStepLog(
-			r.Context(),
+			ctx,
 			urlParam(r, "namespace"),
 			urlParam(r, "name"),
 			urlParam(r, "id"),

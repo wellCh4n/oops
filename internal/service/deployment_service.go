@@ -181,11 +181,11 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 			expCfg = app.ExpertConfig.FindEnvironmentConfig(p.Environment)
 		}
 
-		rolloutState, err = r.planInitialRollout(deployCtx, p, env, rtSpec)
+		allDomains, err := r.domains.FindAll(deployCtx)
 		if err != nil {
 			return err
 		}
-		allDomains, err := r.domains.FindAll(deployCtx)
+		rolloutState, err = r.planInitialRollout(deployCtx, p, env, rtSpec)
 		if err != nil {
 			return err
 		}
@@ -392,17 +392,21 @@ func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, ap
 		if msg == "" {
 			msg = "提交构建任务失败，请查看日志。"
 		}
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cleanupCancel()
 		now := time.Now()
-		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(submitCtx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusError, msg, &now)
+		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(cleanupCtx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusError, msg, &now)
 		return "", err
 	}
-	updated, err := s.pipelines.UpdateStatusAndArtifactIfMatch(submitCtx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusRunning, submission.Artifact)
+	finalizeCtx, finalizeCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer finalizeCancel()
+	updated, err := s.pipelines.UpdateStatusAndArtifactIfMatch(finalizeCtx, p.ID, domain.PipelineStatusInitialized, domain.PipelineStatusRunning, submission.Artifact)
 	if err != nil {
 		return "", err
 	}
 	if updated == 0 {
 		if s.jobGW != nil {
-			if delErr := s.jobGW.Stop(submitCtx, env, p.JobName()); delErr != nil {
+			if delErr := s.jobGW.Stop(finalizeCtx, env, p.JobName()); delErr != nil {
 				slog.Warn("Failed to clean up build job after concurrent stop", "pipelineId", p.ID, "error", delErr)
 			}
 		}
@@ -652,11 +656,15 @@ func (s *PipelineService) AdjustRollout(ctx context.Context, namespace, appName,
 	defer rolloutCancel()
 
 	if err := s.runtimeGW.ApplyRolloutStep(rolloutCtx, env, namespace, appName, p.ID, nextState); err != nil {
-		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(rolloutCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusPaused, prevMessage, nil)
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cleanupCancel()
+		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(cleanupCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusPaused, prevMessage, nil)
 		return nil, apperr.Wrap("Failed to adjust rollout: "+err.Error(), err)
 	}
+	finalizeCtx, finalizeCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer finalizeCancel()
 	emptyMsg := ""
-	updated, err := s.pipelines.UpdateStatusAndRolloutIfMatch(rolloutCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusRollingOut, nextState, &emptyMsg, nil)
+	updated, err := s.pipelines.UpdateStatusAndRolloutIfMatch(finalizeCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusRollingOut, nextState, &emptyMsg, nil)
 	if err != nil {
 		return nil, err
 	}

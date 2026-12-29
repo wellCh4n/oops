@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -292,8 +293,8 @@ func (h *Handler) executeSandbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream != nil && *req.Stream {
-		h.serveSSENoCloser(w, r, func(sink domain.EventStreamSink) error {
-			return h.deps.Sandboxes.StreamExecution(r.Context(), req.toService(), currentPrincipal(r).UserID, sink)
+		h.serveSSENoCloser(w, r, func(ctx context.Context, sink domain.EventStreamSink) error {
+			return h.deps.Sandboxes.StreamExecution(ctx, req.toService(), currentPrincipal(r).UserID, sink)
 		})
 		return
 	}
@@ -352,8 +353,8 @@ func (h *Handler) execSandboxInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream != nil && *req.Stream {
-		h.serveSSENoCloser(w, r, func(sink domain.EventStreamSink) error {
-			return h.deps.Sandboxes.StreamExecInstance(r.Context(), urlParam(r, "id"), service.SandboxInstanceExecRequest{
+		h.serveSSENoCloser(w, r, func(ctx context.Context, sink domain.EventStreamSink) error {
+			return h.deps.Sandboxes.StreamExecInstance(ctx, urlParam(r, "id"), service.SandboxInstanceExecRequest{
 				Command:        req.Command,
 				TimeoutSeconds: req.TimeoutSeconds,
 			}, sink)

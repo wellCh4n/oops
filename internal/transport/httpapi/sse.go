@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,13 +10,13 @@ import (
 	"github.com/wellch4n/oops/internal/transport/sse"
 )
 
-func (h *Handler) serveSSE(w http.ResponseWriter, r *http.Request, start func(sink domain.EventStreamSink) (io.Closer, error)) {
+func (h *Handler) serveSSE(w http.ResponseWriter, r *http.Request, start func(ctx context.Context, sink domain.EventStreamSink) (io.Closer, error)) {
 	stream, err := sse.NewStream(w, r, h.deps.ShutdownCtx)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	closer, err := start(stream)
+	closer, err := start(stream.Context(), stream)
 	if err != nil {
 		if !stream.Started() {
 			stream.Abort()
@@ -35,8 +36,8 @@ func (h *Handler) serveSSE(w http.ResponseWriter, r *http.Request, start func(si
 	stream.Wait()
 }
 
-func (h *Handler) serveSSENoCloser(w http.ResponseWriter, r *http.Request, start func(sink domain.EventStreamSink) error) {
-	h.serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
-		return nil, start(sink)
+func (h *Handler) serveSSENoCloser(w http.ResponseWriter, r *http.Request, start func(ctx context.Context, sink domain.EventStreamSink) error) {
+	h.serveSSE(w, r, func(ctx context.Context, sink domain.EventStreamSink) (io.Closer, error) {
+		return nil, start(ctx, sink)
 	})
 }

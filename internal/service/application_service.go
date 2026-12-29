@@ -1150,6 +1150,10 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 		plans = append(plans, migrationPlan{envName: binding.Environment, env: env, image: img, cmItems: items})
 	}
 
+	allDomains, err := s.domains.FindAll(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.apps.MigrateNamespace(ctx, namespace, target, name); err != nil {
 		return nil, err
 	}
@@ -1157,10 +1161,6 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 		return nil, err
 	}
 	migratedApp, err := s.apps.FindAggregate(ctx, target, name)
-	if err != nil {
-		return nil, err
-	}
-	allDomains, err := s.domains.FindAll(ctx)
 	if err != nil {
 		return nil, err
 	}

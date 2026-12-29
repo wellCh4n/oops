@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"time"
@@ -316,8 +317,8 @@ func (h *Handler) getApplicationStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) watchApplicationStatus(w http.ResponseWriter, r *http.Request) {
-	h.serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
-		return h.deps.Applications.WatchApplicationStatus(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"), queryString(r, "environment"), sink)
+	h.serveSSE(w, r, func(ctx context.Context, sink domain.EventStreamSink) (io.Closer, error) {
+		return h.deps.Applications.WatchApplicationStatus(ctx, urlParam(r, "namespace"), urlParam(r, "name"), queryString(r, "environment"), sink)
 	})
 }
 
@@ -349,8 +350,8 @@ func (h *Handler) getCurrentImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) streamPodLog(w http.ResponseWriter, r *http.Request) {
-	h.serveSSE(w, r, func(sink domain.EventStreamSink) (io.Closer, error) {
-		return h.deps.Applications.StreamPodLog(r.Context(), urlParam(r, "namespace"), urlParam(r, "pod"), queryString(r, "environment"), r.Header.Get("Last-Event-ID"), sink)
+	h.serveSSE(w, r, func(ctx context.Context, sink domain.EventStreamSink) (io.Closer, error) {
+		return h.deps.Applications.StreamPodLog(ctx, urlParam(r, "namespace"), urlParam(r, "pod"), queryString(r, "environment"), r.Header.Get("Last-Event-ID"), sink)
 	})
 }
 

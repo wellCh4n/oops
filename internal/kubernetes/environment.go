@@ -27,6 +27,7 @@ func save[T meta.Object](ctx context.Context, api resourceClient[T], obj T) (T, 
 	for range 3 {
 		old, err := api.Get(ctx, obj.GetName(), meta.GetOptions{})
 		if apierrors.IsNotFound(err) {
+			obj.SetResourceVersion("")
 			created, createErr := api.Create(ctx, obj, meta.CreateOptions{})
 			if apierrors.IsAlreadyExists(createErr) {
 				lastErr = createErr

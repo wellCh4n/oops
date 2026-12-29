@@ -2,8 +2,13 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/wellch4n/oops/internal/apperr"
 )
@@ -61,8 +66,39 @@ func writeError(w http.ResponseWriter, err error) {
 		writeFailure(w, biz.Error())
 		return
 	}
+	if msg, ok := formatKubernetesAPIError(err); ok {
+		writeFailure(w, msg)
+		return
+	}
 	slog.Error("Unhandled exception", "error", err)
 	writeFailure(w, "Internal server error")
+}
+
+func formatKubernetesAPIError(err error) (string, bool) {
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) {
+		return "", false
+	}
+	code := int(status.Status().Code)
+	detail := strings.TrimSpace(status.Status().Message)
+	switch {
+	case code == http.StatusUnauthorized:
+		return "Kubernetes API authentication failed (HTTP 401). Please verify the environment's API token.", true
+	case code == http.StatusForbidden:
+		if detail != "" {
+			return fmt.Sprintf("Kubernetes API access forbidden (HTTP 403): %s", detail), true
+		}
+		return "Kubernetes API access forbidden (HTTP 403). Please verify the service account RBAC permissions.", true
+	case code == http.StatusTooManyRequests || code >= http.StatusInternalServerError:
+		if detail != "" {
+			return fmt.Sprintf("Kubernetes API server error (HTTP %d): %s", code, detail), true
+		}
+		return fmt.Sprintf("Kubernetes API server returned HTTP %d. Please retry later.", code), true
+	case detail != "":
+		return detail, true
+	default:
+		return "", false
+	}
 }
 
 func decodeJSON(r *http.Request, dest any) error {

@@ -86,6 +86,9 @@ func (s *SandboxService) StreamExecution(ctx context.Context, req SandboxExecuti
 	if err != nil {
 		return err
 	}
+	if starter, ok := sink.(interface{ Start() }); ok {
+		starter.Start()
+	}
 	return s.gateway.Stream(ctx, env, spec, sink)
 }
 
@@ -292,6 +295,9 @@ func (s *SandboxService) StreamExecInstance(ctx context.Context, sandboxID strin
 	env, cmd, timeout, err := s.prepareInstanceExec(ctx, sandboxID, req)
 	if err != nil {
 		return err
+	}
+	if starter, ok := sink.(interface{ Start() }); ok {
+		starter.Start()
 	}
 	return s.gateway.StreamExecInstance(ctx, env, sandboxID, cmd, timeout, sink)
 }
