@@ -1,7 +1,7 @@
 "use client"
 
 import { Suspense, useEffect, useRef } from "react"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { setAuth } from "@/lib/auth"
 import { getCurrentUser, feishuCallback } from "@/lib/api/auth"
@@ -17,6 +17,7 @@ function CallbackLoading({ message }: { message: string }) {
 }
 
 function FeishuCallbackContent() {
+  const router = useRouter()
   const searchParams = useSearchParams()
   const { t } = useLanguage()
   const exchangedRef = useRef(false)
@@ -25,7 +26,7 @@ function FeishuCallbackContent() {
     const code = searchParams.get("code")
 
     if (!code) {
-      window.location.href = "/login"
+      router.replace("/login")
       return
     }
 
@@ -43,13 +44,13 @@ function FeishuCallbackContent() {
         if (!user) {
           throw new Error(t("login.error"))
         }
-        window.location.href = "/"
+        router.replace("/")
       })
       .catch((err: Error) => {
         alert(t("login.callback.error") + err.message)
-        window.location.href = "/login"
+        router.replace("/login")
       })
-  }, [searchParams, t])
+  }, [router, searchParams, t])
 
   return <CallbackLoading message={t("login.callback.processing")} />
 }
