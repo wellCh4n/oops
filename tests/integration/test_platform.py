@@ -620,6 +620,27 @@ def test_listing_nodes_of_an_unregistered_environment_fails(client):
         "the environment name would look like a cluster with no nodes")
 
 
+@pytest.mark.cluster
+def test_node_metrics_and_resource_usage_answer_with_envelope(client,
+                                                              environment):
+    """Metrics-server and Prometheus are optional cluster add-ons; the endpoints
+    must either return structured data or a clean envelope error, never 500."""
+    metrics = client.get(f"/api/nodes/metrics?environment={environment}",
+                         expect_success=False)
+    assert metrics.status == 200
+    if metrics.success:
+        assert isinstance(metrics.data, list), metrics.data
+
+    usage = client.get(
+        f"/api/resources/usage?environment={environment}&range=1h",
+        expect_success=False)
+    assert usage.status == 200
+    if usage.success:
+        assert isinstance(usage.data, dict), usage.data
+    else:
+        assert usage.message, "resource usage failure carried no reason"
+
+
 # -- Kubernetes validation (cluster) ----------------------------------------
 
 

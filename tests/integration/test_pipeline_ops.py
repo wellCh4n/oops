@@ -140,3 +140,11 @@ def test_pipeline_listing_and_detail_agree(client, namespace, application,
     detail = client.get_pipeline(namespace, application, pipeline_id)
     assert detail["status"] == rows[pipeline_id]["status"], (
         "the listing and the detail view disagree about the pipeline status")
+
+    adjust = client.post(
+        f"/api/namespaces/{namespace}/applications/{application}"
+        f"/pipelines/{pipeline_id}/rollout",
+        {"targetReplicas": 1},
+        expect_success=False)
+    assert adjust.status == 200 and adjust.success is False, (
+        "adjusting rollout on a completed pipeline should be refused")
