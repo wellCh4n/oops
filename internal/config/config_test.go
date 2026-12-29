@@ -24,7 +24,17 @@ func TestMySQLConfigFromNativeDSN(t *testing.T) {
 	assert.Equal(t, "Asia/Shanghai", mysqlCfg.Loc.String())
 }
 
-func TestMySQLConfigFromLegacyJDBCURL(t *testing.T) {
+func TestMySQLConfigFromNativeDSNDefaultsToLocal(t *testing.T) {
+	cfg := Defaults()
+	cfg.Database.DSN = "oops:secret@tcp(127.0.0.1:3306)/oops?charset=utf8mb4"
+
+	mysqlCfg, err := cfg.MySQLConfig()
+	require.NoError(t, err)
+	assert.True(t, mysqlCfg.ParseTime)
+	assert.Equal(t, time.Local, mysqlCfg.Loc)
+}
+
+func TestMySQLConfigFromLegacyJDBCURLIgnoresServerTimezone(t *testing.T) {
 	cfg := Defaults()
 	cfg.Spring.Datasource.URL = "jdbc:mysql://mysql:3306/oops?useSSL=false&serverTimezone=UTC&characterEncoding=utf8"
 	cfg.Spring.Datasource.Username = "root"
@@ -37,7 +47,7 @@ func TestMySQLConfigFromLegacyJDBCURL(t *testing.T) {
 	assert.Equal(t, "mysql:3306", mysqlCfg.Addr)
 	assert.Equal(t, "oops", mysqlCfg.DBName)
 	assert.True(t, mysqlCfg.ParseTime)
-	assert.Equal(t, time.UTC, mysqlCfg.Loc)
+	assert.Equal(t, time.Local, mysqlCfg.Loc)
 }
 
 func TestLoadWithEnvPlaceholderExpansion(t *testing.T) {

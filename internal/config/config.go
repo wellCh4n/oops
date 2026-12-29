@@ -327,12 +327,15 @@ func Load(path string) (*Config, error) {
 // MySQLConfig resolves the go-sql-driver/mysql Config from either database.dsn or legacy spring.datasource.
 // Timezone handling is delegated entirely to the MySQL driver via mysql.Config.Loc.
 func (c *Config) MySQLConfig() (*mysql.Config, error) {
-	if strings.TrimSpace(c.Database.DSN) != "" {
-		parsed, err := mysql.ParseDSN(strings.TrimSpace(c.Database.DSN))
+	if raw := strings.TrimSpace(c.Database.DSN); raw != "" {
+		parsed, err := mysql.ParseDSN(raw)
 		if err != nil {
 			return nil, fmt.Errorf("parse database.dsn: %w", err)
 		}
 		parsed.ParseTime = true
+		if !dsnHasLocParam(raw) {
+			parsed.Loc = time.Local
+		}
 		return parsed, nil
 	}
 	if strings.TrimSpace(c.Spring.Datasource.URL) != "" {
@@ -345,7 +348,22 @@ func (c *Config) MySQLConfig() (*mysql.Config, error) {
 	return nil, fmt.Errorf("database.dsn (or spring.datasource.url) is required")
 }
 
+func dsnHasLocParam(dsn string) bool {
+	_, rawQuery, ok := strings.Cut(dsn, "?")
+	if !ok {
+		return false
+	}
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return false
+	}
+	_, hasLoc := query["loc"]
+	return hasLoc
+}
+
 // parseJDBCMySQLURL converts a legacy JDBC MySQL URL (jdbc:mysql://host:port/db?...) into a go-sql-driver/mysql Config.
+// Note: JDBC's serverTimezone is intentionally ignored because Java Connector/J never applied it to
+// JPA LocalDateTime (DATETIME(6)) columns, which store naive local wall-clock times (time.Local).
 func parseJDBCMySQLURL(jdbcURL, username, password string) (*mysql.Config, error) {
 	trimmed := strings.TrimPrefix(jdbcURL, "jdbc:")
 	parsedURL, err := url.Parse(trimmed)
@@ -371,12 +389,6 @@ func parseJDBCMySQLURL(jdbcURL, username, password string) (*mysql.Config, error
 	query := parsedURL.Query()
 	if locName := strings.TrimSpace(query.Get("loc")); locName != "" {
 		loc, err := loadLocation(locName)
-		if err != nil {
-			return nil, err
-		}
-		mysqlCfg.Loc = loc
-	} else if tzName := strings.TrimSpace(query.Get("serverTimezone")); tzName != "" {
-		loc, err := loadLocation(tzName)
 		if err != nil {
 			return nil, err
 		}
