@@ -278,6 +278,7 @@ func (s *ApplicationService) CreateApplication(ctx context.Context, namespace st
 		}
 		return "", err
 	}
+	slog.Info("Application created", "namespace", namespace, "app", cmd.Name, "owner", owner)
 	return saved.ID, nil
 }
 
@@ -340,7 +341,11 @@ func (s *ApplicationService) DeleteApplication(ctx context.Context, namespace, n
 			return apperr.New("Application deletion failed")
 		}
 	}
-	return s.apps.DeleteAggregate(ctx, namespace, name)
+	if err := s.apps.DeleteAggregate(ctx, namespace, name); err != nil {
+		return err
+	}
+	slog.Info("Application deleted", "namespace", namespace, "app", name, "operator", currentUserID, "envCount", len(app.Environments))
+	return nil
 }
 
 func (s *ApplicationService) GetBuildConfig(ctx context.Context, namespace, name string) (*domain.ApplicationBuildConfig, error) {
@@ -527,7 +532,22 @@ func (s *ApplicationService) applyRuntimeSpecDiffs(ctx context.Context, namespac
 			continue
 		}
 		if err := s.runtimeGW.ApplyRuntimeSpec(ctx, env, namespace, appName, &cfg); err != nil {
-			slog.Warn("Failed to apply runtime spec to cluster", "app", appName, "env", cfg.Environment, "error", err)
+			slog.Warn("Failed to apply runtime spec to cluster", "namespace", namespace, "app", appName, "env", cfg.Environment, "error", err)
+		} else {
+			replicas := -1
+			if cfg.Replicas != nil {
+				replicas = *cfg.Replicas
+			}
+			slog.Info("Runtime spec applied to cluster",
+				"namespace", namespace,
+				"app", appName,
+				"env", cfg.Environment,
+				"replicas", replicas,
+				"cpuRequest", cfg.CPURequest,
+				"cpuLimit", cfg.CPULimit,
+				"memoryRequest", cfg.MemoryRequest,
+				"memoryLimit", cfg.MemoryLimit,
+			)
 		}
 	}
 }
@@ -623,7 +643,9 @@ func (s *ApplicationService) applyExpertConfigDiffs(ctx context.Context, namespa
 			continue
 		}
 		if err := s.expertGW.ApplyExpertConfig(ctx, env, namespace, appName, &cfg); err != nil {
-			slog.Warn("Failed to apply expert config to cluster", "app", appName, "env", cfg.Environment, "error", err)
+			slog.Warn("Failed to apply expert config to cluster", "namespace", namespace, "app", appName, "env", cfg.Environment, "error", err)
+		} else {
+			slog.Info("Expert config applied to cluster", "namespace", namespace, "app", appName, "env", cfg.Environment)
 		}
 	}
 }
@@ -744,8 +766,11 @@ func (s *ApplicationService) UpdateServiceConfig(ctx context.Context, namespace,
 	sc.InternalPorts = cmd.InternalPorts
 	sc.EnvironmentConfigs = resolvedEnvs
 	app.ServiceConfig = sc
-	_, err = s.apps.SaveAggregate(ctx, app)
-	return err
+	if _, err = s.apps.SaveAggregate(ctx, app); err != nil {
+		return err
+	}
+	slog.Info("Application service config updated", "namespace", namespace, "app", name, "port", sc.Port, "envCount", len(sc.EnvironmentConfigs))
+	return nil
 }
 
 func resolveServiceBasicAuth(existing *domain.ApplicationServiceConfig, requested *[]ServiceEnvironmentInput) ([]domain.ServiceEnvironmentConfig, error) {
@@ -881,7 +906,11 @@ func (s *ApplicationService) RestartPod(ctx context.Context, namespace, name, po
 	if err != nil {
 		return err
 	}
-	return s.runtimeGW.RestartPod(ctx, env, namespace, podName)
+	if err := s.runtimeGW.RestartPod(ctx, env, namespace, podName); err != nil {
+		return err
+	}
+	slog.Info("Pod restarted", "namespace", namespace, "app", name, "env", envName, "pod", podName)
+	return nil
 }
 
 func (s *ApplicationService) GetClusterDomain(ctx context.Context, namespace, name, envName string) (*domain.ClusterDomainView, error) {
@@ -1031,7 +1060,23 @@ func (s *ConfigMapService) UpdateConfigMap(ctx context.Context, namespace, appNa
 	if env == nil {
 		return apperr.Newf("Environment not found: %s", envName)
 	}
-	return s.gateway.UpdateConfigMap(ctx, env, namespace, appName, items)
+	if err := s.gateway.UpdateConfigMap(ctx, env, namespace, appName, items); err != nil {
+		return err
+	}
+	secretCount := 0
+	for _, item := range items {
+		if item.Secret {
+			secretCount++
+		}
+	}
+	slog.Info("Application config updated",
+		"namespace", namespace,
+		"app", appName,
+		"env", envName,
+		"itemCount", len(items),
+		"secretCount", secretCount,
+	)
+	return nil
 }
 
 // --- NamespaceMigrationService ---
@@ -1154,6 +1199,13 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 	if err != nil {
 		return nil, err
 	}
+	slog.Info("Application namespace migration started",
+		"app", name,
+		"fromNamespace", namespace,
+		"toNamespace", target,
+		"operator", currentUserID,
+		"plannedEnvs", len(plans),
+	)
 	if err := s.apps.MigrateNamespace(ctx, namespace, target, name); err != nil {
 		return nil, err
 	}
@@ -1175,6 +1227,7 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 		}
 		if len(cmds) > 0 {
 			if err := s.cmGW.UpdateConfigMap(ctx, plan.env, target, name, cmds); err != nil {
+				slog.Warn("Namespace migration failed to copy configmaps", "app", name, "toNamespace", target, "env", plan.envName, "error", err)
 				failedEnvs = append(failedEnvs, plan.envName)
 				continue
 			}
@@ -1192,22 +1245,33 @@ func (s *NamespaceMigrationService) MigrateNamespace(ctx context.Context, namesp
 			expCfg = migratedApp.ExpertConfig.FindEnvironmentConfig(plan.envName)
 		}
 		if err := s.deployer.Deploy(ctx, p, migratedApp, plan.env, rtSpec, hc, migratedApp.ServiceConfig, expCfg, nil, allDomains); err != nil {
+			slog.Warn("Namespace migration failed to deploy workload", "app", name, "toNamespace", target, "env", plan.envName, "error", err)
 			failedEnvs = append(failedEnvs, plan.envName)
 			continue
 		}
 		if len(cmds) > 0 {
 			if err := s.cmGW.UpdateConfigMap(ctx, plan.env, target, name, cmds); err != nil {
+				slog.Warn("Namespace migration failed to re-apply configmaps", "app", name, "toNamespace", target, "env", plan.envName, "error", err)
 				failedEnvs = append(failedEnvs, plan.envName)
 				continue
 			}
 		}
 		if err := s.runtimeGW.DeleteWorkload(ctx, plan.env, namespace, name); err != nil {
+			slog.Warn("Namespace migration failed to delete old workload", "app", name, "fromNamespace", namespace, "env", plan.envName, "error", err)
 			failedEnvs = append(failedEnvs, plan.envName)
 			continue
 		}
 		migratedEnvs = append(migratedEnvs, plan.envName)
 	}
 
+	slog.Info("Application namespace migration finished",
+		"app", name,
+		"fromNamespace", namespace,
+		"toNamespace", target,
+		"operator", currentUserID,
+		"migratedEnvs", migratedEnvs,
+		"failedEnvs", failedEnvs,
+	)
 	return &domain.NamespaceMigrationResult{
 		SourceNamespace:      namespace,
 		TargetNamespace:      target,

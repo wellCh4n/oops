@@ -26,7 +26,7 @@ func (h *Handler) applicationTerminal(w http.ResponseWriter, r *http.Request) {
 		ws.RejectTerminal(w, r, "Environment not found")
 		return
 	}
-	ws.ServeTerminal(w, r, h.deps.Terminals, env, namespace, podName, container)
+	ws.ServeTerminal(w, r, h.deps.Terminals, env, namespace, podName, container, currentPrincipal(r).UserID)
 }
 
 func (h *Handler) sandboxTerminal(w http.ResponseWriter, r *http.Request) {
@@ -44,5 +44,5 @@ func (h *Handler) sandboxTerminal(w http.ResponseWriter, r *http.Request) {
 		ws.RejectTerminal(w, r, "Sandbox not found")
 		return
 	}
-	ws.ServeTerminal(w, r, h.deps.Terminals, target.Environment, target.Namespace, target.PodName, sandboxContainer)
+	ws.ServeTerminal(w, r, h.deps.Terminals, target.Environment, target.Namespace, target.PodName, sandboxContainer, currentPrincipal(r).UserID)
 }

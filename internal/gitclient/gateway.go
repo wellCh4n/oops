@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -203,7 +203,7 @@ func (g *GoGitRepositoryGateway) failList(env *domain.Environment, repositoryURL
 	if env != nil {
 		envName = env.Name
 	}
-	log.Printf("Failed to list remote branches of %s in environment %s: %v", repositoryURL, envName, err)
+	slog.Warn("Failed to list remote git branches", "repository", repositoryURL, "env", envName, "error", err)
 	return apperr.Wrap(describeFailure(repositoryURL, err), err)
 }
 
@@ -220,7 +220,7 @@ func fetchTipCommits(
 	}
 
 	if !ar.Capabilities.Supports(capability.Shallow) || !ar.Capabilities.Supports(capability.Filter) {
-		log.Printf("Remote %s does not advertise shallow+filter capabilities, branches will carry the SHA only", repositoryURL)
+		slog.Debug("Git remote does not advertise shallow+filter capabilities, branches will carry SHA only", "repository", repositoryURL)
 		return commits
 	}
 
@@ -240,14 +240,14 @@ func fetchTipCommits(
 
 	resp, err := session.UploadPack(fetchCtx, req)
 	if err != nil {
-		log.Printf("Could not read tip commits of %s, branches will carry the SHA only: %v", repositoryURL, err)
+		slog.Warn("Could not read tip commits, branches will carry SHA only", "repository", repositoryURL, "error", err)
 		return commits
 	}
 	defer resp.Close()
 
 	store := memory.NewStorage()
 	if err := packfile.UpdateObjectStorage(store, demuxSideband(req.Capabilities, resp)); err != nil {
-		log.Printf("Could not read tip commits of %s, branches will carry the SHA only: %v", repositoryURL, err)
+		slog.Warn("Could not read tip commits, branches will carry SHA only", "repository", repositoryURL, "error", err)
 		return commits
 	}
 	return readCommits(store, tips)

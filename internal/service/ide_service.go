@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
@@ -50,7 +51,12 @@ func (s *IDEService) Create(ctx context.Context, namespace, appName, envName str
 	if app != nil {
 		buildCfg = app.BuildConfig
 	}
-	return s.gateway.Create(ctx, namespace, appName, env, app, buildCfg, cmd)
+	id, err := s.gateway.Create(ctx, namespace, appName, env, app, buildCfg, cmd)
+	if err != nil {
+		return "", err
+	}
+	slog.Info("IDE instance created", "namespace", namespace, "app", appName, "env", envName, "ide", id)
+	return id, nil
 }
 
 func (s *IDEService) Delete(ctx context.Context, name, envName string) error {
@@ -61,7 +67,11 @@ func (s *IDEService) Delete(ctx context.Context, name, envName string) error {
 	if err != nil || env == nil {
 		return err
 	}
-	return s.gateway.Delete(ctx, env, name)
+	if err := s.gateway.Delete(ctx, env, name); err != nil {
+		return err
+	}
+	slog.Info("IDE instance deleted", "env", envName, "ide", name)
+	return nil
 }
 
 func (s *IDEService) List(ctx context.Context, appName, envName string) ([]domain.IDEView, error) {

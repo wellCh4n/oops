@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -70,6 +71,7 @@ func NewServer(deps Deps) *mcp.Server {
 	}, &mcp.ServerOptions{
 		Instructions: instructions,
 	})
+	server.AddReceivingMiddleware(mcpToolLoggingMiddleware(deps.UserIDFromContext))
 
 	registerDiscoveryTools(server, deps)
 	registerApplicationTools(server, deps)
@@ -77,6 +79,54 @@ func NewServer(deps Deps) *mcp.Server {
 	registerDeploymentTools(server, deps)
 	registerPipelineTools(server, deps)
 	return server
+}
+
+func mcpToolLoggingMiddleware(userIDFromContext func(context.Context) (string, bool)) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method != "tools/call" {
+				return next(ctx, method, req)
+			}
+			toolName := ""
+			if params, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok && params != nil {
+				toolName = params.Name
+			}
+			operator := ""
+			if userIDFromContext != nil {
+				operator, _ = userIDFromContext(ctx)
+			}
+			startedAt := time.Now()
+			res, err := next(ctx, method, req)
+			durationMs := time.Since(startedAt).Milliseconds()
+			if err != nil {
+				slog.Warn("MCP tool call failed",
+					"tool", toolName,
+					"operator", operator,
+					"durationMs", durationMs,
+					"error", err,
+				)
+				return res, err
+			}
+			isErr := false
+			if ctr, ok := res.(*mcp.CallToolResult); ok && ctr != nil {
+				isErr = ctr.IsError
+			}
+			if isErr {
+				slog.Warn("MCP tool call returned error",
+					"tool", toolName,
+					"operator", operator,
+					"durationMs", durationMs,
+				)
+			} else {
+				slog.Info("MCP tool call completed",
+					"tool", toolName,
+					"operator", operator,
+					"durationMs", durationMs,
+				)
+			}
+			return res, nil
+		}
+	}
 }
 
 func boolPtr(v bool) *bool { return &v }

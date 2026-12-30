@@ -3,7 +3,7 @@ package feishu
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"strings"
 
 	lark "github.com/larksuite/oapi-sdk-go/v3"
@@ -59,7 +59,7 @@ func (s *MessageStrategy) SendToUser(ctx context.Context, userID string, msg dom
 
 	content, err := json.Marshal(BuildCard(msg))
 	if err != nil {
-		log.Printf("Failed to send Feishu notification to user %s: %v", userID, err)
+		slog.Warn("Failed to marshal Feishu notification card", "userId", userID, "error", err)
 		return nil
 	}
 
@@ -73,11 +73,11 @@ func (s *MessageStrategy) SendToUser(ctx context.Context, userID string, msg dom
 			Build()).
 		Build())
 	if err != nil {
-		log.Printf("Failed to send Feishu notification to user %s: %v", userID, err)
+		slog.Warn("Failed to send Feishu notification", "userId", userID, "error", err)
 		return nil
 	}
 	if !resp.Success() {
-		log.Printf("Failed to send Feishu notification to user %s: code=%d, msg=%s", userID, resp.Code, resp.Msg)
+		slog.Warn("Feishu notification rejected", "userId", userID, "code", resp.Code, "msg", resp.Msg)
 	}
 	return nil
 }

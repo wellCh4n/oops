@@ -94,6 +94,7 @@ func jwtAuthMiddleware(jwtManager *crypto.JWTManager, users *service.UserService
 				role = domain.UserRoleUser
 			}
 			principal := Principal{UserID: user.ID, Username: user.Username, Role: role}
+			recordRequestPrincipal(r.Context(), principal)
 			next.ServeHTTP(w, r.WithContext(ContextWithPrincipal(r.Context(), principal)))
 		})
 	}
@@ -126,6 +127,7 @@ func openAPIAuthMiddleware(users *service.UserService) func(http.Handler) http.H
 				role = domain.UserRoleUser
 			}
 			principal := Principal{UserID: user.ID, Username: user.Username, Role: role}
+			recordRequestPrincipal(r.Context(), principal)
 			next.ServeHTTP(w, r.WithContext(ContextWithPrincipal(r.Context(), principal)))
 		})
 	}

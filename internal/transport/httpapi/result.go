@@ -42,10 +42,16 @@ func writeSuccess[T any](w http.ResponseWriter, data T) {
 }
 
 func writeFailure(w http.ResponseWriter, message string) {
+	if lrw, ok := w.(*loggingResponseWriter); ok {
+		lrw.bizError = message
+	}
 	writeJSON(w, http.StatusOK, failureResult(message))
 }
 
 func writeFailureStatus(w http.ResponseWriter, status int, message string) {
+	if lrw, ok := w.(*loggingResponseWriter); ok {
+		lrw.bizError = message
+	}
 	writeJSON(w, status, failureResult(message))
 }
 
@@ -67,10 +73,19 @@ func writeError(w http.ResponseWriter, err error) {
 		return
 	}
 	if msg, ok := formatKubernetesAPIError(err); ok {
+		attrs := []any{"message", msg, "error", err}
+		if lrw, ok := w.(*loggingResponseWriter); ok {
+			attrs = append(attrs, "method", lrw.method, "path", lrw.path, "operator", lrw.operator())
+		}
+		slog.Warn("Kubernetes API error", attrs...)
 		writeFailure(w, msg)
 		return
 	}
-	slog.Error("Unhandled exception", "error", err)
+	attrs := []any{"error", err}
+	if lrw, ok := w.(*loggingResponseWriter); ok {
+		attrs = append(attrs, "method", lrw.method, "path", lrw.path, "operator", lrw.operator())
+	}
+	slog.Error("Unhandled exception", attrs...)
 	writeFailure(w, "Internal server error")
 }
 

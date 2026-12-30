@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 // Config represents the complete OOPS backend configuration loaded from application.yml.
 type Config struct {
 	Server   ServerConfig   `yaml:"server"`
+	Logging  LoggingConfig  `yaml:"logging"`
 	Database DatabaseConfig `yaml:"database"`
 	// Spring provides backward-compatible reading of legacy Spring Boot application.yml files.
 	Spring SpringCompatConfig `yaml:"spring"`
@@ -23,6 +25,31 @@ type Config struct {
 
 type ServerConfig struct {
 	Port int `yaml:"port"`
+}
+
+type LoggingConfig struct {
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"`
+}
+
+func (c LoggingConfig) SlogLevel() slog.Level {
+	switch strings.ToLower(strings.TrimSpace(c.Level)) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn", "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
+
+func (c LoggingConfig) ResolvedFormat() string {
+	if strings.EqualFold(strings.TrimSpace(c.Format), "json") {
+		return "json"
+	}
+	return "text"
 }
 
 type DatabaseConfig struct {
@@ -198,6 +225,10 @@ func Defaults() *Config {
 	return &Config{
 		Server: ServerConfig{
 			Port: 8080,
+		},
+		Logging: LoggingConfig{
+			Level:  "info",
+			Format: "text",
 		},
 		Database: DatabaseConfig{
 			MaxOpenConns:    25,

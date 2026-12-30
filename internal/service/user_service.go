@@ -109,7 +109,12 @@ func (s *UserService) CreateUser(ctx context.Context, username, email, rawPasswo
 		}
 		user.Password = hashed
 	}
-	return s.repo.Save(ctx, user)
+	saved, err := s.repo.Save(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("User created", "userId", saved.ID, "username", saved.Username, "role", saved.Role)
+	return saved, nil
 }
 
 func (s *UserService) ListUsers(ctx context.Context) ([]*domain.User, error) {
@@ -121,7 +126,11 @@ func (s *UserService) ListUsersPage(ctx context.Context, keyword string, page, s
 }
 
 func (s *UserService) DeleteUser(ctx context.Context, id string) error {
-	return s.repo.DeleteByID(ctx, id)
+	if err := s.repo.DeleteByID(ctx, id); err != nil {
+		return err
+	}
+	slog.Info("User deleted", "userId", id)
+	return nil
 }
 
 func (s *UserService) UpdateMyProfile(ctx context.Context, userID, email string) error {
@@ -156,8 +165,11 @@ func (s *UserService) ChangeMyPassword(ctx context.Context, userID, oldPassword,
 		return err
 	}
 	user.Password = hashed
-	_, err = s.repo.Save(ctx, user)
-	return err
+	if _, err = s.repo.Save(ctx, user); err != nil {
+		return err
+	}
+	slog.Info("User password changed", "userId", userID)
+	return nil
 }
 
 func (s *UserService) UpdateUser(ctx context.Context, id string, role domain.UserRole, email, rawPassword string, enabled *bool) error {
@@ -182,8 +194,11 @@ func (s *UserService) UpdateUser(ctx context.Context, id string, role domain.Use
 	if enabled != nil {
 		user.Enabled = *enabled
 	}
-	_, err = s.repo.Save(ctx, user)
-	return err
+	if _, err = s.repo.Save(ctx, user); err != nil {
+		return err
+	}
+	slog.Info("User updated", "userId", id, "role", user.Role, "enabled", user.Enabled, "passwordChanged", strings.TrimSpace(rawPassword) != "")
+	return nil
 }
 
 func (s *UserService) DeactivateUser(ctx context.Context, id string) (bool, error) {
@@ -219,6 +234,7 @@ func (s *UserService) ResetMyAccessToken(ctx context.Context, userID string) (st
 	if _, err := s.repo.Save(ctx, user); err != nil {
 		return "", err
 	}
+	slog.Info("User access token reset", "userId", userID)
 	return token, nil
 }
 

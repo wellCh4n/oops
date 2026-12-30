@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
@@ -37,7 +38,11 @@ func (s *NodeService) SetSchedulable(ctx context.Context, envName, nodeName stri
 	if err != nil {
 		return err
 	}
-	return s.gateway.SetSchedulable(ctx, env, nodeName, schedulable)
+	if err := s.gateway.SetSchedulable(ctx, env, nodeName, schedulable); err != nil {
+		return err
+	}
+	slog.Info("Cluster node schedulable updated", "env", envName, "node", nodeName, "schedulable", schedulable)
+	return nil
 }
 
 func (s *NodeService) requireEnv(ctx context.Context, envName string) (*domain.Environment, error) {

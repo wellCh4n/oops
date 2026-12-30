@@ -53,13 +53,24 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
+	handlerOpts := &slog.HandlerOptions{Level: cfg.Logging.SlogLevel()}
+	if cfg.Logging.ResolvedFormat() == "json" {
+		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, handlerOpts)))
+	} else {
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, handlerOpts)))
+	}
 	if portFlag > 0 {
 		cfg.Server.Port = portFlag
 	}
 	if err := cfg.ValidatePipelineCache(); err != nil {
 		return err
 	}
-	slog.Info("Loaded OOPS configuration", "config", resolvedConfigPath, "port", cfg.Server.Port)
+	slog.Info("Loaded OOPS configuration",
+		"config", resolvedConfigPath,
+		"port", cfg.Server.Port,
+		"logLevel", cfg.Logging.SlogLevel().String(),
+		"logFormat", cfg.Logging.ResolvedFormat(),
+	)
 
 	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopSignals()
