@@ -1,0 +1,41 @@
+OOPS has been deployed!
+
+1. Access the Web UI:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- else if .Values.proxy.enabled }}
+{{- if contains "NodePort" .Values.proxy.service.type }}
+  export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "oops.proxyName" . }})
+  export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
+  echo "http://$NODE_IP:$NODE_PORT"
+{{- else if contains "LoadBalancer" .Values.proxy.service.type }}
+  NOTE: It may take a few minutes for the LoadBalancer IP to be available.
+  kubectl get --namespace {{ .Release.Namespace }} svc -w {{ include "oops.proxyName" . }}
+{{- else }}
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "oops.proxyName" . }} 8080:{{ .Values.proxy.service.port }}
+  Then open: http://localhost:8080
+{{- end }}
+{{- else }}
+  Proxy is disabled. Configure an Ingress or port-forward to {{ include "oops.frontendName" . }} and {{ include "oops.backendName" . }}.
+{{- end }}
+
+2. Sign in:
+  Username: admin
+{{- if .Values.config.existingSecret }}
+  Password: (configured in Secret {{ .Values.config.existingSecret }})
+{{- else }}
+  Password: {{ .Values.config.admin.password }}
+{{- end }}
+
+3. Connect AI Agents (MCP):
+  Generate a Personal Access Token in Settings -> Profile, then run:
+{{- if .Values.ingress.enabled }}
+{{- $firstHost := (index .Values.ingress.hosts 0).host }}
+  claude mcp add --transport http oops http{{ if .Values.ingress.tls }}s{{ end }}://{{ $firstHost }}/mcp \
+    --header "Authorization: Bearer $OOPS_TOKEN"
+{{- else }}
+  claude mcp add --transport http oops http://localhost:8080/mcp \
+    --header "Authorization: Bearer $OOPS_TOKEN"
+{{- end }}

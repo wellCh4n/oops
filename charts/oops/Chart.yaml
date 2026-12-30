@@ -1,0 +1,28 @@
+apiVersion: v2
+name: oops
+description: A Kubernetes PaaS where humans and AI Agents are equal first-class operators.
+type: application
+version: 3.0.1
+appVersion: "3.0.1"
+home: https://github.com/wellCh4n/oops
+icon: https://raw.githubusercontent.com/wellCh4n/oops/main/web/public/icon.png
+keywords:
+  - kubernetes
+  - paas
+  - mcp
+  - ai-agent
+  - ci-cd
+  - devops
+  - platform-engineering
+sources:
+  - https://github.com/wellCh4n/oops
+maintainers:
+  - name: wellCh4n
+    url: https://github.com/wellCh4n
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://github.com/wellCh4n/oops#readme
+    - name: Source
+      url: https://github.com/wellCh4n/oops

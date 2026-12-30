@@ -58,6 +58,33 @@ claude mcp add --transport http oops https://oops.example.com/mcp \
 
 ## 快速开始
 
+### 一行命令本地完整体验（k3d / kind）
+
+自动创建本地 Kubernetes 集群与本地镜像仓库，通过 Helm 部署 OOPS，并将该集群自动注册为默认环境 `local`：
+
+```bash
+./scripts/try-local.sh
+# 体验结束后一键清理：
+./scripts/try-local.sh down
+```
+
+### Kubernetes 部署（Helm）
+
+直接从 GHCR OCI Chart 仓库安装（随每次版本 Tag 自动发布），或使用仓库内 `./charts/oops`：
+
+```bash
+helm install oops oci://ghcr.io/wellch4n/charts/oops \
+  --namespace oops --create-namespace
+```
+
+端口转发访问（或在 [charts/oops/values.yaml](../charts/oops/values.yaml) 中开启 `ingress.enabled=true`）：
+
+```bash
+kubectl -n oops port-forward svc/oops 8080:80
+```
+
+### Docker Compose
+
 拉取预构建镜像（`ghcr.io/wellch4n/oops-backend:latest` 与 `ghcr.io/wellch4n/oops-frontend:latest`）并附带 MySQL 8.4：
 
 ```bash
@@ -66,7 +93,7 @@ cp docker/application.yml.example docker/application.yml
 docker compose -f docker/docker-compose.yml up -d
 ```
 
-打开 <http://localhost:8080>，使用默认管理员账号 `admin` / `admin123` 登录（可在 `application.yml` 中修改 `oops.admin.password`）。
+打开 <http://localhost:8080>，使用默认管理员账号 `admin` / `admin123` 登录（可在 `application.yml` 中修改 `oops.admin.password`，或在 Helm 中通过 `--set config.admin.password=...` 覆盖）。
 
 <details>
 <summary>其他部署方式（本地构建 Docker 镜像 / 从源码运行）</summary>
