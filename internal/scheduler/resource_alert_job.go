@@ -233,6 +233,25 @@ func (j *ResourceAlertScanJob) Scan(ctx context.Context) {
 		}
 	}
 	for _, ev := range events {
+		if ev.Type == service.AlertFiring {
+			slog.Warn("Resource alert firing",
+				"namespace", ev.Namespace,
+				"app", ev.ApplicationName,
+				"env", ev.Environment,
+				"metric", ev.Metric,
+				"thresholdPercent", ev.ThresholdPercent,
+				"sustainedMinutes", ev.SustainedMinutes,
+				"pods", ev.OffendingPods,
+			)
+		} else {
+			slog.Info("Resource alert resolved",
+				"namespace", ev.Namespace,
+				"app", ev.ApplicationName,
+				"env", ev.Environment,
+				"metric", ev.Metric,
+				"thresholdPercent", ev.ThresholdPercent,
+			)
+		}
 		j.notifier.PublishApplicationAlert(ev)
 	}
 }

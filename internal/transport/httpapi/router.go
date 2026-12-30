@@ -73,6 +73,7 @@ func NewRouter(deps Deps) http.Handler {
 
 	r := chi.NewRouter()
 	r.Use(corsMiddleware)
+	r.Use(requestLoggingMiddleware)
 
 	r.Get("/api/health", h.health)
 	r.Get("/api/features", h.features)

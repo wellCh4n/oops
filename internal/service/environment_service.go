@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	"github.com/wellch4n/oops/internal/apperr"
@@ -117,6 +118,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, env *domain.
 	if err != nil {
 		return nil, err
 	}
+	slog.Info("Environment created", "env", saved.Name, "envId", saved.ID, "workNamespace", saved.WorkNamespace)
 	s.notifier.NotifyEnvironmentChanged(saved.Name)
 	return saved, nil
 }
@@ -138,6 +140,7 @@ func (s *EnvironmentService) UpdateClusterConfig(ctx context.Context, id string,
 	if _, err := s.repo.Save(ctx, existing); err != nil {
 		return err
 	}
+	slog.Info("Environment cluster config updated", "env", existing.Name, "envId", id, "workNamespace", existing.WorkNamespace)
 	s.notifier.NotifyEnvironmentChanged(existing.Name)
 	return nil
 }
@@ -155,8 +158,11 @@ func (s *EnvironmentService) UpdateCredentialConfig(ctx context.Context, id stri
 	if err := s.syncSecrets(ctx, existing); err != nil {
 		return err
 	}
-	_, err = s.repo.Save(ctx, existing)
-	return err
+	if _, err = s.repo.Save(ctx, existing); err != nil {
+		return err
+	}
+	slog.Info("Environment credentials updated", "env", existing.Name, "envId", id)
+	return nil
 }
 
 func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string) error {
@@ -178,6 +184,7 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string) e
 	if err := s.repo.DeleteByID(ctx, id); err != nil {
 		return err
 	}
+	slog.Info("Environment deleted", "env", envName, "envId", id)
 	s.notifier.NotifyEnvironmentChanged(envName)
 	return nil
 }
@@ -305,6 +312,7 @@ func (s *DomainService) Create(ctx context.Context, cmd UpsertDomainCommand) (*d
 	if err != nil {
 		return nil, err
 	}
+	slog.Info("Domain created", "domainId", saved.ID, "host", saved.Host, "env", saved.Environment)
 	if saved.CertNotAfter != nil {
 		if reloaded, err := s.domains.FindByID(ctx, saved.ID); err == nil && reloaded != nil {
 			return reloaded, nil
@@ -351,6 +359,7 @@ func (s *DomainService) Update(ctx context.Context, id string, cmd UpsertDomainC
 	if err != nil {
 		return nil, err
 	}
+	slog.Info("Domain updated", "domainId", saved.ID, "host", saved.Host, "env", saved.Environment)
 	if saved.CertNotAfter != nil {
 		if reloaded, err := s.domains.FindByID(ctx, saved.ID); err == nil && reloaded != nil {
 			return reloaded, nil
@@ -360,14 +369,18 @@ func (s *DomainService) Update(ctx context.Context, id string, cmd UpsertDomainC
 }
 
 func (s *DomainService) Delete(ctx context.Context, id string) error {
-	exists, err := s.domains.ExistsByID(ctx, id)
+	d, err := s.domains.FindByID(ctx, id)
 	if err != nil {
 		return err
 	}
-	if !exists {
+	if d == nil {
 		return apperr.Newf("Domain not found: %s", id)
 	}
-	return s.domains.DeleteByID(ctx, id)
+	if err := s.domains.DeleteByID(ctx, id); err != nil {
+		return err
+	}
+	slog.Info("Domain deleted", "domainId", id, "host", d.Host, "env", d.Environment)
+	return nil
 }
 
 func (s *DomainService) requireValidEnvironment(ctx context.Context, envName string) (string, error) {

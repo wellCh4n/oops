@@ -2,7 +2,7 @@ package feishu
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"strings"
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
@@ -48,10 +48,10 @@ func (c *EventClient) Start(ctx context.Context) {
 	}
 	go func() {
 		if err := c.client.Start(ctx); err != nil {
-			log.Printf("Feishu event long connection failed to start, resignation events will not arrive: %v", err)
+			slog.Warn("Feishu event long connection failed to start, resignation events will not arrive", "error", err)
 			return
 		}
-		log.Printf("Feishu event long connection established, syncing user deactivation")
+		slog.Info("Feishu event long connection established, syncing user deactivation")
 	}()
 }
 
@@ -67,14 +67,14 @@ func (c *EventClient) onUserDeleted(event *larkcontact.P2UserDeletedV3) {
 		deleted = event.Event.Object
 	}
 	if deleted == nil || deleted.UserId == nil || strings.TrimSpace(*deleted.UserId) == "" {
-		log.Printf("Feishu user deletion event carries no user id, ignoring")
+		slog.Warn("Feishu user deletion event carries no user id, ignoring")
 		return
 	}
 	name := ""
 	if deleted.Name != nil {
 		name = *deleted.Name
 	}
-	log.Printf("Feishu reported user %s (%s) as removed from the organisation", *deleted.UserId, name)
+	slog.Info("Feishu reported user removed from the organisation", "providerUserId", *deleted.UserId, "name", name)
 	if c.handler == nil {
 		return
 	}

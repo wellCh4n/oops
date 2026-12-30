@@ -194,7 +194,7 @@ func unstick(ctx context.Context, c *ClientBundle, ns, name string, minOrdinal i
 	api := c.Kube.CoreV1().Pods(ns)
 	list, e := api.List(ctx, appOptions(name))
 	if e != nil {
-		slog.Warn("Cannot list rollout pods", "error", e)
+		slog.Warn("Cannot list rollout pods", "namespace", ns, "app", name, "error", e)
 		return
 	}
 	for i := range list.Items {
@@ -208,7 +208,9 @@ func unstick(ctx context.Context, c *ClientBundle, ns, name string, minOrdinal i
 			opts.Preconditions = &meta.Preconditions{UID: &p.UID}
 		}
 		if err := ignoreMissing(api.Delete(ctx, p.Name, opts)); err != nil {
-			slog.Warn("Cannot delete rollout-blocking pod", "pod", p.Name, "error", err)
+			slog.Warn("Cannot delete rollout-blocking pod", "namespace", ns, "app", name, "pod", p.Name, "error", err)
+		} else {
+			slog.Info("Deleted rollout-blocking unready pod", "namespace", ns, "app", name, "pod", p.Name, "minOrdinal", minOrdinal)
 		}
 	}
 }

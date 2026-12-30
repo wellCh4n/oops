@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -78,4 +79,16 @@ oops:
 	assert.Equal(t, "http://custom-s3:9000", cfg.Oops.ObjectStorage.Endpoint)
 	assert.Equal(t, "default-bucket", cfg.Oops.ObjectStorage.Bucket)
 	assert.NoError(t, cfg.ValidatePipelineCache())
+}
+
+func TestLoggingConfigParsing(t *testing.T) {
+	assert.Equal(t, slog.LevelInfo, Defaults().Logging.SlogLevel())
+	assert.Equal(t, "text", Defaults().Logging.ResolvedFormat())
+
+	assert.Equal(t, slog.LevelDebug, (LoggingConfig{Level: "DEBUG"}).SlogLevel())
+	assert.Equal(t, slog.LevelWarn, (LoggingConfig{Level: "warning"}).SlogLevel())
+	assert.Equal(t, slog.LevelError, (LoggingConfig{Level: "error"}).SlogLevel())
+	assert.Equal(t, slog.LevelInfo, (LoggingConfig{Level: "unknown"}).SlogLevel())
+	assert.Equal(t, "json", (LoggingConfig{Format: "JSON"}).ResolvedFormat())
+	assert.Equal(t, "text", (LoggingConfig{Format: "invalid"}).ResolvedFormat())
 }

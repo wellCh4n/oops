@@ -1,6 +1,10 @@
 server:
   port: 8080
 
+logging:
+  level: info   # debug, info, warn, error
+  format: text  # text, json
+
 database:
   # Standard go-sql-driver/mysql DSN. Timezone is handled by the driver via `loc=...`
   # (e.g. loc=Local, loc=UTC, or loc=Asia%2FShanghai).

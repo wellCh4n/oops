@@ -78,6 +78,7 @@ func (s *SandboxService) Execute(ctx context.Context, req SandboxExecutionReques
 	if err != nil {
 		return nil, err
 	}
+	slog.Info("Sandbox execution started", "env", env.Name, "image", spec.Image, "operator", callerUserID)
 	return s.gateway.Execute(ctx, env, spec)
 }
 
@@ -86,6 +87,7 @@ func (s *SandboxService) StreamExecution(ctx context.Context, req SandboxExecuti
 	if err != nil {
 		return err
 	}
+	slog.Info("Sandbox streaming execution started", "env", env.Name, "image", spec.Image, "operator", callerUserID)
 	if starter, ok := sink.(interface{ Start() }); ok {
 		starter.Start()
 	}
@@ -213,7 +215,7 @@ func (s *SandboxService) CreateInstance(ctx context.Context, req SandboxInstance
 		memLim = strings.TrimSpace(req.Memory.Limit)
 	}
 	keepalive := req.UseDefaultKeepalive == nil || *req.UseDefaultKeepalive
-	return s.gateway.CreatePersistent(ctx, env, domain.PersistentSandboxSpec{
+	inst, err := s.gateway.CreatePersistent(ctx, env, domain.PersistentSandboxSpec{
 		SandboxID:           sandboxID,
 		Name:                resolvedName,
 		Image:               image,
@@ -225,6 +227,11 @@ func (s *SandboxService) CreateInstance(ctx context.Context, req SandboxInstance
 		CreatedByUserID:     callerUserID,
 		UseDefaultKeepalive: keepalive,
 	})
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("Sandbox instance created", "sandboxId", sandboxID, "name", resolvedName, "env", env.Name, "image", image, "operator", callerUserID)
+	return inst, nil
 }
 
 func (s *SandboxService) ListInstances(ctx context.Context, envName, image string) ([]domain.SandboxInstance, error) {
@@ -280,7 +287,11 @@ func (s *SandboxService) DeleteInstance(ctx context.Context, sandboxID string) e
 	if err != nil {
 		return err
 	}
-	return s.gateway.DeletePersistent(ctx, env, sandboxID)
+	if err := s.gateway.DeletePersistent(ctx, env, sandboxID); err != nil {
+		return err
+	}
+	slog.Info("Sandbox instance deleted", "sandboxId", sandboxID, "env", env.Name)
+	return nil
 }
 
 func (s *SandboxService) ExecInstance(ctx context.Context, sandboxID string, req SandboxInstanceExecRequest) (*domain.SandboxExecutionResult, error) {

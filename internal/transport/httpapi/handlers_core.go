@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -41,10 +42,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user == nil || !h.deps.Users.CheckPassword(user, req.Password) {
+		slog.Warn("User login failed", "username", req.Username, "reason", "invalid_credentials", "remoteAddr", r.RemoteAddr)
 		writeFailure(w, "Invalid username or password")
 		return
 	}
 	if !user.Enabled {
+		slog.Warn("User login failed", "username", user.Username, "userId", user.ID, "reason", "account_disabled", "remoteAddr", r.RemoteAddr)
 		writeFailure(w, "Account is disabled")
 		return
 	}
@@ -53,6 +56,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	slog.Info("User logged in", "userId", user.ID, "username", user.Username, "role", user.Role, "remoteAddr", r.RemoteAddr)
 	writeSuccess(w, loginResponse{Token: token, ID: user.ID, Username: user.Username, Role: user.Role})
 }
 
@@ -82,11 +86,14 @@ func (h *Handler) externalCallback(w http.ResponseWriter, r *http.Request) {
 		writeError(w, apperr.New("External login is not available"))
 		return
 	}
-	token, err := h.deps.ExternalAccounts.Authenticate(r.Context(), urlParam(r, "provider"), queryString(r, "code"))
+	provider := urlParam(r, "provider")
+	token, err := h.deps.ExternalAccounts.Authenticate(r.Context(), provider, queryString(r, "code"))
 	if err != nil {
+		slog.Warn("External login failed", "provider", provider, "remoteAddr", r.RemoteAddr, "error", err)
 		writeError(w, err)
 		return
 	}
+	slog.Info("External login succeeded", "provider", provider, "remoteAddr", r.RemoteAddr)
 	writeSuccess(w, token)
 }
 

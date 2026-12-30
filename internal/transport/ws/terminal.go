@@ -126,7 +126,7 @@ func RejectTerminal(w http.ResponseWriter, r *http.Request, reason string) {
 }
 
 // ServeTerminal upgrades the HTTP request to a WebSocket and bridges it to a Kubernetes pod TTY exec session.
-func ServeTerminal(w http.ResponseWriter, r *http.Request, gw TerminalOpener, env *domain.Environment, namespace, podName, container string) {
+func ServeTerminal(w http.ResponseWriter, r *http.Request, gw TerminalOpener, env *domain.Environment, namespace, podName, container, operator string) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		slog.Debug("WebSocket upgrade failed", "error", err)
@@ -136,16 +136,45 @@ func ServeTerminal(w http.ResponseWriter, r *http.Request, gw TerminalOpener, en
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
+	envName := ""
+	if env != nil {
+		envName = env.Name
+	}
+
 	session, err := gw.Open(ctx, env, namespace, podName, container, sink)
 	if err != nil {
-		slog.Warn("Failed to open terminal session", "namespace", namespace, "pod", podName, "error", err)
+		slog.Warn("Failed to open terminal session",
+			"env", envName,
+			"namespace", namespace,
+			"pod", podName,
+			"container", container,
+			"operator", operator,
+			"error", err,
+		)
 		_ = sink.SendText("\r\nFailed to connect to terminal: " + err.Error() + "\r\n")
 		_ = sink.CloseWithError()
 		return
 	}
+	startedAt := time.Now()
+	slog.Info("Terminal session opened",
+		"env", envName,
+		"namespace", namespace,
+		"pod", podName,
+		"container", container,
+		"operator", operator,
+		"remoteAddr", r.RemoteAddr,
+	)
 	defer func() {
 		_ = session.Close()
 		_ = sink.Close()
+		slog.Info("Terminal session closed",
+			"env", envName,
+			"namespace", namespace,
+			"pod", podName,
+			"container", container,
+			"operator", operator,
+			"durationMs", time.Since(startedAt).Milliseconds(),
+		)
 	}()
 
 	// RFC 6455 WebSocket ping frame heartbeat (never send text "ping" to TTY!)

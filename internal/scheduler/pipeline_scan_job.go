@@ -276,7 +276,12 @@ func (j *PipelineScanJob) processBuildPipeline(ctx context.Context, p *domain.Pi
 
 	status, exists := statuses[p.ID]
 	if !exists {
-		slog.Warn("Build job of pipeline no longer exists in cluster", "pipelineId", p.ID)
+		slog.Warn("Build job of pipeline no longer exists in cluster",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+		)
 		j.failBuild(ctx, p, "构建任务已不存在，无法继续。")
 		return
 	}
@@ -290,10 +295,24 @@ func (j *PipelineScanJob) processBuildPipeline(ctx context.Context, p *domain.Pi
 			}
 			if updated > 0 {
 				_ = p.TransitionTo(domain.PipelineStatusBuildSucceeded)
+				slog.Info("Pipeline build succeeded, awaiting manual deploy",
+					"pipelineId", p.ID,
+					"namespace", p.Namespace,
+					"app", p.ApplicationName,
+					"env", p.Environment,
+					"artifact", p.Artifact,
+				)
 				j.notifier.PublishPipelineNotification(service.NewPipelineNotification(p, service.NotifyBuildSucceeded, "镜像构建完成，等待手动发布。"))
 			}
 			return
 		}
+		slog.Info("Pipeline build succeeded, starting automatic deploy",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+			"artifact", p.Artifact,
+		)
 		app, err := j.apps.FindAggregate(ctx, p.Namespace, p.ApplicationName)
 		if err != nil || app == nil {
 			j.failPipeline(ctx, p, fmt.Errorf("Application not found: %s/%s", p.Namespace, p.ApplicationName))
@@ -305,10 +324,21 @@ func (j *PipelineScanJob) processBuildPipeline(ctx context.Context, p *domain.Pi
 			FailedFallback: "发布任务执行失败，请查看日志。",
 			FailurePrefix:  "Deploy failed: ",
 		}); err != nil {
-			slog.Warn("Post-build deploy did not complete", "pipelineId", p.ID, "error", err)
+			slog.Warn("Post-build deploy did not complete",
+				"pipelineId", p.ID,
+				"namespace", p.Namespace,
+				"app", p.ApplicationName,
+				"env", p.Environment,
+				"error", err,
+			)
 		}
 	case domain.PipelineJobStatusFailed:
-		slog.Warn("Pipeline build failed", "pipelineId", p.ID)
+		slog.Warn("Pipeline build failed",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+		)
 		j.failBuild(ctx, p, "镜像构建失败，请查看流水线日志。")
 	}
 }
@@ -418,6 +448,13 @@ func (j *PipelineScanJob) failStuckDeploy(ctx context.Context, p *domain.Pipelin
 		if err == nil && updated > 0 {
 			p.Message = msg
 			p.Status = domain.PipelineStatusPaused
+			slog.Warn("Stuck canary adjustment timed out, reverted to PAUSED",
+				"pipelineId", p.ID,
+				"namespace", p.Namespace,
+				"app", p.ApplicationName,
+				"env", p.Environment,
+				"elapsed", time.Since(firstSeen).Round(time.Second),
+			)
 			j.notifier.PublishPipelineNotification(service.NewPipelineNotification(p, service.NotifyFailed, msg))
 		}
 		return
@@ -429,6 +466,13 @@ func (j *PipelineScanJob) failStuckDeploy(ctx context.Context, p *domain.Pipelin
 		p.Message = msg
 		p.Status = domain.PipelineStatusError
 		p.FinishedTime = &now
+		slog.Warn("Stuck deployment timed out, marked ERROR",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+			"elapsed", time.Since(firstSeen).Round(time.Second),
+		)
 		j.notifier.PublishPipelineNotification(service.NewPipelineNotification(p, service.NotifyFailed, msg))
 	}
 }
@@ -466,6 +510,14 @@ func (j *PipelineScanJob) pauseRollout(ctx context.Context, p *domain.Pipeline) 
 	if err == nil && updated > 0 {
 		p.Message = ""
 		p.Status = domain.PipelineStatusPaused
+		slog.Info("Canary rollout paused, awaiting verification",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+			"targetReplicas", p.RolloutState.TargetReplicas,
+			"totalReplicas", p.RolloutState.TotalReplicas,
+		)
 		detail := fmt.Sprintf("灰度发布已就绪（%d/%d 副本），请验证后继续调整发布进度。",
 			p.RolloutState.TargetReplicas, p.RolloutState.TotalReplicas)
 		j.notifier.PublishPipelineNotification(service.NewPipelineNotification(p, service.NotifyRolloutPaused, detail))
@@ -477,6 +529,13 @@ func (j *PipelineScanJob) pauseRolloutWithFailure(ctx context.Context, p *domain
 	if err == nil && updated > 0 {
 		p.Message = msg
 		p.Status = domain.PipelineStatusPaused
+		slog.Warn("Canary rollout paused with failure",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+			"reason", msg,
+		)
 		j.notifier.PublishPipelineNotification(service.NewPipelineNotification(p, service.NotifyFailed, msg+" 灰度已暂停，可查看日志后撤回旧版本。"))
 	}
 }
@@ -489,6 +548,13 @@ func (j *PipelineScanJob) completeAbortRollout(ctx context.Context, p *domain.Pi
 		p.Message = msg
 		p.Status = domain.PipelineStatusStopped
 		p.FinishedTime = &now
+		slog.Info("Canary rollout aborted and reverted to previous version",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+			"durationMs", pipelineDurationMs(p, now),
+		)
 		j.notifier.PublishPipelineNotification(service.NewPipelineNotification(p, service.NotifyStopped, msg))
 	}
 }
@@ -502,6 +568,14 @@ func (j *PipelineScanJob) succeedNoChangeRollout(ctx context.Context, p *domain.
 		p.Message = ""
 		p.Status = domain.PipelineStatusSucceeded
 		p.FinishedTime = &now
+		slog.Info("Pipeline succeeded with no workload change",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+			"artifact", p.Artifact,
+			"durationMs", pipelineDurationMs(p, now),
+		)
 		j.notifier.PublishPipelineNotification(service.NewPipelineNotification(p, service.NotifySucceeded, "应用已经成功发布。"))
 	}
 }
@@ -512,6 +586,14 @@ func (j *PipelineScanJob) succeedRollout(ctx context.Context, p *domain.Pipeline
 	if err == nil && updated > 0 {
 		p.Status = domain.PipelineStatusSucceeded
 		p.FinishedTime = &now
+		slog.Info("Pipeline rollout succeeded",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+			"artifact", p.Artifact,
+			"durationMs", pipelineDurationMs(p, now),
+		)
 		j.notifier.PublishPipelineNotification(service.NewPipelineNotification(p, service.NotifySucceeded, "应用已经成功发布。"))
 	}
 }
@@ -523,6 +605,15 @@ func (j *PipelineScanJob) failRollout(ctx context.Context, p *domain.Pipeline, m
 		p.Message = msg
 		p.Status = domain.PipelineStatusError
 		p.FinishedTime = &now
+		slog.Warn("Pipeline rollout failed",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+			"artifact", p.Artifact,
+			"reason", msg,
+			"durationMs", pipelineDurationMs(p, now),
+		)
 		j.notifier.PublishPipelineNotification(service.NewPipelineNotification(p, service.NotifyFailed, msg))
 	}
 }
@@ -579,4 +670,11 @@ func failureMessageOf(h *domain.DeploymentHealth) string {
 		return "新版本部署失败：" + h.FailureReason
 	}
 	return "发布生效超时，新版本未在规定时间内就绪。"
+}
+
+func pipelineDurationMs(p *domain.Pipeline, finished time.Time) int64 {
+	if p == nil || p.CreatedTime.IsZero() {
+		return 0
+	}
+	return finished.Sub(p.CreatedTime).Milliseconds()
 }

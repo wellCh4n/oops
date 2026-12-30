@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -88,14 +88,14 @@ func (t *APIServerProxyPrometheusTransport) get(ctx context.Context, env *domain
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
-		log.Printf("No monitoring backend at %s in environment %s", backendDescribe(backend), env.Name)
+		slog.Warn("No monitoring backend found", "env", env.Name, "backend", backendDescribe(backend))
 		return "", apperr.MonitoringNotAvailable()
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", t.reachFailure(env, backend, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))))
 	}
 	if len(body) == 0 {
-		log.Printf("No monitoring backend at %s in environment %s", backendDescribe(backend), env.Name)
+		slog.Warn("No monitoring backend found", "env", env.Name, "backend", backendDescribe(backend))
 		return "", apperr.MonitoringNotAvailable()
 	}
 	return string(body), nil
@@ -106,6 +106,6 @@ func (t *APIServerProxyPrometheusTransport) reachFailure(env *domain.Environment
 	if env != nil {
 		name = env.Name
 	}
-	log.Printf("Monitoring query failed for environment %s at %s: %v", name, backendDescribe(backend), cause)
+	slog.Warn("Monitoring query failed", "env", name, "backend", backendDescribe(backend), "error", cause)
 	return apperr.Wrap("Cannot reach the monitoring backend at "+backendDescribe(backend)+": "+cause.Error(), cause)
 }

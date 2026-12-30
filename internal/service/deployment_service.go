@@ -144,6 +144,17 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 		return apperr.New("Pipeline state changed concurrently, please retry")
 	}
 	_ = p.TransitionTo(domain.PipelineStatusDeploying)
+	startedAt := time.Now()
+	slog.Info("Pipeline deployment started",
+		"pipelineId", p.ID,
+		"namespace", p.Namespace,
+		"app", p.ApplicationName,
+		"env", p.Environment,
+		"artifact", p.Artifact,
+		"fromStatus", from,
+		"rolloutStrategy", p.EffectiveRolloutStrategy(),
+		"operator", p.OperatorID,
+	)
 	r.notifier.PublishPipelineNotification(NewPipelineNotification(p, NotifyDeploying, msgs.Deploying))
 
 	deployCtx, deployCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
@@ -196,6 +207,15 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 	defer finalizeCancel()
 
 	if deployErr != nil {
+		slog.Error("Pipeline deployment failed",
+			"pipelineId", p.ID,
+			"namespace", p.Namespace,
+			"app", p.ApplicationName,
+			"env", p.Environment,
+			"artifact", p.Artifact,
+			"durationMs", time.Since(startedAt).Milliseconds(),
+			"error", deployErr,
+		)
 		if rolloutState != nil && env != nil {
 			if abortState, err := rolloutState.AdvanceTo(0); err == nil {
 				if revErr := r.runtimeGW.ApplyRolloutStep(finalizeCtx, env, p.Namespace, p.ApplicationName, p.ID, abortState); revErr != nil {
@@ -238,7 +258,24 @@ func (r *ArtifactDeployRunner) Run(ctx context.Context, p *domain.Pipeline, app 
 	detail := msgs.RollingOut
 	if p.EffectiveRolloutStrategy() == domain.RolloutStrategyCanary && rolloutState == nil {
 		detail += "（当前基线不满足灰度条件，已自动转为全量发布）"
+		if p.TriggerType != domain.TriggerTypeRollback {
+			slog.Info("Canary rollout fell back to full rollout due to workload baseline",
+				"pipelineId", p.ID,
+				"namespace", p.Namespace,
+				"app", p.ApplicationName,
+				"env", p.Environment,
+			)
+		}
 	}
+	slog.Info("Pipeline entered rollout",
+		"pipelineId", p.ID,
+		"namespace", p.Namespace,
+		"app", p.ApplicationName,
+		"env", p.Environment,
+		"artifact", p.Artifact,
+		"canary", rolloutState != nil,
+		"durationMs", time.Since(startedAt).Milliseconds(),
+	)
 	r.notifier.PublishPipelineNotification(NewPipelineNotification(p, NotifyRollingOut, detail))
 	return nil
 }
@@ -388,6 +425,15 @@ func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, ap
 
 	submission, err := s.buildExecutor.Submit(submitCtx, p, app, app.BuildConfig, env)
 	if err != nil {
+		slog.Error("Failed to submit pipeline build job",
+			"pipelineId", p.ID,
+			"namespace", namespace,
+			"app", app.Name,
+			"env", env.Name,
+			"sourceType", cmd.Strategy.Type,
+			"operator", operatorUserID,
+			"error", err,
+		)
 		msg := strings.TrimSpace(err.Error())
 		if msg == "" {
 			msg = "提交构建任务失败，请查看日志。"
@@ -414,6 +460,18 @@ func (s *DeploymentService) DeployApplication(ctx context.Context, namespace, ap
 	}
 	p.Artifact = submission.Artifact
 	_ = p.TransitionTo(domain.PipelineStatusRunning)
+	slog.Info("Pipeline build started",
+		"pipelineId", p.ID,
+		"namespace", namespace,
+		"app", app.Name,
+		"env", env.Name,
+		"sourceType", p.PublishType,
+		"branch", publishCfg.Branch,
+		"deployMode", p.DeployMode,
+		"rolloutStrategy", p.EffectiveRolloutStrategy(),
+		"artifact", p.Artifact,
+		"operator", operatorUserID,
+	)
 	s.notifier.PublishPipelineNotification(NewPipelineNotification(p, NotifyCreated, "发布流程已经启动，正在构建镜像。"))
 	return submission.PipelineID, nil
 }
@@ -432,6 +490,16 @@ func (s *DeploymentService) publishImage(ctx context.Context, app *domain.Applic
 	if err != nil {
 		return "", err
 	}
+	slog.Info("Image publish pipeline created",
+		"pipelineId", p.ID,
+		"namespace", app.Namespace,
+		"app", app.Name,
+		"env", env.Name,
+		"artifact", p.Artifact,
+		"deployMode", p.DeployMode,
+		"rolloutStrategy", p.EffectiveRolloutStrategy(),
+		"operator", operatorUserID,
+	)
 	s.notifier.PublishPipelineNotification(NewPipelineNotification(p, NotifyCreated, "发布流程已经启动，镜像 "+p.Artifact+"。"))
 
 	if p.DeployMode == domain.DeployModeManual {
@@ -443,6 +511,13 @@ func (s *DeploymentService) publishImage(ctx context.Context, app *domain.Applic
 			return "", apperr.New("Pipeline state changed concurrently, please retry")
 		}
 		_ = p.TransitionTo(domain.PipelineStatusBuildSucceeded)
+		slog.Info("Image publish pipeline awaiting manual deploy",
+			"pipelineId", p.ID,
+			"namespace", app.Namespace,
+			"app", app.Name,
+			"env", env.Name,
+			"artifact", p.Artifact,
+		)
 		return p.ID, nil
 	}
 
@@ -614,6 +689,14 @@ func (s *PipelineService) DeployPipeline(ctx context.Context, namespace, appName
 	if active {
 		return apperr.New("Application is being deployed")
 	}
+	slog.Info("Manual pipeline deployment triggered",
+		"pipelineId", p.ID,
+		"namespace", namespace,
+		"app", appName,
+		"env", p.Environment,
+		"artifact", p.Artifact,
+		"operator", operatorUserID,
+	)
 	return s.deployRunner.Run(ctx, p, app, domain.PipelineStatusBuildSucceeded, DeployMessages{
 		Deploying:      "发布任务已进入部署阶段。",
 		RollingOut:     "正在等待新版本发布生效…",
@@ -656,6 +739,17 @@ func (s *PipelineService) AdjustRollout(ctx context.Context, namespace, appName,
 	defer rolloutCancel()
 
 	if err := s.runtimeGW.ApplyRolloutStep(rolloutCtx, env, namespace, appName, p.ID, nextState); err != nil {
+		slog.Error("Failed to adjust canary rollout",
+			"pipelineId", p.ID,
+			"namespace", namespace,
+			"app", appName,
+			"env", p.Environment,
+			"fromReplicas", currentState.TargetReplicas,
+			"targetReplicas", nextState.TargetReplicas,
+			"totalReplicas", nextState.TotalReplicas,
+			"operator", operatorUserID,
+			"error", err,
+		)
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cleanupCancel()
 		_, _ = s.pipelines.UpdateStatusAndMessageIfMatch(cleanupCtx, p.ID, domain.PipelineStatusDeploying, domain.PipelineStatusPaused, prevMessage, nil)
@@ -674,6 +768,18 @@ func (s *PipelineService) AdjustRollout(ctx context.Context, namespace, appName,
 	p.RolloutState = nextState
 	p.Message = ""
 	_ = p.TransitionTo(domain.PipelineStatusRollingOut)
+	slog.Info("Canary rollout adjusted",
+		"pipelineId", p.ID,
+		"namespace", namespace,
+		"app", appName,
+		"env", p.Environment,
+		"fromReplicas", currentState.TargetReplicas,
+		"targetReplicas", nextState.TargetReplicas,
+		"totalReplicas", nextState.TotalReplicas,
+		"aborting", nextState.IsAborting(),
+		"fullRollout", nextState.IsFullRollout(),
+		"operator", operatorUserID,
+	)
 
 	var detail string
 	if nextState.IsAborting() {
@@ -718,6 +824,15 @@ func (s *PipelineService) Rollback(ctx context.Context, namespace, appName, targ
 	if err != nil {
 		return "", err
 	}
+	slog.Info("Rollback pipeline created",
+		"pipelineId", rb.ID,
+		"rollbackFrom", source.ID,
+		"namespace", namespace,
+		"app", appName,
+		"env", rb.Environment,
+		"artifact", rb.Artifact,
+		"operator", operatorUserID,
+	)
 	s.notifier.PublishPipelineNotification(NewPipelineNotification(rb, NotifyCreated, "回滚任务已创建。"))
 
 	if err := s.deployRunner.Run(ctx, rb, app, domain.PipelineStatusInitialized, DeployMessages{
@@ -768,6 +883,14 @@ func (s *PipelineService) StopPipeline(ctx context.Context, namespace, appName, 
 	}
 	p.Status = domain.PipelineStatusStopped
 	p.FinishedTime = &now
+	slog.Info("Pipeline stopped by user",
+		"pipelineId", p.ID,
+		"namespace", namespace,
+		"app", appName,
+		"env", p.Environment,
+		"fromStatus", current,
+		"operator", operatorUserID,
+	)
 	s.notifier.PublishPipelineNotification(NewPipelineNotification(p, NotifyStopped, "发布任务已被手动停止。"))
 	return nil
 }
