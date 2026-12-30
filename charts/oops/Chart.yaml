@@ -20,6 +20,7 @@ maintainers:
   - name: wellCh4n
     url: https://github.com/wellCh4n
 annotations:
+  artifacthub.io/category: integration-delivery
   artifacthub.io/license: Apache-2.0
   artifacthub.io/links: |
     - name: Documentation
