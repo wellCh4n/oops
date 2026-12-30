@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -368,8 +369,6 @@ func (h *Handler) downloadPodLog(w http.ResponseWriter, r *http.Request) {
 	}
 	pod := urlParam(r, "pod")
 	fileName := pod + "_" + stampForFileName(since) + "_" + stampForFileName(until) + ".log"
-	w.Header().Set("Content-Type", "text/plain;charset=UTF-8")
-	w.Header().Set("Content-Disposition", contentDisposition(fileName))
 	var sinceTime, untilTime time.Time
 	if since != nil {
 		sinceTime = *since
@@ -377,8 +376,21 @@ func (h *Handler) downloadPodLog(w http.ResponseWriter, r *http.Request) {
 	if until != nil {
 		untilTime = *until
 	}
-	if err := h.deps.Applications.DownloadPodLog(r.Context(), urlParam(r, "namespace"), pod, queryString(r, "environment"), sinceTime, untilTime, w); err != nil {
-		writeError(w, err)
+	headers := http.Header{
+		"Content-Type":        {"text/plain;charset=UTF-8"},
+		"Content-Disposition": {contentDisposition(fileName)},
+	}
+	sw := newStreamDownloadWriter(w, headers, false)
+	if err := h.deps.Applications.DownloadPodLog(r.Context(), urlParam(r, "namespace"), pod, queryString(r, "environment"), sinceTime, untilTime, sw); err != nil {
+		if !sw.Committed() {
+			writeError(w, err)
+		} else if r.Context().Err() == nil {
+			slog.Warn("Pod log download stream interrupted", "namespace", urlParam(r, "namespace"), "pod", pod, "error", err)
+		}
+		return
+	}
+	if err := sw.Finish(); err != nil && r.Context().Err() == nil {
+		slog.Warn("Failed to finish pod log download stream", "namespace", urlParam(r, "namespace"), "pod", pod, "error", err)
 	}
 }
 

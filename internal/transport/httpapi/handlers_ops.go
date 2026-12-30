@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -169,11 +170,22 @@ func (h *Handler) writeFileDownload(w http.ResponseWriter, r *http.Request, env 
 		writeError(w, apperr.Newf("File too large: %d bytes (max %d MB)", fileSize, maxDownload/(1024*1024)))
 		return
 	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", contentDisposition(fileNameFromPath(filePath)))
-	w.Header().Set("Content-Length", strconv.FormatInt(fileSize, 10))
-	if err := h.deps.PodFiles.StreamFile(r.Context(), env, namespace, podName, container, filePath, w); err != nil {
-		writeError(w, err)
+	headers := http.Header{
+		"Content-Type":        {"application/octet-stream"},
+		"Content-Disposition": {contentDisposition(fileNameFromPath(filePath))},
+		"Content-Length":      {strconv.FormatInt(fileSize, 10)},
+	}
+	sw := newStreamDownloadWriter(w, headers, true)
+	if err := h.deps.PodFiles.StreamFile(r.Context(), env, namespace, podName, container, filePath, sw); err != nil {
+		if !sw.Committed() {
+			writeError(w, err)
+		} else if r.Context().Err() == nil {
+			slog.Warn("File download stream interrupted", "namespace", namespace, "pod", podName, "path", filePath, "error", err)
+		}
+		return
+	}
+	if err := sw.Finish(); err != nil && r.Context().Err() == nil {
+		slog.Warn("Failed to finish file download stream", "namespace", namespace, "pod", podName, "path", filePath, "error", err)
 	}
 }
 

@@ -126,3 +126,93 @@ func copyStream(dst io.Writer, src io.Reader) error {
 	_, err := io.Copy(dst, src)
 	return err
 }
+
+// streamDownloadWriter delays committing download headers until bytes are
+// actually written so pre-stream failures can still return a normal JSON error
+// envelope. When holdLastByte is true, it retains the final byte until Finish
+// is called so a reverse proxy with Connection: close (such as nginx) does not
+// see Content-Length satisfied and close the upstream connection while the
+// upstream Kubernetes exec session is still completing its exit handshake.
+type streamDownloadWriter struct {
+	w            http.ResponseWriter
+	headers      http.Header
+	holdLastByte bool
+	committed    bool
+	hasHeld      bool
+	held         [1]byte
+}
+
+func newStreamDownloadWriter(w http.ResponseWriter, headers http.Header, holdLastByte bool) *streamDownloadWriter {
+	return &streamDownloadWriter{
+		w:            w,
+		headers:      headers,
+		holdLastByte: holdLastByte,
+	}
+}
+
+func (s *streamDownloadWriter) commit() {
+	if s.committed {
+		return
+	}
+	s.committed = true
+	for k, vals := range s.headers {
+		s.w.Header().Del(k)
+		for _, v := range vals {
+			s.w.Header().Add(k, v)
+		}
+	}
+	s.w.WriteHeader(http.StatusOK)
+}
+
+func (s *streamDownloadWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if !s.holdLastByte {
+		s.commit()
+		return s.w.Write(p)
+	}
+	if !s.hasHeld {
+		if len(p) == 1 {
+			s.held[0] = p[0]
+			s.hasHeld = true
+			return 1, nil
+		}
+		s.commit()
+		n, err := s.w.Write(p[:len(p)-1])
+		if err != nil {
+			return n, err
+		}
+		s.held[0] = p[len(p)-1]
+		s.hasHeld = true
+		return len(p), nil
+	}
+	s.commit()
+	if _, err := s.w.Write(s.held[:]); err != nil {
+		return 0, err
+	}
+	s.hasHeld = false
+	if len(p) > 1 {
+		n, err := s.w.Write(p[:len(p)-1])
+		if err != nil {
+			return n, err
+		}
+	}
+	s.held[0] = p[len(p)-1]
+	s.hasHeld = true
+	return len(p), nil
+}
+
+func (s *streamDownloadWriter) Finish() error {
+	s.commit()
+	if s.hasHeld {
+		s.hasHeld = false
+		_, err := s.w.Write(s.held[:])
+		return err
+	}
+	return nil
+}
+
+func (s *streamDownloadWriter) Committed() bool {
+	return s.committed
+}
