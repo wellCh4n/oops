@@ -141,3 +141,37 @@ jobs:
       - name: Inspect image
         run: |
           docker buildx imagetools inspect ghcr.io/${{ steps.owner.outputs.owner }}/oops-${{ matrix.image }}:${{ steps.meta.outputs.version }}
+
+  helm:
+    needs: merge
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Lowercase owner
+        id: owner
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> $GITHUB_OUTPUT
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Lint and package Helm chart
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          helm lint charts/oops
+          mkdir -p /tmp/charts
+          helm package charts/oops \
+            --version "$version" \
+            --app-version "$version" \
+            --destination /tmp/charts
+
+      - name: Push Helm chart to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push /tmp/charts/oops-*.tgz "oci://ghcr.io/${{ steps.owner.outputs.owner }}/charts"

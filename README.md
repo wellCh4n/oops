@@ -58,6 +58,33 @@ Configuration snippets for **Cursor**, **Codex**, **VS Code**, and other MCP cli
 
 ## Quick Start
 
+### Try locally in 1 command (k3d / kind)
+
+Spin up a local Kubernetes cluster with a local image registry, install OOPS via Helm, and automatically register the cluster as the `local` environment:
+
+```bash
+./scripts/try-local.sh
+# Tear down when finished:
+./scripts/try-local.sh down
+```
+
+### Install on Kubernetes (Helm)
+
+Install directly from the OCI Helm chart (published to GHCR on each release tag) or from `./charts/oops`:
+
+```bash
+helm install oops oci://ghcr.io/wellch4n/charts/oops \
+  --namespace oops --create-namespace
+```
+
+Forward the proxy service (or enable `ingress.enabled=true` in [charts/oops/values.yaml](charts/oops/values.yaml)):
+
+```bash
+kubectl -n oops port-forward svc/oops 8080:80
+```
+
+### Docker Compose
+
 Pulls prebuilt images (`ghcr.io/wellch4n/oops-backend:latest` and `ghcr.io/wellch4n/oops-frontend:latest`) with a bundled MySQL 8.4 container:
 
 ```bash
@@ -66,7 +93,7 @@ cp docker/application.yml.example docker/application.yml
 docker compose -f docker/docker-compose.yml up -d
 ```
 
-Open <http://localhost:8080> and sign in with `admin` / `admin123` (override `oops.admin.password` in `application.yml`).
+Open <http://localhost:8080> and sign in with `admin` / `admin123` (override `oops.admin.password` in `application.yml` or `--set config.admin.password=...` in Helm).
 
 <details>
 <summary>Other installation options (build Docker images locally / run from source)</summary>

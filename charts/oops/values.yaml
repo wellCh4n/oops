@@ -1,0 +1,251 @@
+# Default values for OOPS.
+# This is a YAML-formatted file.
+
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullSecrets: []
+
+# Optional container timezone (TZ env var). Leave empty to use the image default.
+timezone: ""
+
+backend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/wellch4n/oops-backend
+    pullPolicy: IfNotPresent
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+  service:
+    type: ClusterIP
+    port: 8080
+  extraEnv: []
+  podAnnotations: {}
+  podSecurityContext: {}
+  securityContext: {}
+  resources: {}
+    # requests:
+    #   cpu: 100m
+    #   memory: 128Mi
+    # limits:
+    #   cpu: 500m
+    #   memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/wellch4n/oops-frontend
+    pullPolicy: IfNotPresent
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+  service:
+    type: ClusterIP
+    port: 3000
+  extraEnv: []
+  podAnnotations: {}
+  podSecurityContext: {}
+  securityContext: {}
+  resources: {}
+    # requests:
+    #   cpu: 100m
+    #   memory: 128Mi
+    # limits:
+    #   cpu: 500m
+    #   memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Internal Nginx reverse proxy that exposes UI (/), backend API (/api/),
+# OpenAPI (/openapi/), and MCP (/mcp) behind a single Service.
+# Recommended to keep enabled so port-forward and simple Ingress setups work out of the box.
+proxy:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: nginx
+    pullPolicy: IfNotPresent
+    tag: "1.27-alpine"
+  clientMaxBodySize: "50m"
+  proxyReadTimeout: "1h"
+  service:
+    type: ClusterIP
+    port: 80
+    # Optional static nodePort when service.type is NodePort (e.g. 30080)
+    nodePort: null
+  podAnnotations: {}
+  podSecurityContext: {}
+  securityContext: {}
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    # nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    # nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  hosts:
+    - host: oops.local
+  tls: []
+  #  - secretName: oops-tls
+  #    hosts:
+  #      - oops.local
+
+# Bundled MySQL 8.4 StatefulSet for quickstart and small clusters.
+# For production, consider setting mysql.enabled=false and configuring externalDatabase.dsn.
+mysql:
+  enabled: true
+  image:
+    repository: mysql
+    pullPolicy: IfNotPresent
+    tag: "8.4"
+  auth:
+    database: oops
+    username: oops
+    password: oops
+    rootPassword: root
+  service:
+    port: 3306
+  persistence:
+    enabled: true
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    size: 10Gi
+  resources: {}
+    # requests:
+    #   cpu: 250m
+    #   memory: 512Mi
+    # limits:
+    #   cpu: "1"
+    #   memory: 1Gi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# External MySQL configuration (used when mysql.enabled is false).
+externalDatabase:
+  # Standard go-sql-driver/mysql DSN, e.g.:
+  # "oops:password@tcp(mysql.example.com:3306)/oops?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local"
+  dsn: ""
+
+# Application configuration rendered to /app/config/application.yml.
+config:
+  # Optional pre-created Secret containing an `application.yml` key.
+  # When set, the chart mounts that Secret directly instead of rendering one from values below.
+  existingSecret: ""
+  existingSecretKey: "application.yml"
+
+  logging:
+    level: info   # debug, info, warn, error
+    format: text  # text, json
+
+  database:
+    maxOpenConns: 25
+    maxIdleConns: 10
+    connMaxLifetime: 30m
+
+  admin:
+    password: admin123
+
+  jwt:
+    # Minimum 32 chars. Leave empty to auto-generate and preserve across upgrades.
+    secret: ""
+    expiration: 604800000
+
+  crypto:
+    # Encryption key for stored Kubernetes cluster tokens.
+    # Leave empty to auto-generate and preserve across upgrades.
+    secretKey: ""
+
+  ingress:
+    certResolver: letsencrypt-prod
+
+  pipeline:
+    image:
+      clone: alpine/git:v2.49.0
+      zip: alpine/curl:8.17.0
+      push: quay.io/buildah/stable:v1.43.1
+      registryMirrors: {}
+      #   docker.io: docker.m.daocloud.io
+      unzipExcludes:
+        - .git/*
+        - "*/.git/*"
+        - node_modules/*
+        - "*/node_modules/*"
+        - __MACOSX
+        - __MACOSX/*
+        - "*/__MACOSX"
+        - "*/__MACOSX/*"
+        - .DS_Store
+        - "*/.DS_Store"
+    cache:
+      enabled: false
+      repository: oops-build-cache
+      ttl: 168h
+
+  metrics:
+    history:
+      intervalSeconds: 30
+      maxRangeHours: 24
+      backend:
+        namespace: monitoring
+        serviceName: prometheus-operated
+        port: 9090
+    alert:
+      enabled: false
+      cpu:
+        thresholdPercent: 95
+        sustainedMinutes: 10
+      memory:
+        thresholdPercent: 90
+        sustainedMinutes: 5
+      repeatIntervalMinutes: 30
+
+  podFilesystem:
+    maxDownloadSizeBytes: 52428800
+    maxUploadSizeBytes: 52428800
+    maxEditSizeBytes: 1048576
+
+  feishu:
+    enabled: false
+    appId: ""
+    appSecret: ""
+    redirectUri: ""
+    syncUserDeactivation: false
+
+  ide:
+    enabled: false
+    https: false
+    domain: ""
+    image: codercom/code-server:4.112.0-39
+    middlewares: []
+
+  objectStorage:
+    enabled: false
+    endpoint: ""
+    region: ""
+    bucket: ""
+    accessKey: ""
+    secretKey: ""
+    pathStyleAccess: false
+    keyPrefix: build-sources
+    assetKeyPrefix: oops-assets
+    assetBaseUrl: ""
+    uploadUrlExpirationSeconds: 900
+    downloadUrlExpirationSeconds: 1800
+    maxFileSizeBytes: 524288000
+
+  sandbox:
+    images:
+      - python:3.12-slim
+      - node:20-slim
+
+  agent:
+    prompt: ""
