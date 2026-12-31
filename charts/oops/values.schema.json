@@ -1,0 +1,930 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "OOPS Helm Chart Values",
+  "description": "Configuration schema for deploying OOPS on Kubernetes.",
+  "type": "object",
+  "definitions": {
+    "imagePullPolicy": {
+      "type": "string",
+      "description": "Kubernetes image pull policy.",
+      "enum": ["Always", "IfNotPresent", "Never"],
+      "default": "IfNotPresent"
+    },
+    "serviceType": {
+      "type": "string",
+      "description": "Kubernetes Service type.",
+      "enum": ["ClusterIP", "NodePort", "LoadBalancer"],
+      "default": "ClusterIP"
+    },
+    "envVar": {
+      "type": "object",
+      "description": "Kubernetes container environment variable.",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string"
+        },
+        "valueFrom": {
+          "type": "object"
+        }
+      }
+    },
+    "workloadCommon": {
+      "type": "object",
+      "properties": {
+        "podAnnotations": {
+          "type": "object",
+          "description": "Additional annotations to apply to pods.",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "podSecurityContext": {
+          "type": "object",
+          "description": "Pod-level securityContext.",
+          "default": {}
+        },
+        "securityContext": {
+          "type": "object",
+          "description": "Container-level securityContext.",
+          "default": {}
+        },
+        "resources": {
+          "type": "object",
+          "description": "CPU/memory resource requests and limits.",
+          "default": {}
+        },
+        "nodeSelector": {
+          "type": "object",
+          "description": "Node labels for pod assignment.",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "tolerations": {
+          "type": "array",
+          "description": "Tolerations for pod assignment.",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        },
+        "affinity": {
+          "type": "object",
+          "description": "Affinity rules for pod assignment.",
+          "default": {}
+        }
+      }
+    }
+  },
+  "properties": {
+    "nameOverride": {
+      "type": "string",
+      "title": "Name Override",
+      "description": "Partially override the chart name.",
+      "default": ""
+    },
+    "fullnameOverride": {
+      "type": "string",
+      "title": "Fullname Override",
+      "description": "Fully override the generated resource fullname.",
+      "default": ""
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "title": "Image Pull Secrets",
+      "description": "Secrets used to pull images from private registries.",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "default": []
+    },
+    "timezone": {
+      "type": "string",
+      "title": "Timezone",
+      "description": "Optional container timezone (TZ env var). Leave empty to use the image default.",
+      "default": ""
+    },
+    "backend": {
+      "type": "object",
+      "title": "Backend",
+      "description": "Go backend API, OpenAPI, and MCP server configuration.",
+      "allOf": [{ "$ref": "#/definitions/workloadCommon" }],
+      "properties": {
+        "replicaCount": {
+          "type": "integer",
+          "description": "Number of backend replicas.",
+          "minimum": 0,
+          "default": 1
+        },
+        "image": {
+          "type": "object",
+          "description": "Backend container image settings.",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1,
+              "default": "ghcr.io/wellch4n/oops-backend"
+            },
+            "pullPolicy": {
+              "$ref": "#/definitions/imagePullPolicy"
+            },
+            "tag": {
+              "type": "string",
+              "description": "Overrides the image tag whose default is the chart appVersion.",
+              "default": ""
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "description": "Backend Kubernetes Service settings.",
+          "properties": {
+            "type": {
+              "$ref": "#/definitions/serviceType"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535,
+              "default": 8080
+            }
+          }
+        },
+        "extraEnv": {
+          "type": "array",
+          "description": "Extra environment variables passed to the backend container.",
+          "items": {
+            "$ref": "#/definitions/envVar"
+          },
+          "default": []
+        }
+      }
+    },
+    "frontend": {
+      "type": "object",
+      "title": "Frontend",
+      "description": "Next.js web UI configuration.",
+      "allOf": [{ "$ref": "#/definitions/workloadCommon" }],
+      "properties": {
+        "replicaCount": {
+          "type": "integer",
+          "description": "Number of frontend replicas.",
+          "minimum": 0,
+          "default": 1
+        },
+        "image": {
+          "type": "object",
+          "description": "Frontend container image settings.",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1,
+              "default": "ghcr.io/wellch4n/oops-frontend"
+            },
+            "pullPolicy": {
+              "$ref": "#/definitions/imagePullPolicy"
+            },
+            "tag": {
+              "type": "string",
+              "description": "Overrides the image tag whose default is the chart appVersion.",
+              "default": ""
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "description": "Frontend Kubernetes Service settings.",
+          "properties": {
+            "type": {
+              "$ref": "#/definitions/serviceType"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535,
+              "default": 3000
+            }
+          }
+        },
+        "extraEnv": {
+          "type": "array",
+          "description": "Extra environment variables passed to the frontend container.",
+          "items": {
+            "$ref": "#/definitions/envVar"
+          },
+          "default": []
+        }
+      }
+    },
+    "proxy": {
+      "type": "object",
+      "title": "Reverse Proxy",
+      "description": "Internal Nginx reverse proxy exposing UI, /api/, /openapi/, and /mcp behind a single Service.",
+      "allOf": [{ "$ref": "#/definitions/workloadCommon" }],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Deploy the internal Nginx reverse proxy.",
+          "default": true
+        },
+        "replicaCount": {
+          "type": "integer",
+          "description": "Number of proxy replicas.",
+          "minimum": 0,
+          "default": 1
+        },
+        "image": {
+          "type": "object",
+          "description": "Proxy container image settings.",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1,
+              "default": "nginx"
+            },
+            "pullPolicy": {
+              "$ref": "#/definitions/imagePullPolicy"
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1,
+              "default": "1.27-alpine"
+            }
+          }
+        },
+        "clientMaxBodySize": {
+          "type": "string",
+          "description": "Nginx client_max_body_size directive.",
+          "default": "50m"
+        },
+        "proxyReadTimeout": {
+          "type": "string",
+          "description": "Nginx proxy_read_timeout directive for SSE and WebSocket connections.",
+          "default": "1h"
+        },
+        "service": {
+          "type": "object",
+          "description": "Proxy Kubernetes Service settings.",
+          "properties": {
+            "type": {
+              "$ref": "#/definitions/serviceType"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535,
+              "default": 80
+            },
+            "nodePort": {
+              "type": ["integer", "null"],
+              "description": "Optional static NodePort when service.type is NodePort (30000-32767).",
+              "minimum": 30000,
+              "maximum": 32767,
+              "default": null
+            }
+          }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "title": "Ingress",
+      "description": "Kubernetes Ingress configuration.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Create a Kubernetes Ingress resource.",
+          "default": false
+        },
+        "className": {
+          "type": "string",
+          "description": "IngressClass name.",
+          "default": ""
+        },
+        "annotations": {
+          "type": "object",
+          "description": "Annotations to add to the Ingress resource.",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "hosts": {
+          "type": "array",
+          "description": "Ingress host rules.",
+          "items": {
+            "type": "object",
+            "required": ["host"],
+            "properties": {
+              "host": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "default": [{ "host": "oops.local" }]
+        },
+        "tls": {
+          "type": "array",
+          "description": "Ingress TLS configuration.",
+          "items": {
+            "type": "object",
+            "required": ["secretName", "hosts"],
+            "properties": {
+              "secretName": {
+                "type": "string",
+                "minLength": 1
+              },
+              "hosts": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "default": []
+        }
+      }
+    },
+    "mysql": {
+      "type": "object",
+      "title": "Bundled MySQL",
+      "description": "Bundled MySQL 8.4 StatefulSet for quickstart and small clusters.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Deploy bundled MySQL StatefulSet. Set false to use externalDatabase.dsn.",
+          "default": true
+        },
+        "image": {
+          "type": "object",
+          "description": "MySQL container image settings.",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1,
+              "default": "mysql"
+            },
+            "pullPolicy": {
+              "$ref": "#/definitions/imagePullPolicy"
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1,
+              "default": "8.4"
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "description": "Bundled MySQL database and credentials.",
+          "properties": {
+            "database": {
+              "type": "string",
+              "minLength": 1,
+              "default": "oops"
+            },
+            "username": {
+              "type": "string",
+              "minLength": 1,
+              "default": "oops"
+            },
+            "password": {
+              "type": "string",
+              "minLength": 1,
+              "default": "oops"
+            },
+            "rootPassword": {
+              "type": "string",
+              "minLength": 1,
+              "default": "root"
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "description": "Bundled MySQL Service settings.",
+          "properties": {
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535,
+              "default": 3306
+            }
+          }
+        },
+        "persistence": {
+          "type": "object",
+          "description": "PersistentVolumeClaim settings for bundled MySQL.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Persist MySQL data with a PVC.",
+              "default": true
+            },
+            "storageClass": {
+              "type": ["string", "null"],
+              "description": "StorageClass name for the MySQL PVC. Leave empty for cluster default.",
+              "default": ""
+            },
+            "accessMode": {
+              "type": "string",
+              "description": "PVC access mode.",
+              "enum": [
+                "ReadWriteOnce",
+                "ReadOnlyMany",
+                "ReadWriteMany",
+                "ReadWriteOncePod"
+              ],
+              "default": "ReadWriteOnce"
+            },
+            "size": {
+              "type": "string",
+              "description": "PVC storage size (e.g. 10Gi).",
+              "minLength": 1,
+              "default": "10Gi"
+            }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "description": "CPU/memory resource requests and limits for MySQL.",
+          "default": {}
+        },
+        "nodeSelector": {
+          "type": "object",
+          "description": "Node labels for MySQL pod assignment.",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "tolerations": {
+          "type": "array",
+          "description": "Tolerations for MySQL pod assignment.",
+          "items": {
+            "type": "object"
+          },
+          "default": []
+        },
+        "affinity": {
+          "type": "object",
+          "description": "Affinity rules for MySQL pod assignment.",
+          "default": {}
+        }
+      }
+    },
+    "externalDatabase": {
+      "type": "object",
+      "title": "External Database",
+      "description": "External MySQL configuration used when mysql.enabled is false.",
+      "properties": {
+        "dsn": {
+          "type": "string",
+          "description": "Standard go-sql-driver/mysql DSN including parseTime=true&loc=...",
+          "default": ""
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "title": "Application Configuration",
+      "description": "Application configuration rendered to /app/config/application.yml.",
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "description": "Pre-created Secret containing application.yml. When set, overrides rendered config.",
+          "default": ""
+        },
+        "existingSecretKey": {
+          "type": "string",
+          "description": "Key within existingSecret holding application.yml.",
+          "minLength": 1,
+          "default": "application.yml"
+        },
+        "logging": {
+          "type": "object",
+          "description": "Structured logging settings.",
+          "properties": {
+            "level": {
+              "type": "string",
+              "description": "Backend log level.",
+              "enum": ["debug", "info", "warn", "error"],
+              "default": "info"
+            },
+            "format": {
+              "type": "string",
+              "description": "Backend log output format.",
+              "enum": ["text", "json"],
+              "default": "text"
+            }
+          }
+        },
+        "database": {
+          "type": "object",
+          "description": "Database connection pool settings.",
+          "properties": {
+            "maxOpenConns": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 25
+            },
+            "maxIdleConns": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 10
+            },
+            "connMaxLifetime": {
+              "type": "string",
+              "description": "Go duration string for maximum connection lifetime (e.g. 30m).",
+              "minLength": 1,
+              "default": "30m"
+            }
+          }
+        },
+        "admin": {
+          "type": "object",
+          "description": "Default admin bootstrap credentials.",
+          "properties": {
+            "password": {
+              "type": "string",
+              "minLength": 1,
+              "default": "admin123"
+            }
+          }
+        },
+        "jwt": {
+          "type": "object",
+          "description": "JWT authentication settings.",
+          "properties": {
+            "secret": {
+              "type": "string",
+              "description": "JWT signing key (minimum 32 chars). Leave empty to auto-generate and preserve across upgrades.",
+              "default": ""
+            },
+            "expiration": {
+              "type": "integer",
+              "description": "JWT expiration duration in milliseconds.",
+              "minimum": 1,
+              "default": 604800000
+            }
+          }
+        },
+        "crypto": {
+          "type": "object",
+          "description": "Encryption settings for stored cluster credentials.",
+          "properties": {
+            "secretKey": {
+              "type": "string",
+              "description": "AES encryption key for stored cluster tokens. Leave empty to auto-generate and preserve across upgrades.",
+              "default": ""
+            }
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "description": "Traefik ingress settings for deployed applications.",
+          "properties": {
+            "certResolver": {
+              "type": "string",
+              "description": "Traefik certificate resolver name.",
+              "default": "letsencrypt-prod"
+            }
+          }
+        },
+        "pipeline": {
+          "type": "object",
+          "description": "CI/CD build pipeline images and layer cache configuration.",
+          "properties": {
+            "image": {
+              "type": "object",
+              "description": "Images used by pipeline steps.",
+              "properties": {
+                "clone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "default": "alpine/git:v2.49.0"
+                },
+                "zip": {
+                  "type": "string",
+                  "minLength": 1,
+                  "default": "alpine/curl:8.17.0"
+                },
+                "push": {
+                  "type": "string",
+                  "minLength": 1,
+                  "default": "quay.io/buildah/stable:v1.43.1"
+                },
+                "registryMirrors": {
+                  "type": "object",
+                  "description": "Map of upstream registry host to mirror host.",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "default": {}
+                },
+                "unzipExcludes": {
+                  "type": "array",
+                  "description": "File glob patterns excluded when unpacking ZIP sources.",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "cache": {
+              "type": "object",
+              "description": "Opt-in Buildah remote registry layer cache.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "repository": {
+                  "type": "string",
+                  "minLength": 1,
+                  "default": "oops-build-cache"
+                },
+                "ttl": {
+                  "type": "string",
+                  "description": "Layer cache retention duration (e.g. 168h).",
+                  "minLength": 1,
+                  "default": "168h"
+                }
+              }
+            }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "description": "Prometheus metrics history and resource alert settings.",
+          "properties": {
+            "history": {
+              "type": "object",
+              "properties": {
+                "intervalSeconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "default": 30
+                },
+                "maxRangeHours": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "default": 24
+                },
+                "backend": {
+                  "type": "object",
+                  "description": "In-cluster Prometheus-compatible Service coordinates. Leave namespace blank to disable charts.",
+                  "properties": {
+                    "namespace": {
+                      "type": "string",
+                      "default": "monitoring"
+                    },
+                    "serviceName": {
+                      "type": "string",
+                      "default": "prometheus-operated"
+                    },
+                    "port": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535,
+                      "default": 9090
+                    }
+                  }
+                }
+              }
+            },
+            "alert": {
+              "type": "object",
+              "description": "Installation-wide resource alert thresholds.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "cpu": {
+                  "type": "object",
+                  "properties": {
+                    "thresholdPercent": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100,
+                      "default": 95
+                    },
+                    "sustainedMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "default": 10
+                    }
+                  }
+                },
+                "memory": {
+                  "type": "object",
+                  "properties": {
+                    "thresholdPercent": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100,
+                      "default": 90
+                    },
+                    "sustainedMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "default": 5
+                    }
+                  }
+                },
+                "repeatIntervalMinutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "default": 30
+                }
+              }
+            }
+          }
+        },
+        "podFilesystem": {
+          "type": "object",
+          "description": "Pod file browser size limits.",
+          "properties": {
+            "maxDownloadSizeBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 52428800
+            },
+            "maxUploadSizeBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 52428800
+            },
+            "maxEditSizeBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1048576
+            }
+          }
+        },
+        "feishu": {
+          "type": "object",
+          "description": "Feishu (Lark) OAuth and event integration.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "appId": {
+              "type": "string",
+              "default": ""
+            },
+            "appSecret": {
+              "type": "string",
+              "default": ""
+            },
+            "redirectUri": {
+              "type": "string",
+              "default": ""
+            },
+            "syncUserDeactivation": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "ide": {
+          "type": "object",
+          "description": "code-server web IDE integration.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "https": {
+              "type": "boolean",
+              "default": false
+            },
+            "domain": {
+              "type": "string",
+              "default": ""
+            },
+            "image": {
+              "type": "string",
+              "minLength": 1,
+              "default": "codercom/code-server:4.112.0-39"
+            },
+            "middlewares": {
+              "type": "array",
+              "description": "Traefik middleware names attached to IDE IngressRoutes.",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            }
+          }
+        },
+        "objectStorage": {
+          "type": "object",
+          "description": "S3-compatible object storage for ZIP uploads and static assets.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "endpoint": {
+              "type": "string",
+              "default": ""
+            },
+            "region": {
+              "type": "string",
+              "default": ""
+            },
+            "bucket": {
+              "type": "string",
+              "default": ""
+            },
+            "accessKey": {
+              "type": "string",
+              "default": ""
+            },
+            "secretKey": {
+              "type": "string",
+              "default": ""
+            },
+            "pathStyleAccess": {
+              "type": "boolean",
+              "default": false
+            },
+            "keyPrefix": {
+              "type": "string",
+              "default": "build-sources"
+            },
+            "assetKeyPrefix": {
+              "type": "string",
+              "default": "oops-assets"
+            },
+            "assetBaseUrl": {
+              "type": "string",
+              "default": ""
+            },
+            "uploadUrlExpirationSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 900
+            },
+            "downloadUrlExpirationSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1800
+            },
+            "maxFileSizeBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 524288000
+            }
+          }
+        },
+        "sandbox": {
+          "type": "object",
+          "description": "Kubernetes sandbox runtime settings.",
+          "properties": {
+            "images": {
+              "type": "array",
+              "description": "Allowlisted container images for sandboxes.",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "default": ["python:3.12-slim", "node:20-slim"]
+            }
+          }
+        },
+        "agent": {
+          "type": "object",
+          "description": "AI agent context settings.",
+          "properties": {
+            "prompt": {
+              "type": "string",
+              "description": "Free-form prompt injected into MCP instructions and the Skill CLI.",
+              "default": ""
+            }
+          }
+        }
+      }
+    }
+  }
+}
