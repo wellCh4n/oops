@@ -120,7 +120,7 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
             <div className="flex items-center p-1">
               <Link href="/" className="flex items-center gap-2 min-w-0">
                 <div className={`relative aspect-square overflow-hidden shrink-0 ${sidebarOpen ? "size-12 rounded-lg" : "size-6 rounded-md"}`}>
-                  <Image src="/icon.png" alt="Oops" fill sizes="48px" priority className="object-cover dark:[filter:url(#white-stroke)]" />
+                  <Image src="/icon.svg" alt="Oops" fill sizes="48px" priority unoptimized className="object-cover dark:[filter:url(#white-stroke)]" />
                 </div>
                 {sidebarOpen && (
                   <div className="flex flex-col gap-0.5 leading-none min-w-0">
