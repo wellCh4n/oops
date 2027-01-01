@@ -371,3 +371,16 @@ def test_the_enabled_external_login_providers_are_listed(client):
         "one button per provider")
     assert all(isinstance(item, str) for item in providers), (
         "provider entries must be plain identifier strings")
+
+
+def test_logout_clears_the_http_only_session_cookie(client):
+    """POST /api/auth/logout succeeds even unauthenticated and expires auth_token."""
+    anon = OopsClient(client.endpoint)
+    resp = anon.raw("POST", "/api/auth/logout", authenticated=False)
+    assert resp.status_code == 200, f"expected HTTP 200, got {resp.status_code}"
+    payload = resp.json()
+    assert payload.get("success") is True and payload.get("data") is True
+    set_cookie = resp.headers.get("Set-Cookie", "")
+    assert "auth_token=" in set_cookie, f"expected auth_token cookie clearing header, got {set_cookie!r}"
+    assert "HttpOnly" in set_cookie
+    assert "Max-Age=0" in set_cookie

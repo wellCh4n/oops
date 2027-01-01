@@ -403,6 +403,12 @@
   },
   {
     "method": "POST",
+    "path": "/api/auth/logout",
+    "key": "POST /api/auth/logout",
+    "controller": "NewRouter"
+  },
+  {
+    "method": "POST",
     "path": "/api/domains",
     "key": "POST /api/domains",
     "controller": "mountAPI"
