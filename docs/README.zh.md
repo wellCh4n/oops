@@ -8,7 +8,7 @@ OOPS 是一个 Kubernetes PaaS，**人和 AI Agent 都是平等的操作者**。
 [English](../README.md)
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/oops)](https://artifacthub.io/packages/search?repo=oops)
-[![React Doctor](https://www.react.doctor/share/badge?p=oops&s=80&w=1&f=1)](https://www.react.doctor/share?p=oops&s=80&w=1&f=1)
+[![React Doctor](https://www.react.doctor/share/badge?p=oops&s=100)](https://www.react.doctor/share?p=oops&s=100)
 
 ![应用列表](../snapshots/applications.png)
 
