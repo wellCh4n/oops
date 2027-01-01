@@ -1,13 +1,13 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Plus, Search, Server } from "lucide-react"
+import { Plus, Server } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { DataTable } from "@/components/ui/data-table"
 import { ContentPage } from "@/components/content-page"
 import { TableForm } from "@/components/ui/table-form"
+import { TableSearchFilter } from "@/components/table-search-filter"
 import {
   Select,
   SelectContent,
@@ -105,25 +105,13 @@ export default function DomainsPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
-                  <Search className="size-4" />
-                  {t("domains.searchLabel")}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") setAppliedSearch(search) }}
-                    placeholder={t("domains.searchPlaceholder")}
-                    className="w-56"
-                  />
-                  <Button variant="outline" onClick={() => setAppliedSearch(search)}>
-                    <Search className="size-4" />
-                    {t("common.search")}
-                  </Button>
-                </div>
-              </div>
+              <TableSearchFilter
+                label={t("domains.searchLabel")}
+                placeholder={t("domains.searchPlaceholder")}
+                value={search}
+                onChange={setSearch}
+                onSearch={() => setAppliedSearch(search)}
+              />
             </div>
             {admin && (
               <Button onClick={() => { setEditTarget(null); setFormOpen(true) }}>

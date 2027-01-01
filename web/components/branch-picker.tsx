@@ -4,6 +4,7 @@ import * as React from "react"
 import { Check, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import { getApplicationBranches, type GitBranch } from "@/lib/api/applications"
 import { useLanguage } from "@/contexts/language-context"
 
@@ -11,16 +12,48 @@ interface BranchPickerProps {
   id?: string
   value: string
   onValueChange: (value: string) => void
-  /** Called with the branch that was picked, or with the matching one once the list is loaded. */
-  onBranchResolved?: (branch: GitBranch | null) => void
-  /** Reports whether the branch list is currently being fetched. */
-  onLoadingChange?: (loading: boolean) => void
+  /** When set, renders the resolved branch's latest commit summary below the input. */
+  commitLabel?: string
   namespace: string
   applicationName: string
   env?: string
   placeholder?: string
   disabled?: boolean
   className?: string
+}
+
+type BranchKeyAction =
+  | { type: "close" }
+  | { type: "open" }
+  | { type: "highlight"; index: number }
+  | { type: "select"; index: number }
+
+function filterBranches(branches: GitBranch[], value: string) {
+  const query = value.trim().toLowerCase()
+  const exact = branches.find((branch) => branch.name.toLowerCase() === query) ?? null
+  const matches = exact
+    ? branches
+    : branches.filter((branch) => branch.name.toLowerCase().includes(query))
+  return { exact, matches }
+}
+
+function resolveBranchKeyAction(
+  key: string,
+  open: boolean,
+  highlight: number,
+  matchCount: number
+): BranchKeyAction | null {
+  if (key === "Escape") return { type: "close" }
+  if (key === "ArrowDown" || key === "ArrowUp") {
+    if (!open) return { type: "open" }
+    if (matchCount === 0) return null
+    const step = key === "ArrowDown" ? 1 : -1
+    return { type: "highlight", index: (highlight + step + matchCount) % matchCount }
+  }
+  if (key === "Enter" && open && highlight >= 0 && highlight < matchCount) {
+    return { type: "select", index: highlight }
+  }
+  return null
 }
 
 /**
@@ -32,8 +65,7 @@ export function BranchPicker({
   id,
   value,
   onValueChange,
-  onBranchResolved,
-  onLoadingChange,
+  commitLabel,
   namespace,
   applicationName,
   env,
@@ -41,10 +73,11 @@ export function BranchPicker({
   disabled = false,
   className,
 }: BranchPickerProps) {
-  const { t } = useLanguage()
   const [open, setOpen] = React.useState(false)
   const [branches, setBranches] = React.useState<GitBranch[]>([])
-  const [loading, setLoading] = React.useState(false)
+  const [activeRequestId, setActiveRequestId] = React.useState(0)
+  const [settledRequestId, setSettledRequestId] = React.useState(0)
+  const loading = activeRequestId > settledRequestId
   const [failed, setFailed] = React.useState(false)
   const [highlight, setHighlight] = React.useState(-1)
   const containerRef = React.useRef<HTMLDivElement>(null)
@@ -75,7 +108,7 @@ export function BranchPicker({
   const loadBranches = React.useCallback(async () => {
     if (!env) return
     const requestId = ++requestIdRef.current
-    setLoading(true)
+    setActiveRequestId(requestId)
     setFailed(false)
     try {
       const response = await getApplicationBranches(namespace, applicationName, env)
@@ -86,23 +119,25 @@ export function BranchPicker({
       setBranches([])
       setFailed(true)
     } finally {
-      if (requestIdRef.current === requestId) {
-        setLoading(false)
-      }
+      setSettledRequestId((prev) => Math.max(prev, requestId))
     }
   }, [namespace, applicationName, env])
+
+  const triggerInitialLoad = React.useEffectEvent(() => {
+    void loadBranches()
+  })
 
   // Load once per environment so the commit next to the input shows without opening the list.
   React.useEffect(() => {
     if (!env || disabled) return
-    void (async () => {
-      await loadBranches()
-    })()
-  }, [env, disabled, loadBranches])
-
-  React.useEffect(() => {
-    onLoadingChange?.(loading)
-  }, [loading, onLoadingChange])
+    const timer = setTimeout(() => {
+      triggerInitialLoad()
+    }, 0)
+    return () => {
+      clearTimeout(timer)
+      requestIdRef.current += 1
+    }
+  }, [env, disabled, namespace, applicationName])
 
   const openList = () => {
     if (disabled) return
@@ -112,21 +147,7 @@ export function BranchPicker({
     loadBranches()
   }
 
-  const query = value.trim().toLowerCase()
-  const exact = branches.find((branch) => branch.name.toLowerCase() === query) ?? null
-  const matches = exact
-    ? branches
-    : branches.filter((branch) => branch.name.toLowerCase().includes(query))
-
-  // Whatever is typed, tell the parent which known branch it currently names so it can show
-  // that branch's tip commit next to the input.
-  const resolvedRef = React.useRef<GitBranch | null | undefined>(undefined)
-  React.useEffect(() => {
-    if (!onBranchResolved) return
-    if (resolvedRef.current === exact) return
-    resolvedRef.current = exact
-    onBranchResolved(exact)
-  }, [exact, onBranchResolved])
+  const { exact, matches } = filterBranches(branches, value)
 
   const commit = (branch: GitBranch) => {
     onValueChange(branch.name)
@@ -135,24 +156,18 @@ export function BranchPicker({
   }
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Escape") {
+    const action = resolveBranchKeyAction(event.key, open, highlight, matches.length)
+    if (!action) return
+    if (action.type === "close") {
       setOpen(false)
-      return
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      if (!open) {
-        openList()
-        return
-      }
-      if (matches.length === 0) return
+    } else if (action.type === "open") {
+      openList()
+    } else if (action.type === "highlight") {
       event.preventDefault()
-      const step = event.key === "ArrowDown" ? 1 : -1
-      setHighlight((current) => (current + step + matches.length) % matches.length)
-      return
-    }
-    if (event.key === "Enter" && open && highlight >= 0 && highlight < matches.length) {
+      setHighlight(action.index)
+    } else {
       event.preventDefault()
-      commit(matches[highlight])
+      commit(matches[action.index])
     }
   }
 
@@ -173,49 +188,107 @@ export function BranchPicker({
         onKeyDown={handleKeyDown}
       />
       {open && (
-        <div className="absolute top-full left-0 z-50 mt-1 w-full overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
-          {loading && (
-            <div className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
-              <Loader2 className="size-3 animate-spin" />
-              {t("apps.publish.branchLoading")}
-            </div>
-          )}
-          {!loading && failed && (
-            <div className="px-3 py-2 text-sm text-muted-foreground">
-              {t("apps.publish.branchLoadError")}
-            </div>
-          )}
-          {!loading && !failed && matches.length === 0 && (
-            <div className="px-3 py-2 text-sm text-muted-foreground">
-              {t("apps.publish.branchEmpty")}
-            </div>
-          )}
-          {!loading && matches.length > 0 && (
-            <div className="max-h-60 overflow-y-auto py-1">
-              {matches.map((branch, index) => (
-                <button
-                  key={branch.name}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setHighlight(index)}
-                  onClick={() => commit(branch)}
-                  className={cn(
-                    "flex w-full cursor-pointer items-start gap-2 px-3 py-1.5 text-left text-sm",
-                    index === highlight && "bg-accent text-accent-foreground"
-                  )}
-                >
-                  <Check className={cn("mt-0.5 size-4 shrink-0", branch.name === value ? "opacity-100" : "opacity-0")} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{branch.name}</span>
-                    <BranchCommitLine branch={branch} className="block truncate text-xs text-muted-foreground" />
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+        <BranchDropdown
+          loading={loading}
+          failed={failed}
+          matches={matches}
+          value={value}
+          highlight={highlight}
+          onHighlight={setHighlight}
+          onSelect={commit}
+        />
+      )}
+      {commitLabel && (
+        <BranchCommitSummary commitLabel={commitLabel} loading={loading} exact={exact} />
+      )}
+    </div>
+  )
+}
+
+interface BranchDropdownProps {
+  loading: boolean
+  failed: boolean
+  matches: GitBranch[]
+  value: string
+  highlight: number
+  onHighlight: (index: number) => void
+  onSelect: (branch: GitBranch) => void
+}
+
+function BranchDropdown({
+  loading,
+  failed,
+  matches,
+  value,
+  highlight,
+  onHighlight,
+  onSelect,
+}: BranchDropdownProps) {
+  const { t } = useLanguage()
+
+  return (
+    <div className="absolute top-full left-0 z-50 mt-1 w-full overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
+      {loading && (
+        <div className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
+          <Loader2 className="size-3 animate-spin" />
+          {t("apps.publish.branchLoading")}
+        </div>
+      )}
+      {!loading && failed && (
+        <div className="px-3 py-2 text-sm text-muted-foreground">
+          {t("apps.publish.branchLoadError")}
+        </div>
+      )}
+      {!loading && !failed && matches.length === 0 && (
+        <div className="px-3 py-2 text-sm text-muted-foreground">
+          {t("apps.publish.branchEmpty")}
+        </div>
+      )}
+      {!loading && matches.length > 0 && (
+        <div className="max-h-60 overflow-y-auto py-1">
+          {matches.map((branch, index) => (
+            <button
+              key={branch.name}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => onHighlight(index)}
+              onClick={() => onSelect(branch)}
+              className={cn(
+                "flex w-full cursor-pointer items-start gap-2 px-3 py-1.5 text-left text-sm",
+                index === highlight && "bg-accent text-accent-foreground"
+              )}
+            >
+              <Check className={cn("mt-0.5 size-4 shrink-0", branch.name === value ? "opacity-100" : "opacity-0")} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{branch.name}</span>
+                <BranchCommitLine branch={branch} className="block truncate text-xs text-muted-foreground" />
+              </span>
+            </button>
+          ))}
         </div>
       )}
     </div>
+  )
+}
+
+interface BranchCommitSummaryProps {
+  commitLabel: string
+  loading: boolean
+  exact: GitBranch | null
+}
+
+function BranchCommitSummary({ commitLabel, loading, exact }: BranchCommitSummaryProps) {
+  return (
+    <p className="mt-2 flex h-4 min-w-0 items-center gap-1 text-xs text-muted-foreground">
+      <span className="shrink-0">{commitLabel}</span>
+      {loading ? (
+        <Skeleton className="h-3 w-64 max-w-full" />
+      ) : exact ? (
+        <BranchCommitLine branch={exact} className="truncate" />
+      ) : (
+        <span>—</span>
+      )}
+    </p>
   )
 }
 

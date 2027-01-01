@@ -24,7 +24,8 @@ export default function NodesPage() {
   const [selectedEnv, setSelectedEnv] = useState("")
   const [nodes, setNodes] = useState<NodeStatus[]>([])
   const [metricsByNode, setMetricsByNode] = useState<Record<string, NodeMetric>>({})
-  const [metricsLoading, setMetricsLoading] = useState(false)
+  const [metricsPendingCount, setMetricsPendingCount] = useState(0)
+  const metricsLoading = metricsPendingCount > 0
   const [loading, setLoading] = useState(false)
   const [pendingNode, setPendingNode] = useState<NodeStatus | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -54,7 +55,7 @@ export default function NodesPage() {
         setMetricsByNode({})
         return true
       }
-      setMetricsLoading(true)
+      setMetricsPendingCount((count) => count + 1)
       try {
         const res = await fetchNodeMetrics(selectedEnv, signal)
         if (signal?.aborted) return true
@@ -69,9 +70,7 @@ export default function NodesPage() {
         setMetricsByNode({})
         return false
       } finally {
-        if (!signal?.aborted) {
-          setMetricsLoading(false)
-        }
+        setMetricsPendingCount((count) => Math.max(0, count - 1))
       }
     },
     [selectedEnv]
@@ -105,18 +104,25 @@ export default function NodesPage() {
   )
 
   useEffect(() => {
+    let cancelled = false
     void (async () => {
       try {
         const res = await fetchEnvironments()
+        if (cancelled) return
         const envs = res.data ?? []
         setEnvironments(envs)
         if (envs.length > 0) {
           setSelectedEnv(envs[0].name)
         }
       } catch {
-        toast.error(t("nodes.fetchEnvError"))
+        if (!cancelled) {
+          toast.error(t("nodes.fetchEnvError"))
+        }
       }
     })()
+    return () => {
+      cancelled = true
+    }
   }, [t])
 
   useEffect(() => {

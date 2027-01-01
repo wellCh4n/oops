@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, ReactNode, useEffect, useState } from "react"
+import { Fragment, ReactNode, useState } from "react"
 import {
   ColumnDef,
   TableMeta,
@@ -41,19 +41,6 @@ export function DataTable<TData, TValue>({
   const { t } = useLanguage()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
 
-  useEffect(() => {
-    if (data.length > 0 && renderExpandedRow) {
-      setExpanded((prev) => {
-        const next: Record<string, boolean> = {}
-        data.forEach((item, index) => {
-          const id = getRowId ? getRowId(item) : String(index)
-          next[id] = prev[id] ?? true
-        })
-        return next
-      })
-    }
-  }, [data, getRowId, renderExpandedRow])
-
   // TanStack Table returns non-memoizable functions; React Compiler skips this component intentionally.
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
@@ -65,7 +52,7 @@ export function DataTable<TData, TValue>({
   })
 
   const toggleRow = (rowId: string) => {
-    setExpanded((prev) => ({ ...prev, [rowId]: !prev[rowId] }))
+    setExpanded((prev) => ({ ...prev, [rowId]: !(prev[rowId] ?? true) }))
   }
 
   const renderBody = () => {
@@ -87,7 +74,9 @@ export function DataTable<TData, TValue>({
         </TableRow>
       )
     }
-    return table.getRowModel().rows.map((row) => (
+    return table.getRowModel().rows.map((row) => {
+      const isExpanded = expanded[row.id] ?? true
+      return (
       <Fragment key={row.id}>
         <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
           {row.getVisibleCells().map((cell, cellIndex) => (
@@ -104,7 +93,7 @@ export function DataTable<TData, TValue>({
                     className="size-6 p-0 shrink-0 -ml-2"
                     onClick={() => toggleRow(row.id)}
                   >
-                    {expanded[row.id] ? (
+                    {isExpanded ? (
                       <ChevronUp className="size-3.5" />
                     ) : (
                       <ChevronDown className="size-3.5" />
@@ -118,7 +107,7 @@ export function DataTable<TData, TValue>({
             </TableCell>
           ))}
         </TableRow>
-        {expanded[row.id] && renderExpandedRow && (
+        {isExpanded && renderExpandedRow && (
           <TableRow>
             <TableCell colSpan={columns.length} className="p-0">
               <div className="px-4 py-3 bg-muted/30">
@@ -128,7 +117,8 @@ export function DataTable<TData, TValue>({
           </TableRow>
         )}
       </Fragment>
-    ))
+      )
+    })
   }
 
   return (

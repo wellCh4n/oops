@@ -82,7 +82,7 @@ export function TagsInput({
       )}
     >
       {values.map((value, index) => (
-        <Badge key={`${value}-${index}`} variant="secondary" className="h-5 gap-1 py-0 pr-1 font-normal">
+        <Badge key={value} variant="secondary" className="h-5 gap-1 py-0 pr-1 font-normal">
           {value}
           <button
             type="button"

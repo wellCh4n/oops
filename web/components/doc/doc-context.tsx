@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useEffect, useState, ReactNode } from "react"
+import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from "react"
 import type { CurrentUser } from "@/lib/api/auth"
 import { useCurrentUserStore } from "@/store/current-user"
 
@@ -57,8 +57,13 @@ export function DocProvider({
     ? (storeUser?.accessToken ?? null)
     : (initialUser?.accessToken ?? null)
 
+  const value = useMemo(
+    () => ({ accessToken, baseUrl, ready }),
+    [accessToken, baseUrl, ready]
+  )
+
   return (
-    <DocContext.Provider value={{ accessToken, baseUrl, ready }}>
+    <DocContext.Provider value={value}>
       {children}
     </DocContext.Provider>
   )

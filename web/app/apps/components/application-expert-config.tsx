@@ -32,6 +32,17 @@ import { ApplicationTabHandle } from "./application-tab-handle"
 import { useApplicationEditorTab } from "./use-application-editor-tab"
 import { ApplicationEditorTabSkeleton } from "./application-editor-skeleton"
 
+const DEFAULT_RESTART_CRON = "0 3 * * *"
+
+function normalizeExpertEnvironmentConfig<
+  T extends { scheduledRestartEnabled?: boolean | null; scheduledRestartCron?: string | null }
+>(config: T): T {
+  if (config.scheduledRestartEnabled && !config.scheduledRestartCron?.trim()) {
+    return { ...config, scheduledRestartCron: DEFAULT_RESTART_CRON }
+  }
+  return config
+}
+
 interface ApplicationExpertConfigProps {
   initialExpertConfig?: ApplicationExpertConfigType
   applicationName?: string
@@ -48,7 +59,7 @@ export const ApplicationExpertConfig = forwardRef<ApplicationTabHandle, Applicat
   const form = useForm<ApplicationExpertConfigFormValues>({
     resolver: zodResolver(applicationExpertConfigSchema),
     defaultValues: {
-      environmentConfigs: initialExpertConfig?.environmentConfigs ?? [],
+      environmentConfigs: (initialExpertConfig?.environmentConfigs ?? []).map(normalizeExpertEnvironmentConfig),
     },
     mode: "onChange",
   })
@@ -79,14 +90,16 @@ export const ApplicationExpertConfig = forwardRef<ApplicationTabHandle, Applicat
     const currentConfigs = form.getValues("environmentConfigs") || []
     const newConfigs = envs.map((env) => {
       const existing = currentConfigs.find((c) => c.environment === env.environment)
-      return existing || {
-        environment: env.environment,
-        serviceAccountName: "",
-        priority: "NORMAL",
-        scheduledRestartEnabled: false,
-        scheduledRestartCron: "",
-        nodeNames: [],
-      }
+      return existing
+        ? normalizeExpertEnvironmentConfig(existing)
+        : {
+            environment: env.environment,
+            serviceAccountName: "",
+            priority: "NORMAL",
+            scheduledRestartEnabled: false,
+            scheduledRestartCron: "",
+            nodeNames: [],
+          }
     })
     replace(newConfigs)
     form.reset({ environmentConfigs: newConfigs })
@@ -104,6 +117,15 @@ export const ApplicationExpertConfig = forwardRef<ApplicationTabHandle, Applicat
   async function submitForm(data: ApplicationExpertConfigFormValues) {
     if (!applicationName || !namespace) {
       toast.error(t("apps.expertConfig.noAppInfo"))
+      return false
+    }
+
+    const invalidCronConfig = data.environmentConfigs.find(
+      (config) => config.scheduledRestartEnabled && !config.scheduledRestartCron?.trim()
+    )
+    if (invalidCronConfig) {
+      setActiveTab(invalidCronConfig.environment)
+      toast.error(t("apps.expertConfig.scheduledRestartCronInvalid"))
       return false
     }
 
@@ -202,12 +224,15 @@ interface SingleExpertEnvironmentConfigProps {
 }
 
 function SingleExpertEnvironmentConfig({ index, namespace, environment }: SingleExpertEnvironmentConfigProps) {
-  const { control } = useFormContext<ApplicationExpertConfigFormValues>()
+  const { control, getValues, setValue } = useFormContext<ApplicationExpertConfigFormValues>()
   const { t, locale } = useLanguage()
   const [serviceAccounts, setServiceAccounts] = useState<string[]>([])
-  const [saLoading, setSaLoading] = useState(false)
+  const [loadedSaKey, setLoadedSaKey] = useState<string | null>(null)
+  const saKey = namespace && environment ? `${namespace}/${environment}` : null
+  const saLoading = Boolean(saKey && loadedSaKey !== saKey)
   const [nodes, setNodes] = useState<NodeStatus[]>([])
-  const [nodesLoading, setNodesLoading] = useState(false)
+  const [loadedNodesEnv, setLoadedNodesEnv] = useState<string | null>(null)
+  const nodesLoading = Boolean(environment && loadedNodesEnv !== environment)
 
   const restartEnabled = useWatch({ control, name: `environmentConfigs.${index}.scheduledRestartEnabled` })
   const restartCron = useWatch({ control, name: `environmentConfigs.${index}.scheduledRestartCron` })
@@ -215,35 +240,33 @@ function SingleExpertEnvironmentConfig({ index, namespace, environment }: Single
   const [cronInvalid, setCronInvalid] = useState(false)
 
   useEffect(() => {
-    if (!namespace || !environment) return
+    if (!namespace || !environment || !saKey) return
     let cancelled = false
     const load = async () => {
-      setSaLoading(true)
       try {
         const res = await fetchServiceAccounts(namespace, environment)
         if (!cancelled) setServiceAccounts(res.data ?? [])
       } catch {
         if (!cancelled) setServiceAccounts([])
       } finally {
-        if (!cancelled) setSaLoading(false)
+        if (!cancelled) setLoadedSaKey(saKey)
       }
     }
     load()
     return () => { cancelled = true }
-  }, [namespace, environment])
+  }, [namespace, environment, saKey])
 
   useEffect(() => {
     if (!environment) return
     let cancelled = false
     const load = async () => {
-      setNodesLoading(true)
       try {
         const res = await fetchNodes(environment)
         if (!cancelled) setNodes(res.data ?? [])
       } catch {
         if (!cancelled) setNodes([])
       } finally {
-        if (!cancelled) setNodesLoading(false)
+        if (!cancelled) setLoadedNodesEnv(environment)
       }
     }
     load()
@@ -379,7 +402,12 @@ function SingleExpertEnvironmentConfig({ index, namespace, environment }: Single
               <FormControl>
                 <Switch
                   checked={!!field.value}
-                  onCheckedChange={field.onChange}
+                  onCheckedChange={(checked) => {
+                    field.onChange(checked)
+                    if (checked && !getValues(`environmentConfigs.${index}.scheduledRestartCron`)?.trim()) {
+                      setValue(`environmentConfigs.${index}.scheduledRestartCron`, DEFAULT_RESTART_CRON, { shouldDirty: true })
+                    }
+                  }}
                   className="cursor-pointer"
                   aria-label={t("apps.expertConfig.scheduledRestart")}
                 />

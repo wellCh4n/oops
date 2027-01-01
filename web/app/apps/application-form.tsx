@@ -65,6 +65,116 @@ const VALID_TABS = new Set<ApplicationTab>([
 ])
 
 
+function resolveApplicationTab(rawTab: string | null): ApplicationTab {
+  return rawTab && VALID_TABS.has(rawTab as ApplicationTab)
+    ? rawTab as ApplicationTab
+    : DEFAULT_TAB
+}
+
+function canViewDangerZone(loading: boolean | undefined, owner: string | undefined): boolean {
+  if (loading) {
+    return false
+  }
+  return isAdmin() || (!!owner && owner === getUserId())
+}
+
+function ApplicationTabsHeader({
+  loading,
+  canSeeDangerZone,
+  t,
+}: {
+  loading?: boolean
+  canSeeDangerZone: boolean
+  t: (key: string) => string
+}) {
+  if (loading) {
+    return (
+      <TabsList>
+        <Skeleton className="h-7 w-16 rounded-sm mx-1" />
+        <Skeleton className="h-7 w-20 rounded-sm mx-1" />
+        <Skeleton className="h-7 w-20 rounded-sm mx-1" />
+        <Skeleton className="h-7 w-20 rounded-sm mx-1" />
+        <Skeleton className="h-7 w-20 rounded-sm mx-1" />
+        <Skeleton className="h-7 w-20 rounded-sm mx-1" />
+        <Skeleton className="h-7 w-20 rounded-sm mx-1" />
+      </TabsList>
+    )
+  }
+
+  return (
+    <TabsList>
+      <TabsTrigger value="app-info" className="px-6 cursor-pointer">{t("apps.tab.appInfo")}</TabsTrigger>
+      <TabsTrigger value="build-config" className="px-6 cursor-pointer">{t("apps.tab.buildConfig")}</TabsTrigger>
+      <TabsTrigger value="service-info" className="px-6 cursor-pointer">{t("apps.tab.serviceConfig")}</TabsTrigger>
+      <TabsTrigger value="runtime-spec" className="px-6 cursor-pointer">{t("apps.tab.runtimeSpec")}</TabsTrigger>
+      <TabsTrigger value="config-info" className="px-6 cursor-pointer">{t("apps.tab.configMgmt")}</TabsTrigger>
+      <TabsTrigger value="expert-config" className="px-6 cursor-pointer">{t("apps.tab.expertConfig")}</TabsTrigger>
+      {canSeeDangerZone && (
+        <TabsTrigger value="danger-zone" className="px-6 cursor-pointer data-active:bg-destructive data-active:text-white dark:data-active:border-destructive">{t("apps.tab.dangerZone")}</TabsTrigger>
+      )}
+    </TabsList>
+  )
+}
+
+function ApplicationTabPanel({
+  value,
+  loading,
+  children,
+}: {
+  value: ApplicationTab
+  loading?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <TabsContent value={value}>
+      {loading ? <ApplicationEditorTabSkeleton /> : children}
+    </TabsContent>
+  )
+}
+
+function UnsavedChangesDialog({
+  open,
+  savingBeforeLeave,
+  onCancel,
+  onDiscard,
+  onSave,
+  t,
+}: {
+  open: boolean
+  savingBeforeLeave: boolean
+  onCancel: () => void
+  onDiscard: () => void
+  onSave: () => void
+  t: (key: string) => string
+}) {
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !savingBeforeLeave) {
+          onCancel()
+        }
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("apps.unsaved.title")}</AlertDialogTitle>
+          <AlertDialogDescription>{t("apps.unsaved.desc")}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={savingBeforeLeave}>{t("common.cancel")}</AlertDialogCancel>
+          <Button type="button" variant="outline" onClick={onDiscard} disabled={savingBeforeLeave}>
+            {t("apps.unsaved.discard")}
+          </Button>
+          <Button type="button" onClick={onSave} disabled={savingBeforeLeave}>
+            {savingBeforeLeave ? t("common.saving") : t("common.save")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 export function ApplicationForm(props: ApplicationFormProps) {
   return (
     <Suspense fallback={null}>
@@ -84,17 +194,12 @@ function ApplicationFormContent({
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const rawTab = searchParams.get("tab")
-  const currentTab = rawTab && VALID_TABS.has(rawTab as ApplicationTab)
-    ? rawTab as ApplicationTab
-    : DEFAULT_TAB
+  const currentTab = resolveApplicationTab(searchParams.get("tab"))
   const { t } = useLanguage()
 
-  const canSeeDangerZone = !loading && (
-    isAdmin() || (!!initialData?.owner && initialData.owner === getUserId())
-  )
+  const canSeeDangerZone = canViewDangerZone(loading, initialData?.owner)
 
-  const [pendingTab, setPendingTab] = useState<ApplicationTab | null>(null)
+  const pendingTabRef = useRef<ApplicationTab | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [savingBeforeLeave, setSavingBeforeLeave] = useState(false)
   const [formStateOverrides, setFormStateOverrides] = useState<Partial<ApplicationFormState>>({})
@@ -152,23 +257,19 @@ function ApplicationFormContent({
   }, [loading, canSeeDangerZone])
 
   const resetPendingNavigation = () => {
-    setPendingTab(null)
+    pendingTabRef.current = null
     setConfirmOpen(false)
   }
 
   const handleTabChange = (value: string) => {
-    if (!VALID_TABS.has(value as ApplicationTab)) {
+    if (!VALID_TABS.has(value as ApplicationTab) || value === currentTab) {
       return
     }
 
     const nextTab = value as ApplicationTab
-    if (value === currentTab) {
-      return
-    }
-
     const currentTabHandle = tabHandles[currentTab]?.current
     if (currentTabHandle?.hasUnsavedChanges()) {
-      setPendingTab(nextTab)
+      pendingTabRef.current = nextTab
       setConfirmOpen(true)
       return
     }
@@ -177,31 +278,35 @@ function ApplicationFormContent({
   }
 
   const handleDiscardAndLeave = () => {
-    if (!pendingTab) {
+    const nextTab = pendingTabRef.current
+    if (!nextTab) {
       return
     }
 
-    const nextTab = pendingTab
     resetPendingNavigation()
     navigateToTab(nextTab)
   }
 
   const handleSaveAndLeave = async () => {
     const currentTabHandle = tabHandles[currentTab]?.current
-    if (!currentTabHandle || !pendingTab) {
+    const nextTab = pendingTabRef.current
+    if (!currentTabHandle || !nextTab) {
       resetPendingNavigation()
       return
     }
 
     setSavingBeforeLeave(true)
-    const saved = await currentTabHandle.save()
-    setSavingBeforeLeave(false)
+    let saved = false
+    try {
+      saved = await currentTabHandle.save()
+    } finally {
+      setSavingBeforeLeave(false)
+    }
 
     if (!saved) {
       return
     }
 
-    const nextTab = pendingTab
     resetPendingNavigation()
     navigateToTab(nextTab)
   }
@@ -210,99 +315,65 @@ function ApplicationFormContent({
     <div className="space-y-6 w-full">
       <Tabs value={currentTab} onValueChange={handleTabChange} className="w-full">
         <div className="flex items-center justify-between">
-          {loading ? (
-            <TabsList>
-              <Skeleton className="h-7 w-16 rounded-sm mx-1" />
-              <Skeleton className="h-7 w-20 rounded-sm mx-1" />
-              <Skeleton className="h-7 w-20 rounded-sm mx-1" />
-              <Skeleton className="h-7 w-20 rounded-sm mx-1" />
-              <Skeleton className="h-7 w-20 rounded-sm mx-1" />
-              <Skeleton className="h-7 w-20 rounded-sm mx-1" />
-              <Skeleton className="h-7 w-20 rounded-sm mx-1" />
-            </TabsList>
-          ) : (
-            <TabsList>
-              <TabsTrigger value="app-info" className="px-6 cursor-pointer">{t("apps.tab.appInfo")}</TabsTrigger>
-              <TabsTrigger value="build-config" className="px-6 cursor-pointer">{t("apps.tab.buildConfig")}</TabsTrigger>
-              <TabsTrigger value="service-info" className="px-6 cursor-pointer">{t("apps.tab.serviceConfig")}</TabsTrigger>
-              <TabsTrigger value="runtime-spec" className="px-6 cursor-pointer">{t("apps.tab.runtimeSpec")}</TabsTrigger>
-              <TabsTrigger value="config-info" className="px-6 cursor-pointer">{t("apps.tab.configMgmt")}</TabsTrigger>
-              <TabsTrigger value="expert-config" className="px-6 cursor-pointer">{t("apps.tab.expertConfig")}</TabsTrigger>
-              {canSeeDangerZone && (
-                <TabsTrigger value="danger-zone" className="px-6 cursor-pointer data-active:bg-destructive data-active:text-white dark:data-active:border-destructive">{t("apps.tab.dangerZone")}</TabsTrigger>
-              )}
-            </TabsList>
-          )}
+          <ApplicationTabsHeader loading={loading} canSeeDangerZone={canSeeDangerZone} t={t} />
         </div>
 
-        <TabsContent value="app-info">
-          {loading ? <ApplicationEditorTabSkeleton /> : (
-            <ApplicationBasicInfo
-              ref={basicInfoRef}
-              initialData={formState.application}
-              onSaved={(nextApplication) => updateFormState({ application: nextApplication })}
-            />
-          )}
-        </TabsContent>
+        <ApplicationTabPanel value="app-info" loading={loading}>
+          <ApplicationBasicInfo
+            ref={basicInfoRef}
+            initialData={formState.application}
+            onSaved={(nextApplication) => updateFormState({ application: nextApplication })}
+          />
+        </ApplicationTabPanel>
 
-        <TabsContent value="build-config">
-          {loading ? <ApplicationEditorTabSkeleton /> : (
-            <ApplicationBuildInfo
-              ref={buildInfoRef}
-              initialBuildConfig={formState.buildConfig}
-              applicationName={formState.application?.name}
-              namespace={formState.application?.namespace}
-              onSaved={(nextBuildConfig) => updateFormState({ buildConfig: nextBuildConfig })}
-            />
-          )}
-        </TabsContent>
+        <ApplicationTabPanel value="build-config" loading={loading}>
+          <ApplicationBuildInfo
+            ref={buildInfoRef}
+            initialBuildConfig={formState.buildConfig}
+            applicationName={formState.application?.name}
+            namespace={formState.application?.namespace}
+            onSaved={(nextBuildConfig) => updateFormState({ buildConfig: nextBuildConfig })}
+          />
+        </ApplicationTabPanel>
 
-        <TabsContent value="service-info">
-          {loading ? <ApplicationEditorTabSkeleton /> : (
-            <ApplicationServiceInfo
-              ref={serviceInfoRef}
-              initialServiceConfig={formState.serviceConfig}
-              applicationName={formState.application?.name}
-              namespace={formState.application?.namespace}
-              onSaved={(nextServiceConfig) => updateFormState({ serviceConfig: nextServiceConfig })}
-            />
-          )}
-        </TabsContent>
+        <ApplicationTabPanel value="service-info" loading={loading}>
+          <ApplicationServiceInfo
+            ref={serviceInfoRef}
+            initialServiceConfig={formState.serviceConfig}
+            applicationName={formState.application?.name}
+            namespace={formState.application?.namespace}
+            onSaved={(nextServiceConfig) => updateFormState({ serviceConfig: nextServiceConfig })}
+          />
+        </ApplicationTabPanel>
 
-        <TabsContent value="runtime-spec">
-          {loading ? <ApplicationEditorTabSkeleton /> : (
-            <ApplicationRuntimeSpec
-              ref={runtimeSpecRef}
-              initialRuntimeSpec={formState.runtimeSpec}
-              applicationId={formState.application?.id}
-              applicationName={formState.application?.name}
-              namespace={formState.application?.namespace}
-              onSaved={(nextRuntimeSpec) => updateFormState({ runtimeSpec: nextRuntimeSpec })}
-            />
-          )}
-        </TabsContent>
+        <ApplicationTabPanel value="runtime-spec" loading={loading}>
+          <ApplicationRuntimeSpec
+            ref={runtimeSpecRef}
+            initialRuntimeSpec={formState.runtimeSpec}
+            applicationId={formState.application?.id}
+            applicationName={formState.application?.name}
+            namespace={formState.application?.namespace}
+            onSaved={(nextRuntimeSpec) => updateFormState({ runtimeSpec: nextRuntimeSpec })}
+          />
+        </ApplicationTabPanel>
 
-        <TabsContent value="config-info">
-          {loading ? <ApplicationEditorTabSkeleton /> : (
-            <ApplicationConfigInfo
-              ref={configInfoRef}
-              applicationName={formState.application?.name}
-              namespace={formState.application?.namespace}
-            />
-          )}
-        </TabsContent>
+        <ApplicationTabPanel value="config-info" loading={loading}>
+          <ApplicationConfigInfo
+            ref={configInfoRef}
+            applicationName={formState.application?.name}
+            namespace={formState.application?.namespace}
+          />
+        </ApplicationTabPanel>
 
-        <TabsContent value="expert-config">
-          {loading ? <ApplicationEditorTabSkeleton /> : (
-            <ApplicationExpertConfig
-              ref={expertConfigRef}
-              initialExpertConfig={formState.expertConfig}
-              applicationName={formState.application?.name}
-              namespace={formState.application?.namespace}
-              onSaved={(nextExpertConfig) => updateFormState({ expertConfig: nextExpertConfig })}
-            />
-          )}
-        </TabsContent>
+        <ApplicationTabPanel value="expert-config" loading={loading}>
+          <ApplicationExpertConfig
+            ref={expertConfigRef}
+            initialExpertConfig={formState.expertConfig}
+            applicationName={formState.application?.name}
+            namespace={formState.application?.namespace}
+            onSaved={(nextExpertConfig) => updateFormState({ expertConfig: nextExpertConfig })}
+          />
+        </ApplicationTabPanel>
 
         {canSeeDangerZone && (
           <TabsContent value="danger-zone" className="rounded-md border border-destructive/30 bg-background p-4">
@@ -314,30 +385,14 @@ function ApplicationFormContent({
         )}
       </Tabs>
 
-      <AlertDialog
+      <UnsavedChangesDialog
         open={confirmOpen}
-        onOpenChange={(open) => {
-          if (!open && !savingBeforeLeave) {
-            resetPendingNavigation()
-          }
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("apps.unsaved.title")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("apps.unsaved.desc")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={savingBeforeLeave}>{t("common.cancel")}</AlertDialogCancel>
-            <Button type="button" variant="outline" onClick={handleDiscardAndLeave} disabled={savingBeforeLeave}>
-              {t("apps.unsaved.discard")}
-            </Button>
-            <Button type="button" onClick={() => { void handleSaveAndLeave() }} disabled={savingBeforeLeave}>
-              {savingBeforeLeave ? t("common.saving") : t("common.save")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        savingBeforeLeave={savingBeforeLeave}
+        onCancel={resetPendingNavigation}
+        onDiscard={handleDiscardAndLeave}
+        onSave={() => { void handleSaveAndLeave() }}
+        t={t}
+      />
     </div>
   )
 }

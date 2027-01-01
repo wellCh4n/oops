@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react"
+import {
+  startPollingController,
+  type PollingContext,
+  type PollingController,
+} from "@/lib/polling-controller"
 
-export interface PollingContext {
-  /** True for the first run after mount, re-enable, or a `resetKey` change. */
-  isInitial: boolean
-  /** Aborted when the effect tears down, disables, or `resetKey` changes. */
-  signal: AbortSignal
-}
+export type { PollingContext }
 
 export interface UsePollingOptions {
   /** Milliseconds to wait after one run finishes before starting the next. */
@@ -54,8 +54,7 @@ export function usePolling(
 
   const taskRef = useRef(task)
   const repeatRef = useRef(repeat)
-  const cancelTimerRef = useRef<(() => void) | null>(null)
-  const resumeIfIdleRef = useRef<(() => void) | null>(null)
+  const controllerRef = useRef<PollingController | null>(null)
 
   useEffect(() => {
     taskRef.current = task
@@ -64,119 +63,31 @@ export function usePolling(
   useEffect(() => {
     repeatRef.current = repeat
     if (!repeat) {
-      cancelTimerRef.current?.()
+      controllerRef.current?.cancelTimer()
     } else {
-      resumeIfIdleRef.current?.()
+      controllerRef.current?.resumeIfIdle()
     }
   }, [repeat])
 
   useEffect(() => {
     if (!enabled) {
-      cancelTimerRef.current = null
-      resumeIfIdleRef.current = null
+      controllerRef.current = null
       return
     }
 
-    const effectiveMaxBackoffMs = maxBackoffMs ?? Math.max(intervalMs * 4, 60_000)
-    const abortController = new AbortController()
-    let disposed = false
-    let running = false
-    let hasRunInitial = false
-    let failureCount = 0
-    let timerId: ReturnType<typeof setTimeout> | null = null
-
-    const isHidden = () =>
-      pauseWhenHidden && typeof document !== "undefined" && document.visibilityState === "hidden"
-
-    const clearTimer = () => {
-      if (timerId !== null) {
-        clearTimeout(timerId)
-        timerId = null
-      }
-    }
-
-    const nextDelay = () => {
-      if (failureCount <= 0) return intervalMs
-      return Math.min(intervalMs * 2 ** failureCount, effectiveMaxBackoffMs)
-    }
-
-    const schedule = (delayMs: number) => {
-      clearTimer()
-      if (disposed || !repeatRef.current || isHidden()) return
-      timerId = setTimeout(() => {
-        timerId = null
-        void run(false)
-      }, delayMs)
-    }
-
-    const run = async (isInitial: boolean) => {
-      if (disposed || running) return
-      clearTimer()
-      running = true
-      if (isInitial) {
-        hasRunInitial = true
-      }
-      let succeeded = true
-      try {
-        const result = await taskRef.current({ isInitial, signal: abortController.signal })
-        if (result === false) {
-          succeeded = false
-        }
-      } catch {
-        succeeded = false
-      } finally {
-        running = false
-      }
-
-      if (disposed || abortController.signal.aborted) return
-
-      failureCount = succeeded ? 0 : failureCount + 1
-      if (repeatRef.current && !isHidden()) {
-        schedule(nextDelay())
-      }
-    }
-
-    cancelTimerRef.current = clearTimer
-    resumeIfIdleRef.current = () => {
-      if (disposed || running || timerId !== null || isHidden()) return
-      schedule(nextDelay())
-    }
-
-    const handleVisibilityChange = () => {
-      if (disposed) return
-      if (isHidden()) {
-        clearTimer()
-        return
-      }
-      if (running) return
-      if (immediate && !hasRunInitial) {
-        void run(true)
-      } else if (repeatRef.current) {
-        void run(false)
-      }
-    }
-
-    if (pauseWhenHidden && typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", handleVisibilityChange)
-    }
-
-    if (!isHidden()) {
-      if (immediate) {
-        void run(true)
-      } else if (repeatRef.current) {
-        schedule(intervalMs)
-      }
-    }
+    const controller = startPollingController({
+      intervalMs,
+      immediate,
+      pauseWhenHidden,
+      maxBackoffMs,
+      getRepeat: () => repeatRef.current,
+      runTask: (context) => taskRef.current(context),
+    })
+    controllerRef.current = controller
 
     return () => {
-      disposed = true
-      clearTimer()
-      abortController.abort()
-      cancelTimerRef.current = null
-      resumeIfIdleRef.current = null
-      if (pauseWhenHidden && typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleVisibilityChange)
-      }
+      controller.stop()
+      controllerRef.current = null
     }
   }, [enabled, immediate, intervalMs, maxBackoffMs, pauseWhenHidden, resetKey])
 }

@@ -55,6 +55,10 @@ export async function login(username: string, password: string): Promise<LoginRe
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, password }),
   })
+  if (!res.ok) {
+    const err = await res.json().catch(() => null) as ApiResponse<unknown> | null
+    throw new Error(err?.message || `Login failed (${res.status})`)
+  }
   const data = await res.json() as ApiResponse<LoginResult>
   if (!data.success) {
     throw new Error(data.message || "Login failed")
@@ -67,6 +71,10 @@ export async function feishuCallback(code: string): Promise<string> {
   const res = await fetch(`${API_BASE_URL}/api/auth/external/feishu/callback?code=${code}`, {
     method: "POST",
   })
+  if (!res.ok) {
+    const err = await res.json().catch(() => null) as ApiResponse<unknown> | null
+    throw new Error(err?.message || `Login failed (${res.status})`)
+  }
   const data = await res.json() as ApiResponse<string>
   if (!data.success || !data.data) {
     throw new Error(data.message || "Login failed")

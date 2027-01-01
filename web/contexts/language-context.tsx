@@ -1,6 +1,6 @@
 "use client"
 
-import React, { createContext, useContext, useState } from "react"
+import React, { createContext, useCallback, useContext, useMemo, useState } from "react"
 import { Locale, defaultLocale, translations } from "@/lib/i18n"
 
 interface LanguageContextType {
@@ -26,18 +26,20 @@ export function LanguageProvider({
     return initialLocale
   })
 
-  function setLocale(newLocale: Locale) {
+  const setLocale = useCallback((newLocale: Locale) => {
     setLocaleState(newLocale)
     localStorage.setItem("locale", newLocale)
     document.cookie = `locale=${newLocale}; path=/; max-age=31536000; samesite=lax`
-  }
+  }, [])
 
-  function t(key: string): string {
+  const t = useCallback((key: string): string => {
     return translations[locale][key] ?? key
-  }
+  }, [locale])
+
+  const value = useMemo(() => ({ locale, setLocale, t }), [locale, setLocale, t])
 
   return (
-    <LanguageContext.Provider value={{ locale, setLocale, t }}>
+    <LanguageContext.Provider value={value}>
       {children}
     </LanguageContext.Provider>
   )

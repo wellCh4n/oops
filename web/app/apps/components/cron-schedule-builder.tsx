@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useMemo, useState } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
@@ -107,31 +107,19 @@ interface CronScheduleBuilderProps {
 
 export function CronScheduleBuilder({ value, onChange, locale, t }: CronScheduleBuilderProps) {
   const [state, setState] = useState<CronState>(() => parseCron(value))
-  const lastEmitted = useRef<string | null>(null)
-
-  // On mount with a blank value, emit the default daily expression so the form holds a concrete cron.
-  useEffect(() => {
-    if (!value?.trim()) {
-      const cron = buildCron(state)
-      lastEmitted.current = cron
-      onChange(cron)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  const [syncedValue, setSyncedValue] = useState(value)
 
   // Re-sync from the outside (tab switch, form reset) when the value diverges from what we last emitted.
-  useEffect(() => {
-    if (value !== lastEmitted.current) {
-      setState(parseCron(value))
-      lastEmitted.current = value
-    }
-  }, [value])
+  if (value !== syncedValue) {
+    setSyncedValue(value)
+    setState(parseCron(value))
+  }
 
   const update = (partial: Partial<CronState>) => {
     const next = { ...state, ...partial }
     setState(next)
     const cron = buildCron(next)
-    lastEmitted.current = cron
+    setSyncedValue(cron)
     onChange(cron)
   }
 
@@ -145,8 +133,13 @@ export function CronScheduleBuilder({ value, onChange, locale, t }: CronSchedule
     update({ daysOfWeek })
   }
 
+  const weekdayFormatter = useMemo(
+    () => new Intl.DateTimeFormat(locale, { weekday: "short" }),
+    [locale]
+  )
+
   const weekdayLabel = (day: number) =>
-    new Intl.DateTimeFormat(locale, { weekday: "short" }).format(new Date(Date.UTC(2024, 0, 7 + day)))
+    weekdayFormatter.format(new Date(Date.UTC(2024, 0, 7 + day)))
 
   return (
     <div className="flex flex-col gap-3">

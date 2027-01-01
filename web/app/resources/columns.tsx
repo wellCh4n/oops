@@ -238,7 +238,7 @@ function MetricCell({
       <div className="relative h-[6px] w-full rounded-full bg-foreground/10">
         {percent != null && (
           <div
-            className="absolute inset-y-0 left-0 rounded-full bg-primary transition-all"
+            className="absolute inset-y-0 left-0 rounded-full bg-primary transition-[width]"
             style={{ width: `${clampPercent(percent)}%` }}
           />
         )}

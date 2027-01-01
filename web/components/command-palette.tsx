@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useEffectEvent, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import {
   Command,
@@ -22,13 +22,13 @@ import { AppIdentityMark } from "@/components/app-identity-mark"
 import { searchAllApplications } from "@/lib/api/applications"
 import { Activity, Rocket, Loader2, Terminal, GitBranch, LayoutGrid } from "lucide-react"
 import { useLanguage } from "@/contexts/language-context"
-import { useRecentAppStore } from "@/store/recent-app"
+import { useRecentAppStore, type RecentApp } from "@/store/recent-app"
 import { toast } from "sonner"
 
 type CommandType = "status" | "deploy" | "ide" | "pipeline" | "app" | null
 
 interface CommandOption {
-  id: string
+  id: Exclude<CommandType, null>
   name: string
   description: string
   icon: React.ReactNode
@@ -39,20 +39,8 @@ interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void
 }
 
-export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
-  const [inputValue, setInputValue] = useState("")
-  const [selectedCommand, setSelectedCommand] = useState<CommandType>(null)
-  const [applications, setApplications] = useState<Application[]>([])
-  const [loading, setLoading] = useState(false)
-  const [searchQuery, setSearchQuery] = useState("")
-  const [commandValue, setCommandValue] = useState("")
-  const router = useRouter()
-  const { t } = useLanguage()
-  const inputRef = useRef<HTMLInputElement>(null)
-  const recentApp = useRecentAppStore((state) => state.app)
-  const rememberApp = useRecentAppStore((state) => state.remember)
-
-  const commands: CommandOption[] = [
+function buildCommandOptions(t: (key: string) => string): CommandOption[] {
+  return [
     {
       id: "status",
       name: "Status",
@@ -84,33 +72,104 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
       icon: <LayoutGrid className="size-4" />,
     },
   ]
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable
+}
+
+function filterCommandItem(value: string, search: string): number {
+  const normalizedValue = value.toLowerCase()
+  const normalizedSearch = search.toLowerCase()
+  // App items are namespace/name format — already filtered server-side
+  if (normalizedValue.includes("/")) return 1
+  return normalizedValue.startsWith(normalizedSearch) ? 1 : 0
+}
+
+function getDefaultCommandValue(
+  selectedCommand: CommandType,
+  recentApp: RecentApp | null,
+  applications: Application[]
+): string {
+  if (!selectedCommand) return ""
+  if (recentApp) return `${recentApp.namespace}/${recentApp.name}`
+  if (applications.length > 0) return `${applications[0].namespace}/${applications[0].name}`
+  return ""
+}
+
+function resolveAppDestination(
+  command: Exclude<CommandType, null>,
+  app: Application,
+  t: (key: string) => string
+): { path: string } | { error: string } {
+  // Every destination is fully spelled out in its URL; the list pages take the
+  // application as a plain filter scoped to its own namespace.
+  const listQuery = `?namespace=${encodeURIComponent(app.namespace)}&app=${encodeURIComponent(app.name)}`
+
+  switch (command) {
+    case "status":
+      return { path: `/apps/${app.namespace}/${app.name}/status` }
+    case "deploy":
+      return { path: `/apps/${app.namespace}/${app.name}/publish` }
+    case "ide":
+      if (app.sourceType && app.sourceType !== "GIT") {
+        return { error: t("ide.zipUnsupported") }
+      }
+      return { path: `/ides${listQuery}` }
+    case "pipeline":
+      return { path: `/pipelines${listQuery}` }
+    case "app":
+      return { path: `/apps/${app.namespace}/${app.name}` }
+  }
+}
+
+function recentAppToApplication(recentApp: RecentApp): Application {
+  return {
+    id: `${recentApp.namespace}/${recentApp.name}`,
+    workspaceId: "",
+    name: recentApp.name,
+    description: recentApp.description,
+    namespace: recentApp.namespace,
+    ownerName: recentApp.ownerName,
+    icon: recentApp.icon,
+  }
+}
+
+export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
+  const [inputValue, setInputValue] = useState("")
+  const [selectedCommand, setSelectedCommand] = useState<CommandType>(null)
+  const [applications, setApplications] = useState<Application[]>([])
+  const [loading, setLoading] = useState(false)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [commandValue, setCommandValue] = useState("")
+  const router = useRouter()
+  const { t } = useLanguage()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const recentApp = useRecentAppStore((state) => state.app)
+  const rememberApp = useRecentAppStore((state) => state.remember)
+
+  const commands = buildCommandOptions(t)
+
+  const handleKeyDownEvent = useEffectEvent((e: KeyboardEvent) => {
+    // Open with / key, but not when typing in input/textarea
+    if (e.key === "/" && !e.metaKey && !e.ctrlKey && !isEditableTarget(e.target)) {
+      e.preventDefault()
+      onOpenChange(true)
+    }
+
+    // Close with Escape
+    if (e.key === "Escape" && open) {
+      onOpenChange(false)
+    }
+  })
 
   // Handle keyboard shortcut
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Open with / key, but not when typing in input/textarea
-      if (e.key === "/" && !e.metaKey && !e.ctrlKey) {
-        const target = e.target as HTMLElement
-        if (
-          target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable
-        ) {
-          return
-        }
-        e.preventDefault()
-        onOpenChange(true)
-      }
-
-      // Close with Escape
-      if (e.key === "Escape" && open) {
-        onOpenChange(false)
-      }
-    }
-
+    const handleKeyDown = (e: KeyboardEvent) => handleKeyDownEvent(e)
     document.addEventListener("keydown", handleKeyDown)
     return () => document.removeEventListener("keydown", handleKeyDown)
-  }, [open, onOpenChange])
+  }, [])
 
   // Focus input when opened
   useEffect(() => {
@@ -133,13 +192,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   }
 
   // Auto-select the first app when the list loads or updates
-  const firstCommandValue = !selectedCommand
-    ? ""
-    : recentApp
-      ? `${recentApp.namespace}/${recentApp.name}`
-      : applications.length > 0
-        ? `${applications[0].namespace}/${applications[0].name}`
-        : ""
+  const firstCommandValue = getDefaultCommandValue(selectedCommand, recentApp, applications)
   const commandSelectionKey = `${selectedCommand ?? ""}:${firstCommandValue}:${applications.length}`
   const [commandSelection, setCommandSelection] = useState(commandSelectionKey)
   if (commandSelectionKey !== commandSelection) {
@@ -149,16 +202,25 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     }
   }
 
+  const searchSeqRef = useRef(0)
+
   const performSearch = useCallback(async (keyword: string) => {
+    const seq = ++searchSeqRef.current
     setLoading(true)
     try {
       const res = await searchAllApplications(keyword)
-      setApplications(res.data)
+      if (searchSeqRef.current === seq) {
+        setApplications(res.data)
+      }
     } catch (error) {
       console.error("Failed to search applications:", error)
-      setApplications([])
+      if (searchSeqRef.current === seq) {
+        setApplications([])
+      }
     } finally {
-      setLoading(false)
+      if (searchSeqRef.current === seq) {
+        setLoading(false)
+      }
     }
   }, [])
 
@@ -171,29 +233,19 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
     const timer = setTimeout(() => {
       setSearchQuery(query)
-      performSearch(query)
+      void performSearch(query)
     }, 150)
 
     return () => clearTimeout(timer)
   }, [inputValue, selectedCommand, searchQuery, performSearch])
 
-  // 初始加载空搜索以显示所有应用
-  useEffect(() => {
-    if (selectedCommand && applications.length === 0 && !loading && !searchQuery) {
-      void (async () => {
-        await performSearch("")
-      })()
-    }
-  }, [selectedCommand, applications.length, loading, searchQuery, performSearch])
-
-  const handleCommandSelect = (commandId: string) => {
-    setSelectedCommand(commandId as CommandType)
+  const handleCommandSelect = (commandId: Exclude<CommandType, null>) => {
+    setSelectedCommand(commandId)
     setInputValue("")
     setSearchQuery("")
     setApplications([])
+    void performSearch("")
   }
-
-  // 过滤搜索结果，排除最近使用中的应用
 
   const handleAppSelect = (app: Application) => {
     if (!selectedCommand) return
@@ -208,240 +260,264 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
     onOpenChange(false)
 
-    // Every destination is fully spelled out in its URL; the list pages take the
-    // application as a plain filter scoped to its own namespace.
-    const listQuery = `?namespace=${encodeURIComponent(app.namespace)}&app=${encodeURIComponent(app.name)}`
-
-    switch (selectedCommand) {
-      case "status":
-        router.push(`/apps/${app.namespace}/${app.name}/status`)
-        break
-      case "deploy":
-        router.push(`/apps/${app.namespace}/${app.name}/publish`)
-        break
-      case "ide":
-        if (app.sourceType && app.sourceType !== "GIT") {
-          toast.error(t("ide.zipUnsupported"))
-          return
-        }
-        router.push(`/ides${listQuery}`)
-        break
-      case "pipeline":
-        router.push(`/pipelines${listQuery}`)
-        break
-      case "app":
-        router.push(`/apps/${app.namespace}/${app.name}`)
-        break
+    const destination = resolveAppDestination(selectedCommand, app, t)
+    if ("error" in destination) {
+      toast.error(destination.error)
+      return
     }
-  }
-
-  const handleBackToCommands = () => {
-    setSelectedCommand(null)
-    setInputValue("")
-    setApplications([])
-    setSearchQuery("")
-    setCommandValue("")
+    router.push(destination.path)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Backspace" && inputValue === "" && selectedCommand) {
       e.preventDefault()
-      handleBackToCommands()
+      setSelectedCommand(null)
+      setInputValue("")
+      setApplications([])
+      setSearchQuery("")
+      setCommandValue("")
     }
   }
 
+  const activeCommand = selectedCommand
+    ? commands.find((cmd) => cmd.id === selectedCommand) ?? null
+    : null
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent showCloseButton={false} className="p-0 gap-0 max-w-2xl overflow-hidden fixed top-[20%] translate-y-0 -translate-x-1/2">
-          <DialogTitle className="sr-only">{t("cmd.title")}</DialogTitle>
-          <DialogDescription className="sr-only">{t("cmd.description")}</DialogDescription>
-          <Command
-            className="rounded-lg border shadow-md"
-            value={commandValue}
-            onValueChange={setCommandValue}
-            filter={(value, search) => {
-              const normalizedValue = value.toLowerCase()
-              const normalizedSearch = search.toLowerCase()
-              // App items are namespace/name format — already filtered server-side
-              if (normalizedValue.includes("/")) return 1
-              return normalizedValue.startsWith(normalizedSearch) ? 1 : 0
-            }}
-          >
-            <div className="flex items-center border-b px-3">
-              {selectedCommand && (
-                <div className="flex items-center gap-1 mr-2">
-                  {(() => {
-                    const cmd = commands.find(c => c.id === selectedCommand)
-                    return cmd ? (
-                      <>
-                        <span className="text-muted-foreground">{cmd.icon}</span>
-                        <span className="text-muted-foreground text-xs font-semibold">
-                          {cmd.name}
-                        </span>
-                      </>
-                    ) : null
-                  })()}
-                </div>
-              )}
-              <CommandInput
-                ref={inputRef}
-                placeholder={
-                  selectedCommand
-                    ? t("cmd.searchAppPlaceholder")
-                    : t("cmd.placeholder")
-                }
-                value={inputValue}
-                onValueChange={setInputValue}
-                onKeyDown={handleKeyDown}
-                className="flex-1 h-12"
+      <DialogContent
+        showCloseButton={false}
+        className="p-0 gap-0 max-w-2xl overflow-hidden fixed top-[20%] translate-y-0 -translate-x-1/2"
+      >
+        <DialogTitle className="sr-only">{t("cmd.title")}</DialogTitle>
+        <DialogDescription className="sr-only">{t("cmd.description")}</DialogDescription>
+        <Command
+          className="rounded-lg border shadow-md"
+          value={commandValue}
+          onValueChange={setCommandValue}
+          filter={filterCommandItem}
+        >
+          <CommandPaletteHeader
+            inputRef={inputRef}
+            activeCommand={activeCommand}
+            inputValue={inputValue}
+            loading={loading}
+            onInputValueChange={setInputValue}
+            onKeyDown={handleKeyDown}
+          />
+          <CommandList className="max-h-[400px]">
+            {!selectedCommand ? (
+              <CommandMenuItems commands={commands} onSelect={handleCommandSelect} />
+            ) : (
+              <AppSearchResults
+                recentApp={recentApp}
+                applications={applications}
+                inputValue={inputValue}
+                searchQuery={searchQuery}
+                loading={loading}
+                onSelectApp={handleAppSelect}
               />
-              {loading && (
-                <Loader2 className="size-4 animate-spin text-muted-foreground" />
-              )}
-            </div>
-            <CommandList className="max-h-[400px]">
-              {!selectedCommand ? (
-                <>
-                  <CommandEmpty>{t("cmd.noCommands")}</CommandEmpty>
-                  <CommandGroup heading={t("cmd.availableCommands")}>
-                    {commands.map((cmd) => (
-                      <CommandItem
-                        key={cmd.id}
-                        value={cmd.id}
-                        onSelect={() => handleCommandSelect(cmd.id)}
-                        className="flex items-center gap-2 py-3 cursor-pointer"
-                      >
-                        {cmd.icon}
-                        <span className="font-medium">{cmd.name}</span>
-                        <span className="text-muted-foreground ml-2">
-                          {cmd.description}
-                        </span>
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </>
-              ) : (
-                <>
-                  {/* Recent app section - only show when input is empty */}
-                  {recentApp && !inputValue && (
-                    <CommandGroup heading={t("cmd.recent")}>
-                      <CommandItem
-                        key={`${recentApp.namespace}/${recentApp.name}`}
-                        value={`${recentApp.namespace}/${recentApp.name}`}
-                        onSelect={() =>
-                          handleAppSelect({
-                            id: `${recentApp.namespace}/${recentApp.name}`,
-                            workspaceId: "",
-                            name: recentApp.name,
-                            description: recentApp.description,
-                            namespace: recentApp.namespace,
-                            ownerName: recentApp.ownerName,
-                            icon: recentApp.icon,
-                          })
-                        }
-                        className="flex flex-col items-start gap-1 py-3 cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2 w-full">
-                          <AppIdentityMark seed={recentApp} />
-                          <span className="font-medium truncate">
-                            {recentApp.name}
-                          </span>
-                          <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-sm">
-                            {t("common.namespace")}: {recentApp.namespace}
-                          </span>
-                          {recentApp.ownerName && (
-                            <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-sm">
-                              {t("common.owner")}: {recentApp.ownerName}
-                            </span>
-                          )}
-                        </div>
-                        {recentApp.description && (
-                          <span className="text-sm text-muted-foreground truncate w-full">
-                            {recentApp.description}
-                          </span>
-                        )}
-                      </CommandItem>
-                    </CommandGroup>
-                  )}
-                  {/* Separator between recent and search results */}
-                  {recentApp && !inputValue && applications.length > 0 && (
-                    <CommandSeparator />
-                  )}
-                  {/* Search results section - only show when input matches completed search */}
-                  {applications.length > 0 && inputValue.trim() === searchQuery && (
-                    <CommandGroup
-                      heading={t("cmd.searchResults")}
-                    >
-                      {applications.filter((app) =>
-                        inputValue || !recentApp || !(app.namespace === recentApp.namespace && app.name === recentApp.name)
-                      ).map((app) => (
-                        <CommandItem
-                          key={`${app.namespace}/${app.name}`}
-                          value={`${app.namespace}/${app.name}`}
-                          onSelect={() => handleAppSelect(app)}
-                          className="flex flex-col items-start gap-1 py-3 cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2 w-full">
-                            <AppIdentityMark seed={app} />
-                            <span className="font-medium truncate">
-                              {app.name}
-                            </span>
-                            <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-sm">
-                              {t("common.namespace")}: {app.namespace}
-                            </span>
-                            {app.ownerName && (
-                              <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-sm">
-                                {t("common.owner")}: {app.ownerName}
-                              </span>
-                            )}
-                          </div>
-                          {app.description && (
-                            <span className="text-sm text-muted-foreground truncate w-full">
-                              {app.description}
-                            </span>
-                          )}
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  )}
-                  {/* Searching state */}
-                  {inputValue.trim() !== searchQuery && (
-                    <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-                      <Loader2 className="size-4 animate-spin" />
-                      {t("cmd.searching")}
-                    </div>
-                  )}
-                  {/* Empty state - only show when not loading and no results */}
-                  {inputValue.trim() === searchQuery && !loading && applications.length === 0 && (!recentApp || !!inputValue) && (
-                    <CommandEmpty>{t("cmd.noApps")}</CommandEmpty>
-                  )}
-                </>
-              )}
-            </CommandList>
-            <div className="flex items-center justify-between px-3 py-2 border-t text-xs text-muted-foreground">
-              <div className="flex items-center gap-4">
-                <span className="flex items-center gap-1">
-                  <kbd className="bg-muted px-1.5 py-0.5 rounded-sm">/</kbd>
-                  {t("cmd.toggle")}
-                </span>
-                {selectedCommand && (
-                  <span className="flex items-center gap-1">
-                    <kbd className="bg-muted px-1.5 py-0.5 rounded-sm">←</kbd>
-                    {t("cmd.back")}
-                  </span>
-                )}
-                <span className="flex items-center gap-1">
-                  <kbd className="bg-muted px-1.5 py-0.5 rounded-sm">esc</kbd>
-                  {t("cmd.close")}
-                </span>
-              </div>
-              <span className="flex items-center gap-1">
-                <kbd className="bg-muted px-1.5 py-0.5 rounded-sm">↵</kbd>
-                {t("cmd.select")}
-              </span>
-            </div>
-          </Command>
-        </DialogContent>
-      </Dialog>
+            )}
+          </CommandList>
+          <CommandPaletteFooter hasSelectedCommand={Boolean(selectedCommand)} />
+        </Command>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+interface CommandPaletteHeaderProps {
+  inputRef: React.RefObject<HTMLInputElement | null>
+  activeCommand: CommandOption | null
+  inputValue: string
+  loading: boolean
+  onInputValueChange: (value: string) => void
+  onKeyDown: (e: React.KeyboardEvent) => void
+}
+
+function CommandPaletteHeader({
+  inputRef,
+  activeCommand,
+  inputValue,
+  loading,
+  onInputValueChange,
+  onKeyDown,
+}: CommandPaletteHeaderProps) {
+  const { t } = useLanguage()
+
+  return (
+    <div className="flex items-center border-b px-3">
+      {activeCommand && (
+        <div className="flex items-center gap-1 mr-2">
+          <span className="text-muted-foreground">{activeCommand.icon}</span>
+          <span className="text-muted-foreground text-xs font-semibold">
+            {activeCommand.name}
+          </span>
+        </div>
+      )}
+      <CommandInput
+        ref={inputRef}
+        placeholder={activeCommand ? t("cmd.searchAppPlaceholder") : t("cmd.placeholder")}
+        value={inputValue}
+        onValueChange={onInputValueChange}
+        onKeyDown={onKeyDown}
+        className="flex-1 h-12"
+      />
+      {loading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+    </div>
+  )
+}
+
+interface CommandMenuItemsProps {
+  commands: CommandOption[]
+  onSelect: (commandId: Exclude<CommandType, null>) => void
+}
+
+function CommandMenuItems({ commands, onSelect }: CommandMenuItemsProps) {
+  const { t } = useLanguage()
+
+  return (
+    <>
+      <CommandEmpty>{t("cmd.noCommands")}</CommandEmpty>
+      <CommandGroup heading={t("cmd.availableCommands")}>
+        {commands.map((cmd) => (
+          <CommandItem
+            key={cmd.id}
+            value={cmd.id}
+            onSelect={() => onSelect(cmd.id)}
+            className="flex items-center gap-2 py-3 cursor-pointer"
+          >
+            {cmd.icon}
+            <span className="font-medium">{cmd.name}</span>
+            <span className="text-muted-foreground ml-2">{cmd.description}</span>
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    </>
+  )
+}
+
+interface AppResultItemProps {
+  app: Pick<Application, "namespace" | "name" | "ownerName" | "description" | "icon">
+  onSelect: () => void
+}
+
+function AppResultItem({ app, onSelect }: AppResultItemProps) {
+  const { t } = useLanguage()
+  const key = `${app.namespace}/${app.name}`
+
+  return (
+    <CommandItem
+      value={key}
+      onSelect={onSelect}
+      className="flex flex-col items-start gap-1 py-3 cursor-pointer"
+    >
+      <div className="flex items-center gap-2 w-full">
+        <AppIdentityMark seed={app} />
+        <span className="font-medium truncate">{app.name}</span>
+        <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-sm">
+          {t("common.namespace")}: {app.namespace}
+        </span>
+        {app.ownerName && (
+          <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded-sm">
+            {t("common.owner")}: {app.ownerName}
+          </span>
+        )}
+      </div>
+      {app.description && (
+        <span className="text-sm text-muted-foreground truncate w-full">
+          {app.description}
+        </span>
+      )}
+    </CommandItem>
+  )
+}
+
+interface AppSearchResultsProps {
+  recentApp: RecentApp | null
+  applications: Application[]
+  inputValue: string
+  searchQuery: string
+  loading: boolean
+  onSelectApp: (app: Application) => void
+}
+
+function AppSearchResults({
+  recentApp,
+  applications,
+  inputValue,
+  searchQuery,
+  loading,
+  onSelectApp,
+}: AppSearchResultsProps) {
+  const { t } = useLanguage()
+  const showRecent = Boolean(recentApp && !inputValue)
+  const isSettled = inputValue.trim() === searchQuery
+  const visibleApps = applications.filter(
+    (app) => !showRecent || !recentApp || app.namespace !== recentApp.namespace || app.name !== recentApp.name
+  )
+
+  return (
+    <>
+      {showRecent && recentApp && (
+        <CommandGroup heading={t("cmd.recent")}>
+          <AppResultItem
+            key={`${recentApp.namespace}/${recentApp.name}`}
+            app={recentApp}
+            onSelect={() => onSelectApp(recentAppToApplication(recentApp))}
+          />
+        </CommandGroup>
+      )}
+      {showRecent && applications.length > 0 && <CommandSeparator />}
+      {applications.length > 0 && isSettled && (
+        <CommandGroup heading={t("cmd.searchResults")}>
+          {visibleApps.map((app) => (
+            <AppResultItem
+              key={`${app.namespace}/${app.name}`}
+              app={app}
+              onSelect={() => onSelectApp(app)}
+            />
+          ))}
+        </CommandGroup>
+      )}
+      {!isSettled && (
+        <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          {t("cmd.searching")}
+        </div>
+      )}
+      {isSettled && !loading && applications.length === 0 && !showRecent && (
+        <CommandEmpty>{t("cmd.noApps")}</CommandEmpty>
+      )}
+    </>
+  )
+}
+
+function CommandPaletteFooter({ hasSelectedCommand }: { hasSelectedCommand: boolean }) {
+  const { t } = useLanguage()
+
+  return (
+    <div className="flex items-center justify-between px-3 py-2 border-t text-xs text-muted-foreground">
+      <div className="flex items-center gap-4">
+        <span className="flex items-center gap-1">
+          <kbd className="bg-muted px-1.5 py-0.5 rounded-sm">/</kbd>
+          {t("cmd.toggle")}
+        </span>
+        {hasSelectedCommand && (
+          <span className="flex items-center gap-1">
+            <kbd className="bg-muted px-1.5 py-0.5 rounded-sm">←</kbd>
+            {t("cmd.back")}
+          </span>
+        )}
+        <span className="flex items-center gap-1">
+          <kbd className="bg-muted px-1.5 py-0.5 rounded-sm">esc</kbd>
+          {t("cmd.close")}
+        </span>
+      </div>
+      <span className="flex items-center gap-1">
+        <kbd className="bg-muted px-1.5 py-0.5 rounded-sm">↵</kbd>
+        {t("cmd.select")}
+      </span>
+    </div>
   )
 }

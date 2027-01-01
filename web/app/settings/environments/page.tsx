@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { Plus, Search } from "lucide-react"
+import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
 import { DataTable } from "@/components/ui/data-table"
@@ -29,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { ContentPage } from "@/components/content-page"
 import { TableForm } from "@/components/ui/table-form"
+import { TableSearchFilter } from "@/components/table-search-filter"
 import { useLanguage } from "@/contexts/language-context"
 
 export default function EnvironmentsPage() {
@@ -120,22 +121,13 @@ export default function EnvironmentsPage() {
       <TableForm
         options={
           <div className="flex items-end justify-between gap-4">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5"><Search className="size-4" />{t("env.searchLabel")}</span>
-              <div className="flex items-center gap-2">
-                <Input
-                  placeholder={t("env.searchPlaceholder")}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") setAppliedSearch(search) }}
-                  className="w-56"
-                />
-                <Button variant="outline" onClick={() => setAppliedSearch(search)}>
-                  <Search className="size-4" />
-                  {t("common.search")}
-                </Button>
-              </div>
-            </div>
+            <TableSearchFilter
+              label={t("env.searchLabel")}
+              placeholder={t("env.searchPlaceholder")}
+              value={search}
+              onChange={setSearch}
+              onSearch={() => setAppliedSearch(search)}
+            />
             <Button onClick={() => setDialogOpen(true)}>
               <Plus className="size-4" />
               {t("env.createBtn")}

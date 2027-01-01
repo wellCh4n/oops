@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts"
-import { Loader2, RefreshCw, X } from "lucide-react"
+import { Loader2 } from "lucide-react"
 
 import {
   getApplicationMetricsHistory,
@@ -13,12 +13,12 @@ import {
 import type { ApplicationRuntimeSpecEnvironmentConfig, PodMetricHistory } from "@/lib/api/types"
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { DrawerHeaderActions } from "@/components/drawer-header-actions"
 import {
   ChartContainer,
   ChartLegend,
@@ -28,7 +28,6 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Button } from "@/components/ui/button"
 import { useLanguage } from "@/contexts/language-context"
 import { usePolling } from "@/hooks/use-polling"
 import { isAdmin } from "@/lib/auth"
@@ -123,6 +122,266 @@ function formatMebibytes(memoryBytes: number): string {
 
 function formatClock(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+}
+
+function MetricGuideLegend({
+  guides,
+  formatValue,
+  t,
+}: {
+  guides: ResourceGuides
+  formatValue: (value: number) => string
+  t: (key: string) => string
+}) {
+  const entries: { color: string; label: string; value: number }[] = []
+  if (guides.request !== undefined) {
+    entries.push({
+      color: REQUEST_LINE_COLOR,
+      label: t("apps.metrics.request"),
+      value: guides.request,
+    })
+  }
+  if (guides.limit !== undefined) {
+    entries.push({ color: LIMIT_LINE_COLOR, label: t("apps.metrics.limit"), value: guides.limit })
+  }
+  if (entries.length === 0) return null
+
+  return (
+    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+      {entries.map((entry) => (
+        <span key={entry.label} className="flex items-center gap-1.5">
+          <span
+            className="h-0 w-4 border-t border-dashed"
+            style={{ borderColor: entry.color }}
+            aria-hidden
+          />
+          {entry.label}
+          <span className="font-mono tabular-nums">{formatValue(entry.value)}</span>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function MetricAreaChart({
+  rows,
+  formatValue,
+  axisWidth,
+  guides,
+  loading,
+  error,
+  chartConfig,
+  podNames,
+  t,
+}: {
+  rows: ChartRow[]
+  formatValue: (value: number) => string
+  axisWidth: number
+  guides: ResourceGuides
+  loading: boolean
+  error: string | null
+  chartConfig: ChartConfig
+  podNames: string[]
+  t: (key: string) => string
+}) {
+  if (loading && rows.length === 0) {
+    return (
+      <div className="flex h-64 items-center justify-center text-muted-foreground">
+        <Loader2 className="size-5 animate-spin" />
+      </div>
+    )
+  }
+
+  if (rows.length === 0) {
+    if (error === NOT_AVAILABLE) {
+      return (
+        <div className="flex h-64 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-muted-foreground">
+          <span>{t("apps.metrics.notAvailable")}</span>
+          {isAdmin() && <span className="text-xs">{t("apps.metrics.notAvailableAdmin")}</span>}
+        </div>
+      )
+    }
+    return (
+      <div className="flex h-64 items-center justify-center px-6 text-center text-sm text-muted-foreground">
+        {error ?? t("apps.metrics.empty")}
+      </div>
+    )
+  }
+
+  return (
+    <ChartContainer config={chartConfig} className="h-64 w-full">
+      <AreaChart data={rows} margin={{ left: 4, right: 12, top: 8 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis
+          dataKey="timestamp"
+          type="number"
+          domain={["dataMin", "dataMax"]}
+          scale="time"
+          tickLine={false}
+          axisLine={false}
+          tickMargin={8}
+          minTickGap={32}
+          tickFormatter={formatClock}
+        />
+        <YAxis
+          width={axisWidth}
+          tickLine={false}
+          axisLine={false}
+          tickMargin={4}
+          tickFormatter={formatValue}
+        />
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              labelFormatter={(_, items) => {
+                // The tooltip label defaults to the series config label, not the X value, so read the
+                // timestamp back off the hovered row.
+                const row = (items?.[0] as { payload?: ChartRow } | undefined)?.payload
+                return row ? formatClock(row.timestamp) : ""
+              }}
+              formatter={(value, name) => (
+                <>
+                  <div
+                    className="size-2.5 shrink-0 rounded-[2px]"
+                    style={{ backgroundColor: chartConfig[name as string]?.color }}
+                  />
+                  <span className="text-muted-foreground">{name}</span>
+                  <span className="ml-auto font-mono font-medium tabular-nums text-foreground">
+                    {formatValue(Number(value))}
+                  </span>
+                </>
+              )}
+            />
+          }
+        />
+        <ChartLegend content={<ChartLegendContent />} />
+        {podNames.map((podName) => (
+          <Area
+            key={podName}
+            dataKey={podName}
+            type="monotone"
+            stroke={chartConfig[podName]?.color}
+            fill={chartConfig[podName]?.color}
+            fillOpacity={0.15}
+            strokeWidth={2}
+            dot={false}
+            isAnimationActive={false}
+            connectNulls
+          />
+        ))}
+        {/* Drawn after the areas so the guides stay on top; extendDomain grows the Y axis to keep them visible, which
+            is the point of the lines — the headroom between usage and limit should be readable at a glance. */}
+        {guides.request !== undefined && (
+          <ReferenceLine
+            y={guides.request}
+            ifOverflow="extendDomain"
+            stroke={REQUEST_LINE_COLOR}
+            strokeDasharray="4 4"
+          />
+        )}
+        {guides.limit !== undefined && (
+          <ReferenceLine
+            y={guides.limit}
+            ifOverflow="extendDomain"
+            stroke={LIMIT_LINE_COLOR}
+            strokeDasharray="4 4"
+          />
+        )}
+      </AreaChart>
+    </ChartContainer>
+  )
+}
+
+function MetricSection({
+  title,
+  rows,
+  formatValue,
+  axisWidth,
+  guides,
+  loading,
+  error,
+  chartConfig,
+  podNames,
+  t,
+}: {
+  title: string
+  rows: ChartRow[]
+  formatValue: (value: number) => string
+  axisWidth: number
+  guides: ResourceGuides
+  loading: boolean
+  error: string | null
+  chartConfig: ChartConfig
+  podNames: string[]
+  t: (key: string) => string
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{title}</h3>
+        <MetricGuideLegend guides={guides} formatValue={formatValue} t={t} />
+      </div>
+      <MetricAreaChart
+        rows={rows}
+        formatValue={formatValue}
+        axisWidth={axisWidth}
+        guides={guides}
+        loading={loading}
+        error={error}
+        chartConfig={chartConfig}
+        podNames={podNames}
+        t={t}
+      />
+    </section>
+  )
+}
+
+function MetricsDrawerControls({
+  range,
+  aggregation,
+  notice,
+  onRangeChange,
+  onAggregationChange,
+  t,
+}: {
+  range: MetricHistoryRange
+  aggregation: MetricAggregation
+  notice?: string
+  onRangeChange: (value: MetricHistoryRange) => void
+  onAggregationChange: (value: MetricAggregation) => void
+  t: (key: string) => string
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3">
+      <Tabs value={range} onValueChange={(value) => onRangeChange(value as MetricHistoryRange)}>
+        <TabsList>
+          {RANGES.map((option) => (
+            <TabsTrigger key={option} value={option} className="px-3">
+              {t(`apps.metrics.range.${option}`)}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      <Tabs
+        value={aggregation}
+        onValueChange={(value) => onAggregationChange(value as MetricAggregation)}
+      >
+        <TabsList variant="line">
+          <TabsTrigger value="avg" className="px-3">
+            {t("apps.metrics.agg.avg")}
+          </TabsTrigger>
+          <TabsTrigger value="max" className="px-3">
+            {t("apps.metrics.agg.max")}
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {notice && (
+        <span className="text-xs text-muted-foreground">{notice}</span>
+      )}
+    </div>
+  )
 }
 
 export function ApplicationMetricsDrawer({
@@ -243,148 +502,6 @@ export function ApplicationMetricsDrawer({
   const cpuRows = useMemo(() => (history ? buildRows(history, "cpuMillis") : []), [history])
   const memoryRows = useMemo(() => (history ? buildRows(history, "memoryBytes") : []), [history])
 
-  const renderGuideLegend = (guides: ResourceGuides, formatValue: (value: number) => string) => {
-    const entries: { color: string; label: string; value: number }[] = []
-    if (guides.request !== undefined) {
-      entries.push({
-        color: REQUEST_LINE_COLOR,
-        label: t("apps.metrics.request"),
-        value: guides.request,
-      })
-    }
-    if (guides.limit !== undefined) {
-      entries.push({ color: LIMIT_LINE_COLOR, label: t("apps.metrics.limit"), value: guides.limit })
-    }
-    if (entries.length === 0) return null
-    return (
-      <div className="flex items-center gap-3 text-xs text-muted-foreground">
-        {entries.map((entry) => (
-          <span key={entry.label} className="flex items-center gap-1.5">
-            <span
-              className="h-0 w-4 border-t border-dashed"
-              style={{ borderColor: entry.color }}
-              aria-hidden
-            />
-            {entry.label}
-            <span className="font-mono tabular-nums">{formatValue(entry.value)}</span>
-          </span>
-        ))}
-      </div>
-    )
-  }
-
-  const renderChart = (
-    rows: ChartRow[],
-    formatValue: (value: number) => string,
-    axisWidth: number,
-    guides: ResourceGuides
-  ) => {
-    if (loading && rows.length === 0) {
-      return (
-        <div className="flex h-64 items-center justify-center text-muted-foreground">
-          <Loader2 className="size-5 animate-spin" />
-        </div>
-      )
-    }
-    if (rows.length === 0) {
-      if (error === NOT_AVAILABLE) {
-        return (
-          <div className="flex h-64 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-muted-foreground">
-            <span>{t("apps.metrics.notAvailable")}</span>
-            {isAdmin() && <span className="text-xs">{t("apps.metrics.notAvailableAdmin")}</span>}
-          </div>
-        )
-      }
-      return (
-        <div className="flex h-64 items-center justify-center px-6 text-center text-sm text-muted-foreground">
-          {error ?? t("apps.metrics.empty")}
-        </div>
-      )
-    }
-    return (
-      <ChartContainer config={chartConfig} className="h-64 w-full">
-        <AreaChart data={rows} margin={{ left: 4, right: 12, top: 8 }}>
-          <CartesianGrid vertical={false} />
-          <XAxis
-            dataKey="timestamp"
-            type="number"
-            domain={["dataMin", "dataMax"]}
-            scale="time"
-            tickLine={false}
-            axisLine={false}
-            tickMargin={8}
-            minTickGap={32}
-            tickFormatter={formatClock}
-          />
-          <YAxis
-            width={axisWidth}
-            tickLine={false}
-            axisLine={false}
-            tickMargin={4}
-            tickFormatter={formatValue}
-          />
-          <ChartTooltip
-            content={
-              <ChartTooltipContent
-                labelFormatter={(_, items) => {
-                  // The tooltip label defaults to the series config label, not the X value, so read the
-                  // timestamp back off the hovered row.
-                  const row = (items?.[0] as { payload?: ChartRow } | undefined)?.payload
-                  return row ? formatClock(row.timestamp) : ""
-                }}
-                formatter={(value, name) => (
-                  <>
-                    <div
-                      className="size-2.5 shrink-0 rounded-[2px]"
-                      style={{ backgroundColor: chartConfig[name as string]?.color }}
-                    />
-                    <span className="text-muted-foreground">{name}</span>
-                    <span className="ml-auto font-mono font-medium tabular-nums text-foreground">
-                      {formatValue(Number(value))}
-                    </span>
-                  </>
-                )}
-              />
-            }
-          />
-          <ChartLegend content={<ChartLegendContent />} />
-          {podNames.map((podName) => (
-            <Area
-              key={podName}
-              dataKey={podName}
-              type="monotone"
-              stroke={chartConfig[podName]?.color}
-              fill={chartConfig[podName]?.color}
-              fillOpacity={0.15}
-              strokeWidth={2}
-              dot={false}
-              isAnimationActive={false}
-              connectNulls
-            />
-          ))}
-          {/* Drawn after the areas so the guides stay on top; extendDomain grows the Y axis to keep them visible, which
-              is the point of the lines — the headroom between usage and limit should be readable at a glance. */}
-          {guides.request !== undefined && (
-            <ReferenceLine
-              y={guides.request}
-              ifOverflow="extendDomain"
-              stroke={REQUEST_LINE_COLOR}
-              strokeDasharray="4 4"
-            />
-          )}
-          {guides.limit !== undefined && (
-            <ReferenceLine
-              y={guides.limit}
-              ifOverflow="extendDomain"
-              stroke={LIMIT_LINE_COLOR}
-              strokeDasharray="4 4"
-            />
-          )}
-        </AreaChart>
-      </ChartContainer>
-    )
-  }
-
   return (
     <Drawer open={open} onOpenChange={onOpenChange} swipeDirection="right">
       <DrawerContent className="data-[swipe-axis=x]:sm:[--drawer-content-width:min(56rem,92vw)]">
@@ -399,71 +516,49 @@ export function ApplicationMetricsDrawer({
             {/* Clicking the scrim closes the drawer too, but nothing on screen
                 says so — Dialog puts an explicit X in the same corner, so this
                 one does as well. */}
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => load(true)}
-                disabled={loading}
-                aria-label={t("apps.metrics.refresh")}
-              >
-                <RefreshCw className={loading ? "animate-spin" : undefined} />
-              </Button>
-              <DrawerClose
-                render={<Button variant="ghost" size="icon-sm" aria-label={t("common.close")} />}
-              >
-                <X />
-              </DrawerClose>
-            </div>
+            <DrawerHeaderActions
+              onRefresh={() => load(true)}
+              loading={loading}
+              refreshLabel={t("apps.metrics.refresh")}
+            />
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <Tabs value={range} onValueChange={(value) => setRange(value as MetricHistoryRange)}>
-              <TabsList>
-                {RANGES.map((option) => (
-                  <TabsTrigger key={option} value={option} className="px-3">
-                    {t(`apps.metrics.range.${option}`)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-
-            <Tabs
-              value={aggregation}
-              onValueChange={(value) => setAggregation(value as MetricAggregation)}
-            >
-              <TabsList variant="line">
-                <TabsTrigger value="avg" className="px-3">
-                  {t("apps.metrics.agg.avg")}
-                </TabsTrigger>
-                <TabsTrigger value="max" className="px-3">
-                  {t("apps.metrics.agg.max")}
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-
-            {notice && (
-              <span className="text-xs text-muted-foreground">{notice}</span>
-            )}
-          </div>
+          <MetricsDrawerControls
+            range={range}
+            aggregation={aggregation}
+            notice={notice}
+            onRangeChange={setRange}
+            onAggregationChange={setAggregation}
+            t={t}
+          />
         </DrawerHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="flex flex-col gap-6">
-            <section className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-medium">{t("apps.metrics.cpuTitle")}</h3>
-                {renderGuideLegend(cpuGuides, formatCores)}
-              </div>
-              {renderChart(cpuRows, formatCores, 48, cpuGuides)}
-            </section>
-            <section className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-medium">{t("apps.metrics.memoryTitle")}</h3>
-                {renderGuideLegend(memoryGuides, formatMebibytes)}
-              </div>
-              {renderChart(memoryRows, formatMebibytes, 44, memoryGuides)}
-            </section>
+            <MetricSection
+              title={t("apps.metrics.cpuTitle")}
+              rows={cpuRows}
+              formatValue={formatCores}
+              axisWidth={48}
+              guides={cpuGuides}
+              loading={loading}
+              error={error}
+              chartConfig={chartConfig}
+              podNames={podNames}
+              t={t}
+            />
+            <MetricSection
+              title={t("apps.metrics.memoryTitle")}
+              rows={memoryRows}
+              formatValue={formatMebibytes}
+              axisWidth={44}
+              guides={memoryGuides}
+              loading={loading}
+              error={error}
+              chartConfig={chartConfig}
+              podNames={podNames}
+              t={t}
+            />
           </div>
         </div>
       </DrawerContent>
