@@ -72,6 +72,7 @@ function IDEInstancePageContent({ id }: { id: string }) {
           title={t("ide.frameTitle")}
           className="flex-1 min-h-0 w-full border-0"
           allow="clipboard-read; clipboard-write"
+          referrerPolicy="no-referrer"
         />
       ) : (
         <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">

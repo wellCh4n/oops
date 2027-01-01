@@ -25,7 +25,7 @@ if [ ! -f "server.js" ]; then
   kill "$BACK_PID" 2>/dev/null || true
   exit 1
 fi
-PORT=${FRONTEND_PORT} HOSTNAME=0.0.0.0 node /app/web/server.js &
+PORT=${FRONTEND_PORT} HOSTNAME=0.0.0.0 INTERNAL_API_URL="http://127.0.0.1:${BACKEND_PORT}" node /app/web/server.js &
 FRONT_PID=$!
 
 nginx -g "daemon off;" &

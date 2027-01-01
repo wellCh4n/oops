@@ -33,6 +33,8 @@ services:
   frontend:
     image: ghcr.io/wellch4n/oops-frontend:latest
     container_name: frontend
+    environment:
+      INTERNAL_API_URL: http://backend:8080
     restart: unless-stopped
 
   nginx:

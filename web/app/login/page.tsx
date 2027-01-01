@@ -1,8 +1,8 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { Suspense, useState, useEffect } from "react"
 import { Eye, EyeOff, Languages, Sun, Moon, Monitor } from "lucide-react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { login, getFeishuLoginUrl } from "@/lib/api/auth"
 import { useFeaturesStore } from "@/store/features"
 import { useTheme } from "next-themes"
@@ -21,12 +21,14 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ThemeRadioGroup } from "@/components/theme-radio-group"
 
-export default function LoginPage() {
+function LoginPageContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { t, locale, setLocale } = useLanguage()
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
+  const [dismissedCallbackError, setDismissedCallbackError] = useState(false)
   const [loading, setLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const { features, load } = useFeaturesStore()
@@ -36,9 +38,13 @@ export default function LoginPage() {
     load()
   }, [load])
 
+  const callbackError = dismissedCallbackError ? null : searchParams.get("error")
+  const displayError = error || (callbackError ? `${t("login.callback.error")}${t("login.error")}` : "")
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError("")
+    setDismissedCallbackError(true)
     setLoading(true)
     try {
       await login(username, password)
@@ -51,9 +57,15 @@ export default function LoginPage() {
   }
 
   function handleFeishuLogin() {
-    getFeishuLoginUrl().then((url) => {
-      window.location.href = url
-    })
+    setError("")
+    setDismissedCallbackError(true)
+    getFeishuLoginUrl()
+      .then((url) => {
+        window.location.href = url
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : t("login.error"))
+      })
   }
 
   return (
@@ -130,8 +142,8 @@ export default function LoginPage() {
                 </button>
               </div>
             </div>
-            {error && (
-              <p className="text-sm text-destructive">{error}</p>
+            {displayError && (
+              <p className="text-sm text-destructive">{displayError}</p>
             )}
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? t("login.loading") : t("login.submit")}
@@ -165,5 +177,13 @@ export default function LoginPage() {
         </CardContent>
       </Card>
     </div>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginPageContent />
+    </Suspense>
   )
 }

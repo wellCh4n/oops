@@ -1,12 +1,17 @@
 "use client"
 
-import { useSyncExternalStore } from "react"
-import { getUserId, isAdmin, onAuthChange } from "@/lib/auth"
+import { useAuthSession } from "@/contexts/auth-session-context"
 
-export function useIsAdmin() {
-  return useSyncExternalStore(onAuthChange, isAdmin, () => false)
+export { useAuthSession }
+
+export function useIsAuthenticated(): boolean {
+  return useAuthSession() !== null
 }
 
-export function useUserId() {
-  return useSyncExternalStore(onAuthChange, getUserId, () => null)
+export function useIsAdmin(): boolean {
+  return useAuthSession()?.role === "ADMIN"
+}
+
+export function useUserId(): string | null {
+  return useAuthSession()?.userId || null
 }

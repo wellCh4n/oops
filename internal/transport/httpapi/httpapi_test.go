@@ -568,3 +568,110 @@ func TestDisabledUserIsUnauthorized(t *testing.T) {
 		t.Fatalf("disabled user status %d", rec.Code)
 	}
 }
+
+func TestAuthCookieLifecycle(t *testing.T) {
+	env := newTestEnv(t)
+
+	// 1. Login over plain HTTP sets HttpOnly SameSite=Lax non-Secure cookie and preserves JSON response.
+	body := bytes.NewBufferString(`{"username":"admin","password":"admin123"}`)
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", body)
+	loginRec := httptest.NewRecorder()
+	env.router.ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login status %d", loginRec.Code)
+	}
+	var authCookie *http.Cookie
+	for _, c := range loginRec.Result().Cookies() {
+		if c.Name == authCookieName {
+			authCookie = c
+		}
+	}
+	if authCookie == nil {
+		t.Fatalf("expected %s cookie on login", authCookieName)
+	}
+	if !authCookie.HttpOnly || authCookie.SameSite != http.SameSiteLaxMode || authCookie.Path != "/" {
+		t.Fatalf("unexpected cookie attributes: %+v", authCookie)
+	}
+	if authCookie.Secure {
+		t.Fatalf("expected non-Secure cookie on plain HTTP request")
+	}
+	if authCookie.MaxAge != 3600 {
+		t.Fatalf("expected MaxAge 3600 matching JWT expiration, got %d", authCookie.MaxAge)
+	}
+
+	// 2. Login behind HTTPS reverse proxy sets Secure flag.
+	httpsBody := bytes.NewBufferString(`{"username":"admin","password":"admin123"}`)
+	httpsReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", httpsBody)
+	httpsReq.Header.Set("X-Forwarded-Proto", "https, http")
+	httpsRec := httptest.NewRecorder()
+	env.router.ServeHTTP(httpsRec, httpsReq)
+	var httpsCookie *http.Cookie
+	for _, c := range httpsRec.Result().Cookies() {
+		if c.Name == authCookieName {
+			httpsCookie = c
+		}
+	}
+	if httpsCookie == nil || !httpsCookie.Secure {
+		t.Fatalf("expected Secure cookie when X-Forwarded-Proto is https")
+	}
+
+	// 3. Cookie alone authenticates protected API calls (no Authorization header).
+	meReq := httptest.NewRequest(http.MethodGet, "/api/users/me", nil)
+	meReq.AddCookie(authCookie)
+	meRec := httptest.NewRecorder()
+	env.router.ServeHTTP(meRec, meReq)
+	if meRec.Code != http.StatusOK {
+		t.Fatalf("cookie auth /api/users/me status %d: %s", meRec.Code, meRec.Body.String())
+	}
+
+	// 4. Invalid cookie returns 401 and clears the cookie so client cannot redirect-loop.
+	badReq := httptest.NewRequest(http.MethodGet, "/api/users/me", nil)
+	badReq.AddCookie(&http.Cookie{Name: authCookieName, Value: "invalid.jwt.token"})
+	badRec := httptest.NewRecorder()
+	env.router.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusUnauthorized {
+		t.Fatalf("invalid cookie status %d", badRec.Code)
+	}
+	var clearedOn401 *http.Cookie
+	for _, c := range badRec.Result().Cookies() {
+		if c.Name == authCookieName {
+			clearedOn401 = c
+		}
+	}
+	if clearedOn401 == nil || clearedOn401.MaxAge >= 0 || !clearedOn401.HttpOnly {
+		t.Fatalf("expected invalid auth cookie to be cleared on 401, got %+v", clearedOn401)
+	}
+
+	// 5. Logout clears the HttpOnly cookie even without auth.
+	logoutReq := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+	logoutRec := httptest.NewRecorder()
+	env.router.ServeHTTP(logoutRec, logoutReq)
+	if logoutRec.Code != http.StatusOK {
+		t.Fatalf("logout status %d", logoutRec.Code)
+	}
+	var clearedCookie *http.Cookie
+	for _, c := range logoutRec.Result().Cookies() {
+		if c.Name == authCookieName {
+			clearedCookie = c
+		}
+	}
+	if clearedCookie == nil || clearedCookie.MaxAge >= 0 || !clearedCookie.HttpOnly {
+		t.Fatalf("expected logout to clear HttpOnly auth cookie, got %+v", clearedCookie)
+	}
+
+	// 6. GET external callback without code redirects cleanly to /login.
+	cbReq := httptest.NewRequest(http.MethodGet, "/api/auth/external/feishu/callback", nil)
+	cbRec := httptest.NewRecorder()
+	env.router.ServeHTTP(cbRec, cbReq)
+	if cbRec.Code != http.StatusFound || cbRec.Header().Get("Location") != "/login" {
+		t.Fatalf("expected redirect to /login, got %d %q", cbRec.Code, cbRec.Header().Get("Location"))
+	}
+
+	// 7. GET external callback when provider service unavailable redirects to /login?error=...
+	cbErrReq := httptest.NewRequest(http.MethodGet, "/api/auth/external/feishu/callback?code=abc", nil)
+	cbErrRec := httptest.NewRecorder()
+	env.router.ServeHTTP(cbErrRec, cbErrReq)
+	if cbErrRec.Code != http.StatusFound || !strings.HasPrefix(cbErrRec.Header().Get("Location"), "/login?error=") {
+		t.Fatalf("expected redirect to /login?error=..., got %d %q", cbErrRec.Code, cbErrRec.Header().Get("Location"))
+	}
+}

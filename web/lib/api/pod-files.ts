@@ -1,6 +1,5 @@
 import { apiFetch } from "./client"
 import { API_BASE_URL } from "./config"
-import { getToken } from "@/lib/auth"
 import { ApiResponse } from "./types"
 
 type PodFileType = "DIRECTORY" | "FILE" | "SYMLINK_DIRECTORY" | "SYMLINK_FILE" | "OTHER"
@@ -50,13 +49,8 @@ export async function listPodDirectory(params: PodFileBaseParams & { path: strin
 
 export function getPodFileDownloadUrl(params: PodFileBaseParams & { path: string }): string {
   const search = new URLSearchParams()
-  const token = getToken()
-  if (!token) {
-    throw new Error("Authentication required")
-  }
   appendCommonParams(search, params)
   search.set("path", params.path)
-  search.set("token", token)
   return `${API_BASE_URL}${buildFileBaseUrl(params)}/download?${search.toString()}`
 }
 

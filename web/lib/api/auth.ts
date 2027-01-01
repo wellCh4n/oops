@@ -1,5 +1,10 @@
 import { API_BASE_URL } from "./config"
-import { setAuth, getToken, handleAuthFailure } from "@/lib/auth"
+import {
+  clearClientSession,
+  handleAuthFailure,
+  setClientSession,
+  syncClientSession,
+} from "@/lib/auth"
 import { apiFetch } from "./client"
 import { ApiResponse } from "./types"
 
@@ -28,21 +33,26 @@ export async function getFeishuLoginUrl(): Promise<string> {
 }
 
 export async function getCurrentUser(): Promise<CurrentUser | null> {
-  const token = getToken()
-  if (!token) return null
   try {
     const res = await fetch(`${API_BASE_URL}/api/users/me`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
     })
     if (res.status === 401) {
-      handleAuthFailure()
+      void handleAuthFailure()
+      return null
+    }
+    if (!res.ok) {
       return null
     }
     const data = await res.json() as ApiResponse<CurrentUser>
     if (!data.success || !data.data) {
-      handleAuthFailure()
       return null
     }
+    syncClientSession({
+      userId: data.data.id,
+      username: data.data.username,
+      role: data.data.role,
+    })
     return data.data
   } catch {
     return null
@@ -53,6 +63,7 @@ export async function login(username: string, password: string): Promise<LoginRe
   const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    credentials: "include",
     body: JSON.stringify({ username, password }),
   })
   if (!res.ok) {
@@ -60,24 +71,39 @@ export async function login(username: string, password: string): Promise<LoginRe
     throw new Error(err?.message || `Login failed (${res.status})`)
   }
   const data = await res.json() as ApiResponse<LoginResult>
-  if (!data.success) {
-    throw new Error(data.message || "Login failed")
-  }
-  setAuth(data.data.token)
-  return data.data
-}
-
-export async function feishuCallback(code: string): Promise<string> {
-  const res = await fetch(`${API_BASE_URL}/api/auth/external/feishu/callback?code=${code}`, {
-    method: "POST",
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => null) as ApiResponse<unknown> | null
-    throw new Error(err?.message || `Login failed (${res.status})`)
-  }
-  const data = await res.json() as ApiResponse<string>
   if (!data.success || !data.data) {
     throw new Error(data.message || "Login failed")
   }
+  setClientSession({
+    userId: data.data.id,
+    username: data.data.username,
+    role: data.data.role,
+  })
   return data.data
+}
+
+export async function logout(): Promise<void> {
+  const makeSignal = () =>
+    typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(5000)
+      : undefined
+
+  // Same-origin Next.js route clears the HttpOnly cookie on the page host reliably
+  // even if the backend API is temporarily unavailable.
+  const res = await fetch("/auth/logout", {
+    method: "POST",
+    credentials: "same-origin",
+    signal: makeSignal(),
+  })
+  if (!res.ok) {
+    throw new Error(`Logout failed (${res.status})`)
+  }
+  if (API_BASE_URL) {
+    await fetch(`${API_BASE_URL}/api/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+      signal: makeSignal(),
+    }).catch(() => undefined)
+  }
+  clearClientSession()
 }

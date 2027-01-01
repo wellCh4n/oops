@@ -2,39 +2,57 @@ import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { AUTH_TOKEN_COOKIE } from "@/lib/auth-keys"
 import { isAdminOnlyPath } from "@/lib/admin-paths"
+import { decodeSessionToken } from "@/lib/jwt"
 
-function readRoleFromToken(token: string): string | null {
-  try {
-    const payload = token.split(".")[1]
-    if (!payload) return null
-    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/")
-    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4)
-    const json = typeof atob === "function"
-      ? atob(padded)
-      : Buffer.from(padded, "base64").toString("utf-8")
-    const parsed = JSON.parse(json) as { role?: unknown }
-    return typeof parsed.role === "string" ? parsed.role : null
-  } catch {
-    return null
+function isSecureRequest(request: NextRequest): boolean {
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase()
+  if (forwardedProto) {
+    return forwardedProto === "https"
   }
+  return request.nextUrl.protocol === "https:"
+}
+
+function clearAuthCookie(response: NextResponse, request: NextRequest) {
+  response.cookies.set(AUTH_TOKEN_COOKIE, "", {
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecureRequest(request),
+    maxAge: 0,
+    expires: new Date(0),
+  })
 }
 
 export function proxy(request: NextRequest) {
-  const token = request.cookies.get(AUTH_TOKEN_COOKIE)?.value
+  const rawToken = request.cookies.get(AUTH_TOKEN_COOKIE)?.value
+  const session = rawToken ? decodeSessionToken(rawToken) : null
+  const hasInvalidCookie = Boolean(rawToken && !session)
   const { pathname } = request.nextUrl
 
-  if (pathname === "/login") {
-    if (token) {
-      return NextResponse.redirect(new URL("/", request.url))
-    }
+  if (pathname === "/auth/logout") {
     return NextResponse.next()
   }
 
-  if (!token && !pathname.startsWith("/auth/feishu/callback") && !pathname.startsWith("/api/auth/external")) {
-    return NextResponse.redirect(new URL("/login", request.url))
+  if (pathname === "/login") {
+    if (session) {
+      return NextResponse.redirect(new URL("/", request.url))
+    }
+    const response = NextResponse.next()
+    if (hasInvalidCookie) {
+      clearAuthCookie(response, request)
+    }
+    return response
   }
 
-  if (token && isAdminOnlyPath(pathname) && readRoleFromToken(token) !== "ADMIN") {
+  if (!session && !pathname.startsWith("/auth/feishu/callback") && !pathname.startsWith("/api/auth/external")) {
+    const response = NextResponse.redirect(new URL("/login", request.url))
+    if (hasInvalidCookie) {
+      clearAuthCookie(response, request)
+    }
+    return response
+  }
+
+  if (session && isAdminOnlyPath(pathname) && session.role !== "ADMIN") {
     return NextResponse.redirect(new URL("/apps", request.url))
   }
 

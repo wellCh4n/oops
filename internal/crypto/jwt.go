@@ -35,6 +35,14 @@ func NewJWTManager(secret string, expiration time.Duration) (*JWTManager, error)
 	}, nil
 }
 
+// Expiration returns the configured token lifetime.
+func (m *JWTManager) Expiration() time.Duration {
+	if m == nil || m.expiration <= 0 {
+		return 7 * 24 * time.Hour
+	}
+	return m.expiration
+}
+
 // Generate signs a new JWT token for the user.
 func (m *JWTManager) Generate(userID, username, role string) (string, error) {
 	now := time.Now()

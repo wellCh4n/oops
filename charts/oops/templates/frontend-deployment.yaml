@@ -56,8 +56,17 @@ spec:
             - name: http
               containerPort: 3000
               protocol: TCP
-          {{- if or .Values.timezone .Values.frontend.extraEnv }}
+          {{- $hasInternalAPIURL := false }}
+          {{- range .Values.frontend.extraEnv }}
+            {{- if eq .name "INTERNAL_API_URL" }}
+              {{- $hasInternalAPIURL = true }}
+            {{- end }}
+          {{- end }}
           env:
+            {{- if not $hasInternalAPIURL }}
+            - name: INTERNAL_API_URL
+              value: {{ printf "http://%s:%d" (include "oops.backendName" .) (int .Values.backend.service.port) | quote }}
+            {{- end }}
             {{- if .Values.timezone }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
@@ -65,7 +74,6 @@ spec:
             {{- with .Values.frontend.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- end }}
           readinessProbe:
             httpGet:
               path: /

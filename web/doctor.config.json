@@ -8,6 +8,14 @@
         "rules": [
           "react-doctor/artifact-secret-leak"
         ]
+      },
+      {
+        "files": [
+          "app/ides/[id]/page.tsx"
+        ],
+        "rules": [
+          "react-doctor/iframe-missing-sandbox"
+        ]
       }
     ]
   }

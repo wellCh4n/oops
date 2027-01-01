@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-path-loader.mjs --test app/apps/schema.test.mts lib/zip-source-label.test.mts lib/app-icons.test.mts"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts-path-loader.mjs --test app/apps/schema.test.mts lib/zip-source-label.test.mts lib/app-icons.test.mts lib/jwt.test.mts"
   },
   "packageManager": "pnpm@12.31.0",
   "dependencies": {

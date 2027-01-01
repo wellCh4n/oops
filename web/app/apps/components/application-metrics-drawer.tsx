@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts"
 import { Loader2 } from "lucide-react"
 
 import {
@@ -21,16 +20,16 @@ import {
 import { DrawerHeaderActions } from "@/components/drawer-header-actions"
 import {
   ChartContainer,
-  ChartLegend,
   ChartLegendContent,
-  ChartTooltip,
   ChartTooltipContent,
+  useRecharts,
   type ChartConfig,
 } from "@/components/ui/chart"
+import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useLanguage } from "@/contexts/language-context"
 import { usePolling } from "@/hooks/use-polling"
-import { isAdmin } from "@/lib/auth"
+import { useIsAdmin } from "@/hooks/use-client-auth"
 
 const RANGES: MetricHistoryRange[] = ["30m", "1h", "6h", "24h"]
 
@@ -184,6 +183,9 @@ function MetricAreaChart({
   podNames: string[]
   t: (key: string) => string
 }) {
+  const admin = useIsAdmin()
+  const { recharts, error: rechartsError, retry: retryRecharts } = useRecharts()
+
   if (loading && rows.length === 0) {
     return (
       <div className="flex h-64 items-center justify-center text-muted-foreground">
@@ -197,7 +199,7 @@ function MetricAreaChart({
       return (
         <div className="flex h-64 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-muted-foreground">
           <span>{t("apps.metrics.notAvailable")}</span>
-          {isAdmin() && <span className="text-xs">{t("apps.metrics.notAvailableAdmin")}</span>}
+          {admin && <span className="text-xs">{t("apps.metrics.notAvailableAdmin")}</span>}
         </div>
       )
     }
@@ -207,6 +209,27 @@ function MetricAreaChart({
       </div>
     )
   }
+
+  if (rechartsError) {
+    return (
+      <div className="flex h-64 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-muted-foreground">
+        <span>{t("apps.metrics.fetchError")}</span>
+        <Button type="button" variant="outline" size="sm" onClick={retryRecharts}>
+          {t("common.refresh")}
+        </Button>
+      </div>
+    )
+  }
+
+  if (!recharts) {
+    return (
+      <div className="flex h-64 items-center justify-center text-muted-foreground">
+        <Loader2 className="size-5 animate-spin" />
+      </div>
+    )
+  }
+
+  const { Area, AreaChart, CartesianGrid, Legend, ReferenceLine, Tooltip, XAxis, YAxis } = recharts
 
   return (
     <ChartContainer config={chartConfig} className="h-64 w-full">
@@ -230,7 +253,7 @@ function MetricAreaChart({
           tickMargin={4}
           tickFormatter={formatValue}
         />
-        <ChartTooltip
+        <Tooltip
           content={
             <ChartTooltipContent
               labelFormatter={(_, items) => {
@@ -254,7 +277,7 @@ function MetricAreaChart({
             />
           }
         />
-        <ChartLegend content={<ChartLegendContent />} />
+        <Legend content={<ChartLegendContent />} />
         {podNames.map((podName) => (
           <Area
             key={podName}
