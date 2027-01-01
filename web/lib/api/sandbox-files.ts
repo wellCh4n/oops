@@ -1,6 +1,5 @@
 import { apiFetch } from "./client"
 import { API_BASE_URL } from "./config"
-import { getToken } from "@/lib/auth"
 import { ApiResponse } from "./types"
 import { PodFileContent, PodFileEntry } from "./pod-files"
 
@@ -24,13 +23,8 @@ export function getSandboxFileDownloadUrl(params: {
   id: string
   path: string
 }): string {
-  const token = getToken()
-  if (!token) {
-    throw new Error("Authentication required")
-  }
   const search = new URLSearchParams()
   search.set("path", params.path)
-  search.set("token", token)
   return `${API_BASE_URL}/api/sandbox/instances/${encodeURIComponent(params.id)}/files/download?${search.toString()}`
 }
 

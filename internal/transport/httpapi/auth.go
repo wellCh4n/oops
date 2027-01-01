@@ -4,11 +4,14 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/wellch4n/oops/internal/crypto"
 	"github.com/wellch4n/oops/internal/domain"
 	"github.com/wellch4n/oops/internal/service"
 )
+
+const authCookieName = "auth_token"
 
 type principalContextKey struct{}
 
@@ -65,13 +68,16 @@ func jwtAuthMiddleware(jwtManager *crypto.JWTManager, users *service.UserService
 				next.ServeHTTP(w, r)
 				return
 			}
-			token := extractJWT(r)
+			token, fromCookie := extractJWTWithSource(r)
 			if token == "" || jwtManager == nil || users == nil {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
 			claims, err := jwtManager.Parse(token)
 			if err != nil {
+				if fromCookie {
+					clearAuthCookie(w, r)
+				}
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -86,6 +92,9 @@ func jwtAuthMiddleware(jwtManager *crypto.JWTManager, users *service.UserService
 				return
 			}
 			if user == nil || !user.Enabled {
+				if fromCookie {
+					clearAuthCookie(w, r)
+				}
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -155,17 +164,64 @@ func isPublicAPI(path string) bool {
 }
 
 func extractJWT(r *http.Request) string {
+	token, _ := extractJWTWithSource(r)
+	return token
+}
+
+func extractJWTWithSource(r *http.Request) (string, bool) {
 	header := r.Header.Get("Authorization")
 	if strings.HasPrefix(header, "Bearer ") {
-		return strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+		return strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")), false
 	}
 	if queryToken := strings.TrimSpace(r.URL.Query().Get("token")); queryToken != "" {
-		return queryToken
+		return queryToken, false
 	}
-	if cookie, err := r.Cookie("auth_token"); err == nil {
-		return strings.TrimSpace(cookie.Value)
+	if cookie, err := r.Cookie(authCookieName); err == nil {
+		if token := strings.TrimSpace(cookie.Value); token != "" {
+			return token, true
+		}
 	}
-	return ""
+	return "", false
+}
+
+func isSecureRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	proto := r.Header.Get("X-Forwarded-Proto")
+	if idx := strings.IndexByte(proto, ','); idx >= 0 {
+		proto = proto[:idx]
+	}
+	return strings.EqualFold(strings.TrimSpace(proto), "https")
+}
+
+func setAuthCookie(w http.ResponseWriter, r *http.Request, token string, maxAge time.Duration) {
+	seconds := int(maxAge.Seconds())
+	if seconds <= 0 {
+		seconds = int((7 * 24 * time.Hour).Seconds())
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     authCookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   seconds,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   isSecureRequest(r),
+	})
+}
+
+func clearAuthCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     authCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0).UTC(),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   isSecureRequest(r),
+	})
 }
 
 func currentPrincipal(r *http.Request) Principal {

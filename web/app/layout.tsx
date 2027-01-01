@@ -6,6 +6,8 @@ import { AppLayout } from "@/components/app-layout";
 import { cookies } from "next/headers";
 import { Locale, defaultLocale } from "@/lib/i18n";
 import { readPreferencesFromCookies } from "@/lib/preferences";
+import { AUTH_TOKEN_COOKIE } from "@/lib/auth-keys";
+import { decodeSessionToken, toClientSession } from "@/lib/jwt";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -41,6 +43,8 @@ export default async function RootLayout({
       ? localeCookie
       : defaultLocale
   const initialPreferences = readPreferencesFromCookies((name) => cookieStore.get(name)?.value)
+  const authToken = cookieStore.get(AUTH_TOKEN_COOKIE)?.value
+  const initialSession = authToken ? toClientSession(decodeSessionToken(authToken)) : null
 
   return (
     <html lang={initialLocale} suppressHydrationWarning>
@@ -70,6 +74,7 @@ export default async function RootLayout({
             defaultSidebarOpen={defaultSidebarOpen}
             initialLocale={initialLocale}
             initialPreferences={initialPreferences}
+            initialSession={initialSession}
           >
             {children}
           </AppLayout>

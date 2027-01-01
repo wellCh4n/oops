@@ -56,8 +56,21 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	setAuthCookie(w, r, token, h.authCookieMaxAge())
 	slog.Info("User logged in", "userId", user.ID, "username", user.Username, "role", user.Role, "remoteAddr", r.RemoteAddr)
 	writeSuccess(w, loginResponse{Token: token, ID: user.ID, Username: user.Username, Role: user.Role})
+}
+
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	clearAuthCookie(w, r)
+	writeSuccess(w, true)
+}
+
+func (h *Handler) authCookieMaxAge() time.Duration {
+	if h.deps.JWT != nil {
+		return h.deps.JWT.Expiration()
+	}
+	return 7 * 24 * time.Hour
 }
 
 func (h *Handler) externalProviders(w http.ResponseWriter, _ *http.Request) {
@@ -93,8 +106,31 @@ func (h *Handler) externalCallback(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	setAuthCookie(w, r, token, h.authCookieMaxAge())
 	slog.Info("External login succeeded", "provider", provider, "remoteAddr", r.RemoteAddr)
 	writeSuccess(w, token)
+}
+
+func (h *Handler) externalCallbackRedirect(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(queryString(r, "code"))
+	if code == "" {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	if h.deps.ExternalAccounts == nil {
+		http.Redirect(w, r, "/login?error=callback_failed", http.StatusFound)
+		return
+	}
+	provider := urlParam(r, "provider")
+	token, err := h.deps.ExternalAccounts.Authenticate(r.Context(), provider, code)
+	if err != nil {
+		slog.Warn("External login failed", "provider", provider, "remoteAddr", r.RemoteAddr, "error", err)
+		http.Redirect(w, r, "/login?error=callback_failed", http.StatusFound)
+		return
+	}
+	setAuthCookie(w, r, token, h.authCookieMaxAge())
+	slog.Info("External login succeeded", "provider", provider, "remoteAddr", r.RemoteAddr)
+	http.Redirect(w, r, "/", http.StatusFound)
 }
 
 func (h *Handler) cronNext(w http.ResponseWriter, r *http.Request) {

@@ -2,7 +2,6 @@
 
 import Link from "next/link"
 import Image from "next/image"
-import { useRouter } from "next/navigation"
 import { ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen, MoreHorizontal, Keyboard, UserCog } from "lucide-react"
 import { ThemeRadioGroup } from "@/components/theme-radio-group"
 
@@ -46,12 +45,14 @@ import { navConfig } from "@/lib/nav-config"
 import { useFeaturesStore } from "@/store/features"
 import { usePathname } from "next/navigation"
 import { Suspense, useState, useEffect } from "react"
-import { clearAuth, isAdmin } from "@/lib/auth"
+import { logout } from "@/lib/api/auth"
+import { useIsAdmin } from "@/hooks/use-client-auth"
 import { useCurrentUserStore } from "@/store/current-user"
 import { useTheme } from "next-themes"
 import { useLanguage } from "@/contexts/language-context"
 import { localeLabels, Locale } from "@/lib/i18n"
 import { usePreferences } from "@/contexts/preferences-context"
+import { toast } from "sonner"
 
 export function AppSidebar({ onOpenCommandPalette }: { onOpenCommandPalette: () => void }) {
   return (
@@ -63,11 +64,10 @@ export function AppSidebar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
 
 function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () => void }) {
   const pathname = usePathname()
-  const router = useRouter()
   const { open: sidebarOpen, toggleSidebar } = useSidebar()
   const currentUser = useCurrentUserStore((s) => s.user)
   const loadCurrentUser = useCurrentUserStore((s) => s.load)
-  const [isAdminUser, setIsAdminUser] = useState(false)
+  const isAdminUser = useIsAdmin()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const { theme, setTheme } = useTheme()
   const { locale, setLocale, t } = useLanguage()
@@ -80,18 +80,20 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
 
   useEffect(() => {
     loadCurrentUser()
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIsAdminUser(isAdmin())
   }, [loadCurrentUser])
 
-  function handleLogout() {
-    clearAuth()
-    router.replace("/login")
+  async function handleLogout() {
+    try {
+      await logout()
+      window.location.replace("/login")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("sidebar.logout"))
+    }
   }
 
   function confirmLogout() {
     setLogoutOpen(false)
-    handleLogout()
+    void handleLogout()
   }
 
   const locales = Object.keys(localeLabels) as Locale[]

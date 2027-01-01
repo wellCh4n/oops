@@ -1,15 +1,13 @@
 import { API_BASE_URL } from "./config"
-import { getToken, handleAuthFailure } from "@/lib/auth"
+import { handleAuthFailure } from "@/lib/auth"
 
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  const token = getToken()
-  const headers: Record<string, string> = {
-    ...(init?.headers as Record<string, string>),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  }
-  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers })
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    credentials: init?.credentials ?? "include",
+  })
   if (res.status === 401) {
-    handleAuthFailure()
+    void handleAuthFailure()
   }
   return res
 }

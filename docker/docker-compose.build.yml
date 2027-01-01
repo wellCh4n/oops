@@ -37,6 +37,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.frontend
     container_name: frontend
+    environment:
+      INTERNAL_API_URL: http://backend:8080
     restart: unless-stopped
 
   nginx:

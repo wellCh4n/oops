@@ -1,10 +1,63 @@
 "use client"
 
 import * as React from "react"
-import * as RechartsPrimitive from "recharts"
+import type * as RechartsPrimitive from "recharts"
 import type { TooltipValueType } from "recharts"
 
 import { cn } from "@/lib/utils"
+
+type RechartsModule = typeof import("recharts")
+
+let rechartsCache: RechartsModule | null = null
+let rechartsPromise: Promise<RechartsModule> | null = null
+
+interface UseRechartsResult {
+  recharts: RechartsModule | null
+  error: boolean
+  retry: () => void
+}
+
+function useRecharts(): UseRechartsResult {
+  const [mod, setMod] = React.useState<RechartsModule | null>(rechartsCache)
+  const [error, setError] = React.useState(false)
+  const [attempt, setAttempt] = React.useState(0)
+
+  const retry = React.useCallback(() => {
+    setError(false)
+    setAttempt((n) => n + 1)
+  }, [])
+
+  React.useEffect(() => {
+    if (mod) return
+    let cancelled = false
+    rechartsPromise ??= import("recharts")
+      .then((loaded) => {
+        rechartsCache = loaded
+        return loaded
+      })
+      .catch((err) => {
+        rechartsPromise = null
+        throw err
+      })
+    void rechartsPromise
+      .then((loaded) => {
+        if (!cancelled) {
+          setMod(loaded)
+          setError(false)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError(true)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [mod, attempt])
+
+  return { recharts: mod, error, retry }
+}
 
 // Format: { THEME_NAME: CSS_SELECTOR }
 const THEMES = { light: "", dark: ".dark" } as const
@@ -59,6 +112,7 @@ function ChartContainer({
   const uniqueId = React.useId()
   const chartId = `chart-${id ?? uniqueId.replace(/:/g, "")}`
   const contextValue = React.useMemo(() => ({ config }), [config])
+  const { recharts } = useRecharts()
 
   return (
     <ChartContext.Provider value={contextValue}>
@@ -72,11 +126,11 @@ function ChartContainer({
         {...props}
       >
         <ChartStyle id={chartId} config={config} />
-        <RechartsPrimitive.ResponsiveContainer
-          initialDimension={initialDimension}
-        >
-          {children}
-        </RechartsPrimitive.ResponsiveContainer>
+        {recharts ? (
+          <recharts.ResponsiveContainer initialDimension={initialDimension}>
+            {children}
+          </recharts.ResponsiveContainer>
+        ) : null}
       </div>
     </ChartContext.Provider>
   )
@@ -114,8 +168,6 @@ ${colorConfig
     />
   )
 }
-
-const ChartTooltip = RechartsPrimitive.Tooltip
 
 function ChartTooltipContent({
   active,
@@ -267,8 +319,6 @@ function ChartTooltipContent({
   )
 }
 
-const ChartLegend = RechartsPrimitive.Legend
-
 function ChartLegendContent({
   className,
   hideIcon = false,
@@ -362,9 +412,8 @@ function getPayloadConfigFromPayload(
 
 export {
   ChartContainer,
-  ChartTooltip,
   ChartTooltipContent,
-  ChartLegend,
   ChartLegendContent,
   ChartStyle,
+  useRecharts,
 }

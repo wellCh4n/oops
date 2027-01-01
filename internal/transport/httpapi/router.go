@@ -78,8 +78,10 @@ func NewRouter(deps Deps) http.Handler {
 	r.Get("/api/health", h.health)
 	r.Get("/api/features", h.features)
 	r.Post("/api/auth/login", h.login)
+	r.Post("/api/auth/logout", h.logout)
 	r.Get("/api/auth/external/providers", h.externalProviders)
 	r.Get("/api/auth/external/{provider}/redirect", h.externalRedirect)
+	r.Get("/api/auth/external/{provider}/callback", h.externalCallbackRedirect)
 	r.Post("/api/auth/external/{provider}/callback", h.externalCallback)
 
 	r.Group(func(r chi.Router) {

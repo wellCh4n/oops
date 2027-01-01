@@ -3,7 +3,7 @@
 import { Application, ApplicationBuildConfig, ApplicationRuntimeSpec as ApplicationRuntimeSpecType, ApplicationServiceConfig, ApplicationExpertConfig as ApplicationExpertConfigType } from "@/lib/api/types"
 import { useRouter, usePathname, useSearchParams } from "next/navigation"
 import { RefObject, Suspense, useEffect, useMemo, useRef, useState } from "react"
-import { getUserId, isAdmin } from "@/lib/auth"
+import { useIsAdmin, useUserId } from "@/hooks/use-client-auth"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ApplicationBasicInfo } from "./components/application-basic-info"
 import { ApplicationBuildInfo } from "./components/application-build-info"
@@ -71,11 +71,16 @@ function resolveApplicationTab(rawTab: string | null): ApplicationTab {
     : DEFAULT_TAB
 }
 
-function canViewDangerZone(loading: boolean | undefined, owner: string | undefined): boolean {
+function canViewDangerZone(
+  loading: boolean | undefined,
+  owner: string | undefined,
+  admin: boolean,
+  currentUserId: string | null
+): boolean {
   if (loading) {
     return false
   }
-  return isAdmin() || (!!owner && owner === getUserId())
+  return admin || (!!owner && owner === currentUserId)
 }
 
 function ApplicationTabsHeader({
@@ -196,8 +201,10 @@ function ApplicationFormContent({
   const searchParams = useSearchParams()
   const currentTab = resolveApplicationTab(searchParams.get("tab"))
   const { t } = useLanguage()
+  const admin = useIsAdmin()
+  const currentUserId = useUserId()
 
-  const canSeeDangerZone = canViewDangerZone(loading, initialData?.owner)
+  const canSeeDangerZone = canViewDangerZone(loading, initialData?.owner, admin, currentUserId)
 
   const pendingTabRef = useRef<ApplicationTab | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)

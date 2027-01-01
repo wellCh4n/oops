@@ -1,11 +1,13 @@
 "use client"
 
 import { usePathname } from "next/navigation"
-import { Suspense, useEffect, useState, useSyncExternalStore } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { Toaster } from "@/components/ui/sonner"
-import { isAdmin } from "@/lib/auth"
+import type { ClientSession } from "@/lib/auth"
+import { AuthSessionProvider } from "@/contexts/auth-session-context"
+import { useIsAdmin } from "@/hooks/use-client-auth"
 import { LanguageProvider } from "@/contexts/language-context"
 import { PreferencesProvider, usePreferences } from "@/contexts/preferences-context"
 import { Locale } from "@/lib/i18n"
@@ -15,79 +17,69 @@ import { CommandPalette } from "@/components/command-palette"
 import { EmptyEnvironmentReminder } from "@/components/empty-environment-reminder"
 import { isAdminOnlyPath } from "@/lib/nav-config"
 
-const emptySubscribe = () => () => {}
-
 export function AppLayout({
   children,
   defaultSidebarOpen,
   initialLocale,
   initialPreferences,
+  initialSession,
 }: {
   children: React.ReactNode
   defaultSidebarOpen?: boolean
   initialLocale: Locale
   initialPreferences: UserPreferences
+  initialSession: ClientSession | null
 }) {
   const pathname = usePathname()
   const isLoginPage = pathname === "/login"
-  const isPublicPage = pathname === "/auth/feishu/callback"
   const loadFeatures = useFeaturesStore((s) => s.load)
   const [cmdOpen, setCmdOpen] = useState(false)
-  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
 
   useEffect(() => {
     loadFeatures()
   }, [loadFeatures])
 
-  const adminBlocked = mounted
-    && !isLoginPage
-    && !isPublicPage
-    && isAdminOnlyPath(pathname)
-    && !isAdmin()
-
-  const layout = (
-    <LanguageProvider initialLocale={initialLocale}>
-      <PreferencesProvider initialPreferences={initialPreferences}>
-        {children}
-        <Toaster position="top-right" />
-      </PreferencesProvider>
-    </LanguageProvider>
-  )
-
-  if (isLoginPage || isPublicPage) {
-    return layout
-  }
-
   return (
-    <LanguageProvider initialLocale={initialLocale}>
-      <PreferencesProvider initialPreferences={initialPreferences}>
-        <AppShell
-          defaultSidebarOpen={defaultSidebarOpen}
-          adminBlocked={adminBlocked}
-          cmdOpen={cmdOpen}
-          setCmdOpen={setCmdOpen}
-        >
-          {children}
-        </AppShell>
-      </PreferencesProvider>
-    </LanguageProvider>
+    <AuthSessionProvider initialSession={initialSession}>
+      <LanguageProvider initialLocale={initialLocale}>
+        <PreferencesProvider initialPreferences={initialPreferences}>
+          {isLoginPage ? (
+            <>
+              {children}
+              <Toaster position="top-right" />
+            </>
+          ) : (
+            <AppShell
+              pathname={pathname}
+              defaultSidebarOpen={defaultSidebarOpen}
+              cmdOpen={cmdOpen}
+              setCmdOpen={setCmdOpen}
+            >
+              {children}
+            </AppShell>
+          )}
+        </PreferencesProvider>
+      </LanguageProvider>
+    </AuthSessionProvider>
   )
 }
 
 function AppShell({
+  pathname,
   defaultSidebarOpen,
-  adminBlocked,
   cmdOpen,
   setCmdOpen,
   children,
 }: {
+  pathname: string
   defaultSidebarOpen?: boolean
-  adminBlocked: boolean
   cmdOpen: boolean
   setCmdOpen: (open: boolean) => void
   children: React.ReactNode
 }) {
   const { sidebarWidth, setSidebarWidth } = usePreferences()
+  const admin = useIsAdmin()
+  const adminBlocked = isAdminOnlyPath(pathname) && !admin
 
   return (
     <SidebarProvider
