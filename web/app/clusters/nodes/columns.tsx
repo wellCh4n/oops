@@ -68,6 +68,12 @@ function clampPercent(percent: number): number {
   return Math.min(100, Math.max(0, percent))
 }
 
+interface UsageTooltipRow {
+  label: string
+  value: string
+  dotClass?: string
+}
+
 interface ResourceUsageCellProps {
   usedLabel: string
   totalLabel: string
@@ -76,85 +82,90 @@ interface ResourceUsageCellProps {
   usagePercent?: number
   requestPercent?: number
   limitPercent?: number
-  tooltipRows?: Array<{ label: string; value: string; dotClass?: string }>
+  tooltipRows?: UsageTooltipRow[]
 }
 
-function ResourceUsageCell({
-  usedLabel,
-  totalLabel,
-  requestLabel,
-  limitLabel,
+function ResourceUsageBar({
   usagePercent,
   requestPercent,
-  limitPercent,
-  tooltipRows,
-}: ResourceUsageCellProps) {
-  const showBar = usagePercent !== undefined || requestPercent !== undefined
-  const showSubRow = requestPercent !== undefined || limitPercent !== undefined
-
-  const content = (
-    <div className="flex flex-col gap-1 tabular-nums">
-      <div className="flex items-baseline justify-between gap-2 whitespace-nowrap text-xs">
-        <span>
-          <span className="font-medium text-foreground">{usedLabel}</span>
-          <span className="text-muted-foreground"> / {totalLabel}</span>
-        </span>
-        {usagePercent !== undefined && (
-          <span className={usagePercentColor(usagePercent)}>{usagePercent}%</span>
-        )}
-      </div>
-      {showBar && (
-        <div className="relative h-[7px] w-full rounded-full bg-foreground/10">
-          {requestPercent !== undefined && requestPercent > 0 && (
-            <div
-              className="absolute inset-y-0 left-0 rounded-full bg-foreground/22 transition-all"
-              style={{ width: `${clampPercent(requestPercent)}%` }}
-            />
-          )}
-          {usagePercent !== undefined && (
-            <div
-              className={`absolute inset-y-0 left-0 rounded-full transition-all ${usageBarColor(usagePercent)}`}
-              style={{ width: `${clampPercent(usagePercent)}%` }}
-            />
-          )}
-          {requestPercent !== undefined && requestPercent > 0 && (
-            <div
-              className="absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-px rounded-full bg-foreground/75 transition-all"
-              style={{ left: `${clampPercent(requestPercent)}%` }}
-            />
-          )}
-        </div>
+}: {
+  usagePercent?: number
+  requestPercent?: number
+}) {
+  if (usagePercent === undefined && requestPercent === undefined) {
+    return null
+  }
+  const hasRequest = requestPercent !== undefined && requestPercent > 0
+  return (
+    <div className="relative h-[7px] w-full rounded-full bg-foreground/10">
+      {hasRequest && (
+        <div
+          className="absolute inset-y-0 left-0 rounded-full bg-foreground/22 transition-[width]"
+          style={{ width: `${clampPercent(requestPercent)}%` }}
+        />
       )}
-      {showSubRow && (
-        <div className="flex items-baseline justify-between gap-3 whitespace-nowrap text-[11px] leading-tight">
-          {requestPercent !== undefined ? (
-            <span className={requestPercentColor(requestPercent)}>
-              {requestLabel} {requestPercent}%
-            </span>
-          ) : (
-            <span />
-          )}
-          {limitPercent !== undefined && (
-            <span className={limitPercent > 100 ? "text-warning font-medium" : "text-muted-foreground"}>
-              {limitLabel} {limitPercent}%
-            </span>
-          )}
-        </div>
+      {usagePercent !== undefined && (
+        <div
+          className={`absolute inset-y-0 left-0 rounded-full transition-[width] ${usageBarColor(usagePercent)}`}
+          style={{ width: `${clampPercent(usagePercent)}%` }}
+        />
+      )}
+      {hasRequest && (
+        <div
+          className="absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-px rounded-full bg-foreground/75 transition-[left]"
+          style={{ left: `${clampPercent(requestPercent)}%` }}
+        />
       )}
     </div>
   )
+}
 
-  if (!tooltipRows || tooltipRows.length === 0) {
-    return content
+function ResourceUsageSubRow({
+  requestLabel,
+  limitLabel,
+  requestPercent,
+  limitPercent,
+}: {
+  requestLabel: string
+  limitLabel: string
+  requestPercent?: number
+  limitPercent?: number
+}) {
+  if (requestPercent === undefined && limitPercent === undefined) {
+    return null
   }
+  return (
+    <div className="flex items-baseline justify-between gap-3 whitespace-nowrap text-[11px] leading-tight">
+      {requestPercent !== undefined ? (
+        <span className={requestPercentColor(requestPercent)}>
+          {requestLabel} {requestPercent}%
+        </span>
+      ) : (
+        <span />
+      )}
+      {limitPercent !== undefined && (
+        <span className={limitPercent > 100 ? "text-warning font-medium" : "text-muted-foreground"}>
+          {limitLabel} {limitPercent}%
+        </span>
+      )}
+    </div>
+  )
+}
 
+function ResourceUsageTooltip({
+  rows,
+  children,
+}: {
+  rows: UsageTooltipRow[]
+  children: React.ReactNode
+}) {
   return (
     <Tooltip disableHoverablePopup>
       <TooltipTrigger render={<div className="cursor-default" />}>
-        {content}
+        {children}
       </TooltipTrigger>
       <TooltipContent className="pointer-events-none min-w-48 flex-col items-stretch gap-0.5 px-2.5 py-2 text-xs tabular-nums">
-        {tooltipRows.map((item) => (
+        {rows.map((item) => (
           <div key={item.label} className="flex items-center justify-between gap-4">
             <span className="inline-flex items-center gap-1.5 opacity-75">
               {item.dotClass && (
@@ -168,6 +179,44 @@ function ResourceUsageCell({
       </TooltipContent>
     </Tooltip>
   )
+}
+
+function ResourceUsageCell({
+  usedLabel,
+  totalLabel,
+  requestLabel,
+  limitLabel,
+  usagePercent,
+  requestPercent,
+  limitPercent,
+  tooltipRows,
+}: ResourceUsageCellProps) {
+  const content = (
+    <div className="flex flex-col gap-1 tabular-nums">
+      <div className="flex items-baseline justify-between gap-2 whitespace-nowrap text-xs">
+        <span>
+          <span className="font-medium text-foreground">{usedLabel}</span>
+          <span className="text-muted-foreground"> / {totalLabel}</span>
+        </span>
+        {usagePercent !== undefined && (
+          <span className={usagePercentColor(usagePercent)}>{usagePercent}%</span>
+        )}
+      </div>
+      <ResourceUsageBar usagePercent={usagePercent} requestPercent={requestPercent} />
+      <ResourceUsageSubRow
+        requestLabel={requestLabel}
+        limitLabel={limitLabel}
+        requestPercent={requestPercent}
+        limitPercent={limitPercent}
+      />
+    </div>
+  )
+
+  if (!tooltipRows || tooltipRows.length === 0) {
+    return content
+  }
+
+  return <ResourceUsageTooltip rows={tooltipRows}>{content}</ResourceUsageTooltip>
 }
 
 export const getColumns = (

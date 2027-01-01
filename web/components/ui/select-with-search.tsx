@@ -53,51 +53,52 @@ export function SelectWithSearch({
 }: SelectWithSearchProps) {
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState("")
-  const [options, setOptions] = React.useState<Option[]>(initialOptions)
+  const [remoteOptions, setRemoteOptions] = React.useState<Option[] | null>(null)
+  const [selectedSnapshot, setSelectedSnapshot] = React.useState<Option | null>(null)
   const searchIdRef = React.useRef(0)
   const listboxId = React.useId()
 
+  const options = remoteOptions ?? initialOptions
+
   const selectedOption =
     options.find((o) => o.value === value) ??
-    initialOptions.find((o) => o.value === value)
+    initialOptions.find((o) => o.value === value) ??
+    (selectedSnapshot?.value === value ? selectedSnapshot : undefined)
 
-  const [optionsFromProps, setOptionsFromProps] = React.useState(initialOptions)
-  if (initialOptions !== optionsFromProps) {
-    setOptionsFromProps(initialOptions)
-    setOptions(initialOptions)
-  }
-
-  const doSearch = React.useCallback(
-    async (q: string) => {
-      if (!onSearch) return
-      const currentId = ++searchIdRef.current
-      try {
-        const results = await onSearch(q)
-        if (searchIdRef.current === currentId) {
-          setOptions(results)
-        }
-      } catch {
-        if (searchIdRef.current === currentId) {
-          setOptions([])
-        }
+  const hasSearch = Boolean(onSearch)
+  const runSearch = React.useEffectEvent(async (q: string) => {
+    if (!onSearch) return
+    const currentId = ++searchIdRef.current
+    try {
+      const results = await onSearch(q)
+      if (searchIdRef.current === currentId) {
+        setRemoteOptions(results)
       }
-    },
-    [onSearch]
-  )
-
+    } catch {
+      if (searchIdRef.current === currentId) {
+        setRemoteOptions([])
+      }
+    }
+  })
 
   React.useEffect(() => {
-    if (!onSearch || !open) return
-    const timer = setTimeout(() => doSearch(query), 300)
+    if (!hasSearch || !open) return
+    const timer = setTimeout(() => {
+      void runSearch(query)
+    }, 300)
     return () => clearTimeout(timer)
-  }, [query, onSearch, open, doSearch])
+  }, [query, hasSearch, open])
 
   return (
     <Popover
       open={open}
       onOpenChange={(o) => {
         setOpen(o)
-        if (!o) setQuery("")
+        if (!o) {
+          searchIdRef.current += 1
+          setQuery("")
+          setRemoteOptions(null)
+        }
       }}
     >
       <PopoverTrigger render={<Button
@@ -142,10 +143,13 @@ export function SelectWithSearch({
                     key={option.value}
                     value={`${option.label} ${option.value}`}
                     onSelect={() => {
+                      setSelectedSnapshot(option)
                       onValueChange?.(option.value)
                       onOptionSelect?.(option)
+                      searchIdRef.current += 1
                       setOpen(false)
                       setQuery("")
+                      setRemoteOptions(null)
                     }}
                     className="flex items-center gap-2 cursor-pointer"
                   >

@@ -3,7 +3,6 @@
 import * as React from "react"
 import { ChevronDown, Search, X } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
   Command,
@@ -49,11 +48,13 @@ export function MultiSelectWithSearch({
   const [open, setOpen] = React.useState(false)
   const listboxId = React.useId()
 
+  const selectedValueSet = React.useMemo(() => new Set(values), [values])
   const selectedOptions = values
     .map((value) => options.find((option) => option.value === value))
     .filter((option): option is Option => Boolean(option))
 
   function toggle(value: string) {
+    if (disabled) return
     if (values.includes(value)) {
       onValuesChange(values.filter((v) => v !== value))
     } else {
@@ -62,22 +63,39 @@ export function MultiSelectWithSearch({
   }
 
   function remove(value: string) {
+    if (disabled) return
     onValuesChange(values.filter((v) => v !== value))
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button
-          type="button"
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          aria-controls={listboxId}
-          disabled={disabled}
-          className={cn(
-            "w-full justify-between bg-transparent border-input hover:bg-transparent hover:border-input font-normal min-h-9 h-auto py-1.5",
-            className
-          )} />}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          setOpen(false)
+        } else if (!disabled) {
+          setOpen(true)
+        }
+      }}
+    >
+      <PopoverTrigger
+        nativeButton={false}
+        disabled={disabled}
+        render={
+          <div
+            role="combobox"
+            tabIndex={disabled ? -1 : 0}
+            aria-expanded={open}
+            aria-controls={listboxId}
+            aria-disabled={disabled || undefined}
+            className={cn(
+              "inline-flex w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-1.5 text-sm font-normal min-h-9 h-auto shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              disabled ? "pointer-events-none opacity-50" : "cursor-pointer",
+              className
+            )}
+          />
+        }
+      >
         <div className="flex flex-wrap gap-1 flex-1 min-w-0">
           {selectedOptions.length === 0 ? (
             <span className="text-muted-foreground">{placeholder}</span>
@@ -89,19 +107,23 @@ export function MultiSelectWithSearch({
                 className="gap-1 font-normal"
               >
                 <span className="truncate max-w-[160px]">{option.label}</span>
-                <span
-                  role="button"
-                  tabIndex={-1}
+                <button
+                  type="button"
+                  disabled={disabled}
                   aria-label={`Remove ${option.label}`}
                   onPointerDown={(event) => {
                     event.preventDefault()
                     event.stopPropagation()
+                  }}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
                     remove(option.value)
                   }}
-                  className="rounded-sm hover:bg-muted-foreground/20 p-0.5 cursor-pointer"
+                  className="rounded-sm hover:bg-muted-foreground/20 p-0.5 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <X className="size-3" />
-                </span>
+                </button>
               </Badge>
             ))
           )}
@@ -122,7 +144,7 @@ export function MultiSelectWithSearch({
             {options.length > 0 && (
               <CommandGroup>
                 {options.map((option) => {
-                  const checked = values.includes(option.value)
+                  const checked = selectedValueSet.has(option.value)
                   return (
                     <CommandItem
                       key={option.value}

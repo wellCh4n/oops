@@ -51,6 +51,63 @@ interface ApplicationResourceViewerProps {
   fill?: boolean
 }
 
+function buildActiveKindContent(resources: ApplicationResource[], effectiveKind: string): string {
+  return resources
+    .filter((resource) => resource.kind === effectiveKind)
+    .map((resource) => `# ===== ${resource.name} =====\n${resource.data.trimEnd()}`)
+    .join("\n---\n")
+}
+
+function ResourceViewerBody({
+  error,
+  loading,
+  hasResources,
+  fill,
+  editorTheme,
+  path,
+  content,
+  t,
+}: {
+  error: boolean
+  loading: boolean
+  hasResources: boolean
+  fill: boolean
+  editorTheme: string
+  path: string
+  content: string
+  t: (key: string) => string
+}) {
+  if (error) {
+    return <div className="px-3 py-6 text-sm text-muted-foreground text-center">{t("apps.status.resourcesError")}</div>
+  }
+  if (loading) {
+    return <div className="px-3 py-6 text-sm text-muted-foreground text-center">{t("common.loading")}</div>
+  }
+  if (!hasResources) {
+    return <div className="px-3 py-6 text-sm text-muted-foreground text-center">{t("apps.status.resourcesEmpty")}</div>
+  }
+
+  return (
+    <div className={fill ? "min-h-0 flex-1" : "h-[480px]"}>
+      <Editor
+        height="100%"
+        defaultLanguage="yaml"
+        theme={editorTheme}
+        path={path}
+        value={content}
+        options={{
+          readOnly: true,
+          minimap: { enabled: false },
+          lineNumbers: "on",
+          scrollBeyondLastLine: false,
+          automaticLayout: true,
+          padding: { top: 10 },
+        }}
+      />
+    </div>
+  )
+}
+
 /** Read-only YAML view of the resources, one tab per Kubernetes kind. */
 export function ApplicationResourceViewer({ environment, resources, loading, error, fill = false }: ApplicationResourceViewerProps) {
   const { t } = useLanguage()
@@ -61,11 +118,7 @@ export function ApplicationResourceViewer({ environment, resources, loading, err
   const kinds = Array.from(new Set(resources.map((resource) => resource.kind)))
   // Fall back to the first kind when the selection is stale (first load, or a refetch that dropped it).
   const effectiveKind = kinds.includes(activeKind) ? activeKind : (kinds[0] ?? "")
-
-  const activeContent = resources
-    .filter((resource) => resource.kind === effectiveKind)
-    .map((resource) => `# ===== ${resource.name} =====\n${resource.data.trimEnd()}`)
-    .join("\n---\n")
+  const activeContent = buildActiveKindContent(resources, effectiveKind)
 
   return (
     <Tabs value={effectiveKind} onValueChange={setActiveKind} className={fill ? "h-full min-h-0 w-full gap-2" : "w-full"}>
@@ -77,31 +130,16 @@ export function ApplicationResourceViewer({ environment, resources, loading, err
         </TabsList>
       )}
       <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border" : "border rounded-md overflow-hidden"}>
-        {error ? (
-          <div className="px-3 py-6 text-sm text-muted-foreground text-center">{t("apps.status.resourcesError")}</div>
-        ) : loading ? (
-          <div className="px-3 py-6 text-sm text-muted-foreground text-center">{t("common.loading")}</div>
-        ) : resources.length === 0 ? (
-          <div className="px-3 py-6 text-sm text-muted-foreground text-center">{t("apps.status.resourcesEmpty")}</div>
-        ) : (
-          <div className={fill ? "min-h-0 flex-1" : "h-[480px]"}>
-            <Editor
-              height="100%"
-              defaultLanguage="yaml"
-              theme={editorTheme}
-              path={`${environment}/${effectiveKind}`}
-              value={activeContent}
-              options={{
-                readOnly: true,
-                minimap: { enabled: false },
-                lineNumbers: "on",
-                scrollBeyondLastLine: false,
-                automaticLayout: true,
-                padding: { top: 10 },
-              }}
-            />
-          </div>
-        )}
+        <ResourceViewerBody
+          error={error}
+          loading={loading}
+          hasResources={resources.length > 0}
+          fill={fill}
+          editorTheme={editorTheme}
+          path={`${environment}/${effectiveKind}`}
+          content={activeContent}
+          t={t}
+        />
       </div>
     </Tabs>
   )

@@ -1,16 +1,13 @@
 "use client"
 
-import { RefreshCw, X } from "lucide-react"
-
-import { Button } from "@/components/ui/button"
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { DrawerHeaderActions } from "@/components/drawer-header-actions"
 import { useLanguage } from "@/contexts/language-context"
 import { ApplicationResourceViewer, useApplicationResources } from "./application-resource-viewer"
 
@@ -51,22 +48,11 @@ export function ApplicationResourceDrawer({
                 {applicationName} · {environment}
               </DrawerDescription>
             </div>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={reload}
-                disabled={loading}
-                aria-label={t("apps.status.resourcesRefresh")}
-              >
-                <RefreshCw className={loading ? "animate-spin" : undefined} />
-              </Button>
-              <DrawerClose
-                render={<Button variant="ghost" size="icon-sm" aria-label={t("common.close")} />}
-              >
-                <X />
-              </DrawerClose>
-            </div>
+            <DrawerHeaderActions
+              onRefresh={reload}
+              loading={loading}
+              refreshLabel={t("apps.status.resourcesRefresh")}
+            />
           </div>
         </DrawerHeader>
 

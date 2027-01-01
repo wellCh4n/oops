@@ -38,7 +38,8 @@ export function useApplicationEvents({
   polling = true,
 }: UseApplicationEventsOptions) {
   const [events, setEvents] = useState<ApplicationEvent[]>([])
-  const [loading, setLoading] = useState(false)
+  const [pendingInitialCount, setPendingInitialCount] = useState(0)
+  const loading = pendingInitialCount > 0
   const [reloadToken, setReloadToken] = useState(0)
 
   const eventsQueryKey = `${namespace}/${applicationName}/${environment}/${since}/${limit}/${enabled}`
@@ -46,12 +47,11 @@ export function useApplicationEvents({
   if (eventsQueryKey !== eventsQuery) {
     setEventsQuery(eventsQueryKey)
     setEvents([])
-    setLoading(false)
   }
 
   usePolling(
     async ({ isInitial, signal }) => {
-      if (isInitial) setLoading(true)
+      if (isInitial) setPendingInitialCount((count) => count + 1)
       try {
         const response = await getApplicationEvents(namespace, applicationName, environment, { since, limit })
         if (!signal.aborted) {
@@ -64,8 +64,8 @@ export function useApplicationEvents({
         }
         return false
       } finally {
-        if (!signal.aborted && isInitial) {
-          setLoading(false)
+        if (isInitial) {
+          setPendingInitialCount((count) => Math.max(0, count - 1))
         }
       }
     },
@@ -120,36 +120,43 @@ export function ApplicationEventsList({ events, loading, compact = false }: Appl
         {!loading && events.length === 0 && (
           <div className="px-3 py-8 text-center text-muted-foreground">{t("apps.events.empty")}</div>
         )}
-        {events.map((event, index) => {
-          const resource = [event.resourceKind, event.resourceName].filter(Boolean).join("/")
-          return (
-            <div
-              key={`${event.time}-${event.resourceKind}-${event.resourceName}-${event.reason}-${index}`}
-              className="border-b px-3 py-3 transition-colors last:border-0 hover:bg-muted/50"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                  <EventTypeBadge type={event.type} />
-                  <span className="text-xs text-muted-foreground">
-                    {dayjs(event.time).format("MM-DD HH:mm:ss")}
-                  </span>
-                  <span className="min-w-0 max-w-full break-all font-mono text-xs text-muted-foreground">
-                    {resource || "-"}
-                  </span>
+        {(() => {
+          const seen = new Map<string, number>()
+          return events.map((event) => {
+            const resource = [event.resourceKind, event.resourceName].filter(Boolean).join("/")
+            const baseKey = `${event.time}-${event.resourceKind}-${event.resourceName}-${event.reason}-${event.message}`
+            const count = (seen.get(baseKey) ?? 0) + 1
+            seen.set(baseKey, count)
+            const rowKey = count === 1 ? baseKey : `${baseKey}#${count}`
+            return (
+              <div
+                key={rowKey}
+                className="border-b px-3 py-3 transition-colors last:border-0 hover:bg-muted/50"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                    <EventTypeBadge type={event.type} />
+                    <span className="text-xs text-muted-foreground">
+                      {dayjs(event.time).format("MM-DD HH:mm:ss")}
+                    </span>
+                    <span className="min-w-0 max-w-full break-all font-mono text-xs text-muted-foreground">
+                      {resource || "-"}
+                    </span>
+                  </div>
+                  <Badge variant="outline" className="ml-auto shrink-0">
+                    x{event.count ?? 1}
+                  </Badge>
                 </div>
-                <Badge variant="outline" className="ml-auto shrink-0">
-                  x{event.count ?? 1}
-                </Badge>
-              </div>
-              <div className="mt-2 min-w-0">
-                <div className="break-words font-medium [overflow-wrap:anywhere]">{event.reason || "-"}</div>
-                <div className="mt-1 break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                  {event.message || "-"}
+                <div className="mt-2 min-w-0">
+                  <div className="break-words font-medium [overflow-wrap:anywhere]">{event.reason || "-"}</div>
+                  <div className="mt-1 break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                    {event.message || "-"}
+                  </div>
                 </div>
               </div>
-            </div>
-          )
-        })}
+            )
+          })
+        })()}
       </div>
     )
   }
@@ -189,34 +196,41 @@ export function ApplicationEventsList({ events, loading, compact = false }: Appl
             </td>
           </tr>
         )}
-        {events.map((event, index) => {
-          const resource = [event.resourceKind, event.resourceName].filter(Boolean).join("/")
-          return (
-            <tr
-              key={`${event.time}-${event.resourceKind}-${event.resourceName}-${event.reason}-${index}`}
-              className="border-b transition-colors last:border-0 hover:bg-muted/50"
-            >
-              <td className="px-3 py-2 align-top text-xs text-muted-foreground">
-                {dayjs(event.time).format("MM-DD HH:mm:ss")}
-              </td>
-              <td className="px-3 py-2 align-top">
-                <EventTypeBadge type={event.type} />
-              </td>
-              <td className="break-words px-3 py-2 align-top font-mono text-xs [overflow-wrap:anywhere]">
-                {resource || "-"}
-              </td>
-              <td className="break-words px-3 py-2 align-top font-medium [overflow-wrap:anywhere]">
-                {event.reason || "-"}
-              </td>
-              <td className="break-words px-3 py-2 align-top text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                {event.message || "-"}
-              </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right align-top text-muted-foreground">
-                {event.count ?? 1}
-              </td>
-            </tr>
-          )
-        })}
+        {(() => {
+          const seen = new Map<string, number>()
+          return events.map((event) => {
+            const resource = [event.resourceKind, event.resourceName].filter(Boolean).join("/")
+            const baseKey = `${event.time}-${event.resourceKind}-${event.resourceName}-${event.reason}-${event.message}`
+            const count = (seen.get(baseKey) ?? 0) + 1
+            seen.set(baseKey, count)
+            const rowKey = count === 1 ? baseKey : `${baseKey}#${count}`
+            return (
+              <tr
+                key={rowKey}
+                className="border-b transition-colors last:border-0 hover:bg-muted/50"
+              >
+                <td className="px-3 py-2 align-top text-xs text-muted-foreground">
+                  {dayjs(event.time).format("MM-DD HH:mm:ss")}
+                </td>
+                <td className="px-3 py-2 align-top">
+                  <EventTypeBadge type={event.type} />
+                </td>
+                <td className="break-words px-3 py-2 align-top font-mono text-xs [overflow-wrap:anywhere]">
+                  {resource || "-"}
+                </td>
+                <td className="break-words px-3 py-2 align-top font-medium [overflow-wrap:anywhere]">
+                  {event.reason || "-"}
+                </td>
+                <td className="break-words px-3 py-2 align-top text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                  {event.message || "-"}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2 text-right align-top text-muted-foreground">
+                  {event.count ?? 1}
+                </td>
+              </tr>
+            )
+          })
+        })()}
       </tbody>
     </table>
   )
@@ -231,6 +245,94 @@ interface ApplicationEventsPanelProps {
   refreshIntervalMs?: number
   polling?: boolean
   compact?: boolean
+}
+
+function formatEventResource(event?: ApplicationEvent): string {
+  if (!event) return ""
+  return [event.resourceKind, event.resourceName].filter(Boolean).join("/")
+}
+
+function EventsHeaderBadges({
+  open,
+  eventCount,
+  warningCount,
+  latestEventType,
+  t,
+}: {
+  open: boolean
+  eventCount: number
+  warningCount: number
+  latestEventType?: string | null
+  t: (key: string) => string
+}) {
+  if (!open) {
+    if (latestEventType !== "Warning") {
+      return null
+    }
+    return (
+      <Badge variant="destructive" className="shrink-0">
+        {t("apps.events.type.warning")}
+      </Badge>
+    )
+  }
+
+  return (
+    <>
+      {eventCount > 0 && (
+        <Badge variant="secondary" className="shrink-0">
+          {eventCount}
+        </Badge>
+      )}
+      {warningCount > 0 && (
+        <Badge variant="destructive" className="shrink-0">
+          {warningCount} {t("apps.events.type.warning")}
+        </Badge>
+      )}
+    </>
+  )
+}
+
+function CollapsedLatestEventBar({
+  loading,
+  latestEvent,
+  t,
+}: {
+  loading: boolean
+  latestEvent?: ApplicationEvent
+  t: (key: string) => string
+}) {
+  if (loading && !latestEvent) {
+    return (
+      <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-3 border-t px-3 py-2 text-sm">
+        <div className="col-span-3 text-muted-foreground">{t("common.loading")}</div>
+      </div>
+    )
+  }
+
+  if (!latestEvent) {
+    return (
+      <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-3 border-t px-3 py-2 text-sm">
+        <div className="col-span-3 text-muted-foreground">{t("apps.events.empty")}</div>
+      </div>
+    )
+  }
+
+  const latestResource = formatEventResource(latestEvent)
+  return (
+    <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-3 border-t px-3 py-2 text-sm">
+      <span className="text-xs text-muted-foreground whitespace-nowrap">
+        {dayjs(latestEvent.time).format("MM-DD HH:mm:ss")}
+      </span>
+      <EventTypeBadge type={latestEvent.type} />
+      <div className="min-w-0 truncate">
+        <span className="font-medium">{latestEvent.reason || "-"}</span>
+        <span className="text-muted-foreground">
+          {latestResource ? ` · ${latestResource}` : ""}
+          {latestEvent.message ? ` · ${latestEvent.message}` : ""}
+        </span>
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -261,7 +363,6 @@ export function ApplicationEventsPanel({
 
   const warningCount = events.filter((event) => event.type === "Warning").length
   const latestEvent = events[0]
-  const latestResource = latestEvent ? [latestEvent.resourceKind, latestEvent.resourceName].filter(Boolean).join("/") : ""
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="min-w-0 rounded-md border">
@@ -269,21 +370,13 @@ export function ApplicationEventsPanel({
         <div className="flex min-w-0 items-center gap-2">
           <ChevronRight className={`size-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
           <span className="font-semibold">{t("apps.events.title")}</span>
-          {open && events.length > 0 && (
-            <Badge variant="secondary" className="shrink-0">
-              {events.length}
-            </Badge>
-          )}
-          {open && warningCount > 0 && (
-            <Badge variant="destructive" className="shrink-0">
-              {warningCount} {t("apps.events.type.warning")}
-            </Badge>
-          )}
-          {!open && latestEvent?.type === "Warning" && (
-            <Badge variant="destructive" className="shrink-0">
-              {t("apps.events.type.warning")}
-            </Badge>
-          )}
+          <EventsHeaderBadges
+            open={open}
+            eventCount={events.length}
+            warningCount={warningCount}
+            latestEventType={latestEvent?.type}
+            t={t}
+          />
         </div>
         {since && (
           <span className="shrink-0 text-xs text-muted-foreground">
@@ -292,27 +385,7 @@ export function ApplicationEventsPanel({
         )}
       </CollapsibleTrigger>
       {!open && (
-        <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-3 border-t px-3 py-2 text-sm">
-          {loading && events.length === 0 ? (
-            <div className="col-span-3 text-muted-foreground">{t("common.loading")}</div>
-          ) : latestEvent ? (
-            <>
-              <span className="text-xs text-muted-foreground whitespace-nowrap">
-                {dayjs(latestEvent.time).format("MM-DD HH:mm:ss")}
-              </span>
-              <EventTypeBadge type={latestEvent.type} />
-              <div className="min-w-0 truncate">
-                <span className="font-medium">{latestEvent.reason || "-"}</span>
-                <span className="text-muted-foreground">
-                  {latestResource ? ` · ${latestResource}` : ""}
-                  {latestEvent.message ? ` · ${latestEvent.message}` : ""}
-                </span>
-              </div>
-            </>
-          ) : (
-            <div className="col-span-3 text-muted-foreground">{t("apps.events.empty")}</div>
-          )}
-        </div>
+        <CollapsedLatestEventBar loading={loading} latestEvent={latestEvent} t={t} />
       )}
       <CollapsibleContent>
         <div className="border-t">

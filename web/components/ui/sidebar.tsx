@@ -382,8 +382,152 @@ function SidebarTrigger({
   )
 }
 
-function SidebarRail({
-  className,
+interface SidebarDragState {
+  active: boolean
+  startX: number
+  startWidth: number
+  startedOpen: boolean
+  currentOpen: boolean
+  didDrag: boolean
+  hasWidthChanged: boolean
+  latestWidth: number
+  prevCursor: string
+  prevUserSelect: string
+  rafId: number | null
+  resizeTimeoutId: number | null
+}
+
+function getEffectiveSidebarMaxWidth(minWidth: number, maxWidth: number): number {
+  if (typeof window === "undefined") return maxWidth
+  return Math.max(minWidth, Math.min(maxWidth, window.innerWidth - SIDEBAR_MIN_CONTENT_WIDTH))
+}
+
+function restoreSidebarBodyStyles(drag: SidebarDragState) {
+  document.body.style.cursor = drag.prevCursor
+  document.body.style.userSelect = drag.prevUserSelect
+  if (drag.rafId !== null) {
+    window.cancelAnimationFrame(drag.rafId)
+    drag.rafId = null
+  }
+}
+
+function scheduleSidebarResizeFrame(drag: SidebarDragState) {
+  if (drag.rafId !== null) return
+  drag.rafId = window.requestAnimationFrame(() => {
+    drag.rafId = null
+    window.dispatchEvent(new Event("resize"))
+  })
+}
+
+function dispatchSidebarPostTransitionResize(drag: SidebarDragState) {
+  window.dispatchEvent(new Event("resize"))
+  if (drag.resizeTimeoutId !== null) {
+    window.clearTimeout(drag.resizeTimeoutId)
+  }
+  drag.resizeTimeoutId = window.setTimeout(() => {
+    drag.resizeTimeoutId = null
+    window.dispatchEvent(new Event("resize"))
+  }, 220)
+}
+
+function applySidebarDragMove(
+  drag: SidebarDragState,
+  clientX: number,
+  side: "left" | "right",
+  collapsible: "offcanvas" | "icon" | "none",
+  minWidth: number,
+  maxWidth: number,
+  setOpen: (open: boolean) => void,
+  setWidth: (width: number) => void
+) {
+  const delta = side === "left" ? clientX - drag.startX : drag.startX - clientX
+  if (!drag.didDrag && Math.abs(delta) < SIDEBAR_DRAG_THRESHOLD) {
+    return
+  }
+  drag.didDrag = true
+
+  const pointerWidth = side === "left" ? clientX : window.innerWidth - clientX
+  const rawWidth = drag.startedOpen ? drag.startWidth + delta : pointerWidth
+  const canCollapse = collapsible !== "none"
+
+  if (drag.currentOpen) {
+    if (canCollapse && rawWidth < SIDEBAR_COLLAPSE_THRESHOLD) {
+      drag.currentOpen = false
+      setOpen(false)
+      scheduleSidebarResizeFrame(drag)
+      return
+    }
+  } else {
+    if (rawWidth < SIDEBAR_EXPAND_THRESHOLD) {
+      return
+    }
+    drag.currentOpen = true
+    setOpen(true)
+  }
+
+  const nextWidth = clampSidebarWidth(
+    rawWidth,
+    minWidth,
+    getEffectiveSidebarMaxWidth(minWidth, maxWidth)
+  )
+  drag.latestWidth = nextWidth
+  drag.hasWidthChanged = true
+  setWidth(nextWidth)
+  scheduleSidebarResizeFrame(drag)
+}
+
+function applySidebarRailKeyDown(
+  e: React.KeyboardEvent<HTMLDivElement>,
+  side: "left" | "right",
+  open: boolean,
+  width: number,
+  minWidth: number,
+  maxWidth: number,
+  setOpen: (open: boolean) => void,
+  commitWidth: (width: number) => void,
+  resetWidth: () => void,
+  drag: SidebarDragState
+) {
+  const growKey = side === "left" ? "ArrowRight" : "ArrowLeft"
+  const shrinkKey = side === "left" ? "ArrowLeft" : "ArrowRight"
+
+  if (e.key === growKey) {
+    e.preventDefault()
+    if (!open) {
+      setOpen(true)
+    } else {
+      commitWidth(
+        clampSidebarWidth(
+          width + SIDEBAR_KEYBOARD_STEP,
+          minWidth,
+          getEffectiveSidebarMaxWidth(minWidth, maxWidth)
+        )
+      )
+    }
+    dispatchSidebarPostTransitionResize(drag)
+  } else if (e.key === shrinkKey) {
+    e.preventDefault()
+    if (open) {
+      commitWidth(
+        clampSidebarWidth(
+          width - SIDEBAR_KEYBOARD_STEP,
+          minWidth,
+          getEffectiveSidebarMaxWidth(minWidth, maxWidth)
+        )
+      )
+      dispatchSidebarPostTransitionResize(drag)
+    }
+  } else if (e.key === "Home" || e.key === "Enter") {
+    e.preventDefault()
+    if (!open) {
+      setOpen(true)
+    }
+    resetWidth()
+    dispatchSidebarPostTransitionResize(drag)
+  }
+}
+
+function useSidebarRailHandlers({
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -391,37 +535,29 @@ function SidebarRail({
   onLostPointerCapture,
   onDoubleClick,
   onKeyDown,
-  ...props
-}: React.ComponentProps<"div">) {
+}: Pick<
+  React.ComponentProps<"div">,
+  | "onPointerDown"
+  | "onPointerMove"
+  | "onPointerUp"
+  | "onPointerCancel"
+  | "onLostPointerCapture"
+  | "onDoubleClick"
+  | "onKeyDown"
+>) {
   const {
     open,
     setOpen,
-    isMobile,
     width,
     setWidth,
     commitWidth,
     resetWidth,
     minWidth,
     maxWidth,
-    isResizing,
     setIsResizing,
   } = useSidebar()
   const { side, collapsible } = React.useContext(SidebarInternalContext)
-
-  const dragRef = React.useRef<{
-    active: boolean
-    startX: number
-    startWidth: number
-    startedOpen: boolean
-    currentOpen: boolean
-    didDrag: boolean
-    hasWidthChanged: boolean
-    latestWidth: number
-    prevCursor: string
-    prevUserSelect: string
-    rafId: number | null
-    resizeTimeoutId: number | null
-  }>({
+  const dragRef = React.useRef<SidebarDragState>({
     active: false,
     startX: 0,
     startWidth: DEFAULT_SIDEBAR_WIDTH,
@@ -436,28 +572,6 @@ function SidebarRail({
     resizeTimeoutId: null,
   })
 
-  const restoreBodyStyles = React.useCallback(() => {
-    const drag = dragRef.current
-    document.body.style.cursor = drag.prevCursor
-    document.body.style.userSelect = drag.prevUserSelect
-    if (drag.rafId !== null) {
-      window.cancelAnimationFrame(drag.rafId)
-      drag.rafId = null
-    }
-  }, [])
-
-  const dispatchPostTransitionResize = React.useCallback(() => {
-    const drag = dragRef.current
-    window.dispatchEvent(new Event("resize"))
-    if (drag.resizeTimeoutId !== null) {
-      window.clearTimeout(drag.resizeTimeoutId)
-    }
-    drag.resizeTimeoutId = window.setTimeout(() => {
-      drag.resizeTimeoutId = null
-      window.dispatchEvent(new Event("resize"))
-    }, 220)
-  }, [])
-
   React.useEffect(() => {
     const drag = dragRef.current
     return () => {
@@ -467,25 +581,43 @@ function SidebarRail({
       }
       if (drag.active) {
         drag.active = false
-        restoreBodyStyles()
+        restoreSidebarBodyStyles(drag)
         setIsResizing(false)
       }
     }
-  }, [restoreBodyStyles, setIsResizing])
+  }, [setIsResizing])
 
-  const scheduleResizeEvent = React.useCallback(() => {
-    const drag = dragRef.current
-    if (drag.rafId !== null) return
-    drag.rafId = window.requestAnimationFrame(() => {
-      drag.rafId = null
+  const finishDrag = React.useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current
+      if (!drag.active) return
+      drag.active = false
+
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+      restoreSidebarBodyStyles(drag)
+      setIsResizing(false)
+
+      if (!drag.didDrag) {
+        if (!drag.startedOpen) {
+          setOpen(true)
+          dispatchSidebarPostTransitionResize(drag)
+        }
+        return
+      }
+
+      if (!drag.currentOpen) {
+        // Restore the pre-drag expanded width so re-expanding returns to it
+        // instead of the minimum width passed through on the way to collapsing.
+        setWidth(drag.startWidth)
+      } else if (drag.hasWidthChanged) {
+        commitWidth(drag.latestWidth)
+      }
       window.dispatchEvent(new Event("resize"))
-    })
-  }, [])
-
-  const getEffectiveMaxWidth = React.useCallback(() => {
-    if (typeof window === "undefined") return maxWidth
-    return Math.max(minWidth, Math.min(maxWidth, window.innerWidth - SIDEBAR_MIN_CONTENT_WIDTH))
-  }, [minWidth, maxWidth])
+    },
+    [setIsResizing, setOpen, setWidth, commitWidth]
+  )
 
   const handlePointerDown = React.useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -516,106 +648,19 @@ function SidebarRail({
   const handlePointerMove = React.useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       onPointerMove?.(e)
-      const drag = dragRef.current
-      if (!drag.active) return
-
-      const delta = side === "left" ? e.clientX - drag.startX : drag.startX - e.clientX
-      if (!drag.didDrag && Math.abs(delta) < SIDEBAR_DRAG_THRESHOLD) {
-        return
-      }
-      drag.didDrag = true
-
-      const pointerWidth = side === "left" ? e.clientX : window.innerWidth - e.clientX
-      const rawWidth = drag.startedOpen ? drag.startWidth + delta : pointerWidth
-      const canCollapse = collapsible !== "none"
-
-      if (drag.currentOpen) {
-        if (canCollapse && rawWidth < SIDEBAR_COLLAPSE_THRESHOLD) {
-          drag.currentOpen = false
-          setOpen(false)
-          scheduleResizeEvent()
-          return
-        }
-      } else {
-        if (rawWidth < SIDEBAR_EXPAND_THRESHOLD) {
-          return
-        }
-        drag.currentOpen = true
-        setOpen(true)
-      }
-
-      const nextWidth = clampSidebarWidth(rawWidth, minWidth, getEffectiveMaxWidth())
-      drag.latestWidth = nextWidth
-      drag.hasWidthChanged = true
-      setWidth(nextWidth)
-      scheduleResizeEvent()
+      if (!dragRef.current.active) return
+      applySidebarDragMove(
+        dragRef.current,
+        e.clientX,
+        side,
+        collapsible,
+        minWidth,
+        maxWidth,
+        setOpen,
+        setWidth
+      )
     },
-    [
-      onPointerMove,
-      side,
-      collapsible,
-      minWidth,
-      getEffectiveMaxWidth,
-      setOpen,
-      setWidth,
-      scheduleResizeEvent,
-    ]
-  )
-
-  const finishDrag = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      const drag = dragRef.current
-      if (!drag.active) return
-      drag.active = false
-
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId)
-      }
-      restoreBodyStyles()
-      setIsResizing(false)
-
-      if (!drag.didDrag) {
-        if (!drag.startedOpen) {
-          setOpen(true)
-          dispatchPostTransitionResize()
-        }
-        return
-      }
-
-      if (!drag.currentOpen) {
-        // Restore the pre-drag expanded width so re-expanding returns to it
-        // instead of the minimum width passed through on the way to collapsing.
-        setWidth(drag.startWidth)
-      } else if (drag.hasWidthChanged) {
-        commitWidth(drag.latestWidth)
-      }
-      window.dispatchEvent(new Event("resize"))
-    },
-    [restoreBodyStyles, setIsResizing, setOpen, setWidth, commitWidth, dispatchPostTransitionResize]
-  )
-
-  const handlePointerUp = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      onPointerUp?.(e)
-      finishDrag(e)
-    },
-    [onPointerUp, finishDrag]
-  )
-
-  const handlePointerCancel = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      onPointerCancel?.(e)
-      finishDrag(e)
-    },
-    [onPointerCancel, finishDrag]
-  )
-
-  const handleLostPointerCapture = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      onLostPointerCapture?.(e)
-      finishDrag(e)
-    },
-    [onLostPointerCapture, finishDrag]
+    [onPointerMove, side, collapsible, minWidth, maxWidth, setOpen, setWidth]
   )
 
   const handleDoubleClick = React.useCallback(
@@ -625,55 +670,81 @@ function SidebarRail({
         setOpen(true)
       }
       resetWidth()
-      dispatchPostTransitionResize()
+      dispatchSidebarPostTransitionResize(dragRef.current)
     },
-    [onDoubleClick, open, setOpen, resetWidth, dispatchPostTransitionResize]
+    [onDoubleClick, open, setOpen, resetWidth]
   )
 
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
       onKeyDown?.(e)
       if (e.defaultPrevented) return
-
-      const growKey = side === "left" ? "ArrowRight" : "ArrowLeft"
-      const shrinkKey = side === "left" ? "ArrowLeft" : "ArrowRight"
-
-      if (e.key === growKey) {
-        e.preventDefault()
-        if (!open) {
-          setOpen(true)
-        } else {
-          commitWidth(clampSidebarWidth(width + SIDEBAR_KEYBOARD_STEP, minWidth, getEffectiveMaxWidth()))
-        }
-        dispatchPostTransitionResize()
-      } else if (e.key === shrinkKey) {
-        e.preventDefault()
-        if (open) {
-          commitWidth(clampSidebarWidth(width - SIDEBAR_KEYBOARD_STEP, minWidth, getEffectiveMaxWidth()))
-          dispatchPostTransitionResize()
-        }
-      } else if (e.key === "Home" || e.key === "Enter") {
-        e.preventDefault()
-        if (!open) {
-          setOpen(true)
-        }
-        resetWidth()
-        dispatchPostTransitionResize()
-      }
+      applySidebarRailKeyDown(
+        e,
+        side,
+        open,
+        width,
+        minWidth,
+        maxWidth,
+        setOpen,
+        commitWidth,
+        resetWidth,
+        dragRef.current
+      )
     },
-    [
-      onKeyDown,
-      side,
-      open,
-      setOpen,
-      commitWidth,
-      width,
-      minWidth,
-      getEffectiveMaxWidth,
-      resetWidth,
-      dispatchPostTransitionResize,
-    ]
+    [onKeyDown, side, open, width, minWidth, maxWidth, setOpen, commitWidth, resetWidth]
   )
+
+  return {
+    onPointerDown: handlePointerDown,
+    onPointerMove: handlePointerMove,
+    onPointerUp: React.useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        onPointerUp?.(e)
+        finishDrag(e)
+      },
+      [onPointerUp, finishDrag]
+    ),
+    onPointerCancel: React.useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        onPointerCancel?.(e)
+        finishDrag(e)
+      },
+      [onPointerCancel, finishDrag]
+    ),
+    onLostPointerCapture: React.useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        onLostPointerCapture?.(e)
+        finishDrag(e)
+      },
+      [onLostPointerCapture, finishDrag]
+    ),
+    onDoubleClick: handleDoubleClick,
+    onKeyDown: handleKeyDown,
+  }
+}
+
+function SidebarRail({
+  className,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  onLostPointerCapture,
+  onDoubleClick,
+  onKeyDown,
+  ...props
+}: React.ComponentProps<"div">) {
+  const { open, isMobile, width, minWidth, maxWidth, isResizing } = useSidebar()
+  const handlers = useSidebarRailHandlers({
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onLostPointerCapture,
+    onDoubleClick,
+    onKeyDown,
+  })
 
   if (isMobile) {
     return null
@@ -691,13 +762,7 @@ function SidebarRail({
       data-sidebar="rail"
       data-slot="sidebar-rail"
       data-resizing={isResizing ? "true" : undefined}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
-      onLostPointerCapture={handleLostPointerCapture}
-      onDoubleClick={handleDoubleClick}
-      onKeyDown={handleKeyDown}
+      {...handlers}
       className={cn(
         "absolute inset-y-0 z-20 hidden w-3 touch-none select-none outline-none md:flex",
         "group-data-[side=left]:-right-1.5 group-data-[side=right]:-left-1.5",

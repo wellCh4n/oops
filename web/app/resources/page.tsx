@@ -1,5 +1,6 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
@@ -39,8 +40,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { ApplicationMetricsDrawer } from "@/app/apps/components/application-metrics-drawer"
 import { useLanguage } from "@/contexts/language-context"
+
+const ApplicationMetricsDrawer = dynamic(
+  () => import("@/app/apps/components/application-metrics-drawer").then((mod) => mod.ApplicationMetricsDrawer),
+  { ssr: false }
+)
 import { ALL_NAMESPACES } from "@/hooks/use-namespaces"
 import {
   formatCpuCores,
@@ -201,33 +206,7 @@ function compareUnranked(
   return a.applicationName.localeCompare(b.applicationName)
 }
 
-export default function ResourcesPage() {
-  return (
-    <Suspense>
-      <ResourcesContent />
-    </Suspense>
-  )
-}
-
-function ResourcesContent() {
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const { t } = useLanguage()
-
-  const [environments, setEnvironments] = useState<Environment[]>([])
-  const [envsLoaded, setEnvsLoaded] = useState(false)
-  const [applications, setApplications] = useState<ApplicationResourceUsage[]>([])
-  const [clusterCapacity, setClusterCapacity] = useState<ClusterCapacity>({
-    cpuMillis: null,
-    memoryBytes: null,
-  })
-  const [loading, setLoading] = useState(false)
-  const [monitoringUnavailable, setMonitoringUnavailable] = useState(false)
-  const currentUserId = useUserId()
-  const adminUser = useIsAdmin()
-  const [unrankedOpen, setUnrankedOpen] = useState(false)
-  const [chartTarget, setChartTarget] = useState<{ namespace: string; applicationName: string } | null>(null)
-
+function parseResourcesSearchParams(searchParams: URLSearchParams) {
   const urlEnv = searchParams.get("environment") ?? ""
   const rawRange = searchParams.get("range") ?? "24h"
   const range: ResourceUsageRange = VALID_RANGES.has(rawRange) ? (rawRange as ResourceUsageRange) : "24h"
@@ -241,6 +220,204 @@ function ResourcesContent() {
   const sortDir: SortDirection =
     rawDir === "asc" || rawDir === "desc" ? rawDir : defaultSortDir(sortBy)
   const keyword = searchParams.get("keyword") ?? ""
+  return { urlEnv, range, mode, selectedNamespace, selectedOwnerParam, sortBy, sortDir, keyword }
+}
+
+function buildNamespaceOptions(
+  applications: ApplicationResourceUsage[],
+  allLabel: string
+) {
+  const names = Array.from(new Set(applications.map((item) => item.namespace))).sort()
+  return [
+    { value: ALL_NAMESPACES, label: allLabel },
+    ...names.map((ns) => ({ value: ns, label: ns })),
+  ]
+}
+
+function buildOwnerOptions(
+  applications: ApplicationResourceUsage[],
+  currentUserId: string | null,
+  allLabel: string,
+  mineLabel: string
+) {
+  const map = new Map<string, string>()
+  for (const item of applications) {
+    if (item.owner) {
+      map.set(item.owner, item.ownerName || item.owner)
+    }
+  }
+  const entries = Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]))
+  return [
+    { value: ALL_OWNERS, label: allLabel },
+    ...(currentUserId ? [{ value: MINE_OWNER, label: mineLabel }] : []),
+    ...entries
+      .filter(([id]) => id !== currentUserId)
+      .map(([id, name]) => ({ value: id, label: name })),
+  ]
+}
+
+function matchesResourceFilters(
+  item: ApplicationResourceUsage,
+  selectedNamespace: string,
+  selectedOwnerParam: string,
+  needle: string
+): boolean {
+  if (selectedNamespace !== ALL_NAMESPACES && item.namespace !== selectedNamespace) {
+    return false
+  }
+  if (selectedOwnerParam !== ALL_OWNERS && item.owner !== selectedOwnerParam) {
+    return false
+  }
+  if (!needle) return true
+  return (
+    item.applicationName.toLowerCase().includes(needle) ||
+    item.namespace.toLowerCase().includes(needle) ||
+    (item.description ?? "").toLowerCase().includes(needle) ||
+    (item.ownerName ?? "").toLowerCase().includes(needle)
+  )
+}
+
+function computeResourceRows(
+  applications: ApplicationResourceUsage[],
+  selectedNamespace: string,
+  selectedOwnerParam: string,
+  keyword: string,
+  mode: MetricMode,
+  sortBy: ResourceSortKey,
+  sortDir: SortDirection,
+  clusterCapacity: ClusterCapacity
+) {
+  const needle = keyword.trim().toLowerCase()
+  const filtered = applications.filter((item) =>
+    matchesResourceFilters(item, selectedNamespace, selectedOwnerParam, needle)
+  )
+
+  const participating: ApplicationResourceUsage[] = []
+  const excluded: ApplicationResourceUsage[] = []
+  let cpuIdleSum = 0
+  let memIdleSum = 0
+
+  for (const item of filtered) {
+    const cpuIdle = getIdleCpu(item, mode)
+    const memIdle = getIdleMemory(item, mode)
+    if (cpuIdle != null) cpuIdleSum += cpuIdle
+    if (memIdle != null) memIdleSum += memIdle
+
+    if (canParticipateInRank(item, mode, sortBy)) {
+      participating.push(item)
+    } else {
+      excluded.push(item)
+    }
+  }
+
+  participating.sort((a, b) => compareRanked(a, b, mode, sortBy, sortDir, clusterCapacity))
+  excluded.sort((a, b) => compareUnranked(a, b, clusterCapacity))
+
+  return {
+    rankedRows: participating.map<RankedResourceUsage>((item, idx) => ({ ...item, rank: idx + 1 })),
+    unrankedRows: excluded.map<RankedResourceUsage>((item) => ({ ...item, rank: null })),
+    filteredCount: filtered.length,
+    totalCpuIdle: cpuIdleSum,
+    totalMemIdle: memIdleSum,
+  }
+}
+
+export default function ResourcesPage() {
+  return (
+    <Suspense>
+      <ResourcesContent />
+    </Suspense>
+  )
+}
+
+function useEnvironmentResourceUsage(
+  selectedEnv: string,
+  range: ResourceUsageRange,
+  t: (key: string) => string
+) {
+  const [applications, setApplications] = useState<ApplicationResourceUsage[]>([])
+  const [clusterCapacity, setClusterCapacity] = useState<ClusterCapacity>({
+    cpuMillis: null,
+    memoryBytes: null,
+  })
+  const [pendingCount, setPendingCount] = useState(0)
+  const loading = pendingCount > 0
+  const [monitoringUnavailable, setMonitoringUnavailable] = useState(false)
+
+  const loadUsage = useCallback(
+    async (env: string, windowRange: ResourceUsageRange, signal?: AbortSignal) => {
+      if (!env) {
+        setApplications([])
+        setClusterCapacity({ cpuMillis: null, memoryBytes: null })
+        setMonitoringUnavailable(false)
+        return
+      }
+      setPendingCount((count) => count + 1)
+      setMonitoringUnavailable(false)
+      try {
+        const res = await fetchEnvironmentResourceUsage(env, windowRange, signal)
+        if (signal?.aborted) return
+        if (!res.success) {
+          if (res.message === MONITORING_NOT_AVAILABLE) {
+            setMonitoringUnavailable(true)
+          } else {
+            toast.error(res.message || t("resources.fetchError"))
+          }
+          setApplications([])
+          setClusterCapacity({ cpuMillis: null, memoryBytes: null })
+          return
+        }
+        setApplications(res.data?.applications ?? [])
+        setClusterCapacity({
+          cpuMillis: res.data?.clusterCpuAllocatableMillis ?? null,
+          memoryBytes: res.data?.clusterMemoryAllocatableBytes ?? null,
+        })
+      } catch (error) {
+        if (signal?.aborted) return
+        console.error("Failed to fetch resource usage:", error)
+        toast.error(t("resources.fetchError"))
+        setApplications([])
+        setClusterCapacity({ cpuMillis: null, memoryBytes: null })
+      } finally {
+        setPendingCount((count) => Math.max(0, count - 1))
+      }
+    },
+    [t]
+  )
+
+  useEffect(() => {
+    if (!selectedEnv) return
+    const controller = new AbortController()
+    void (async () => {
+      await loadUsage(selectedEnv, range, controller.signal)
+    })()
+    return () => controller.abort()
+  }, [selectedEnv, range, loadUsage])
+
+  return { applications, clusterCapacity, loading, monitoringUnavailable, loadUsage }
+}
+
+function ResourcesContent() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const { t } = useLanguage()
+
+  const [environments, setEnvironments] = useState<Environment[]>([])
+  const [envsLoaded, setEnvsLoaded] = useState(false)
+  const currentUserId = useUserId()
+  const adminUser = useIsAdmin()
+  const [chartTarget, setChartTarget] = useState<{ namespace: string; applicationName: string } | null>(null)
+
+  const {
+    urlEnv,
+    range,
+    mode,
+    selectedNamespace,
+    selectedOwnerParam,
+    sortBy,
+    sortDir,
+    keyword,
+  } = parseResourcesSearchParams(searchParams)
   const [searchDraft, setSearchDraft] = useState(keyword)
 
   const selectedEnv = useMemo(() => {
@@ -270,163 +447,76 @@ function ResourcesContent() {
   )
 
   useEffect(() => {
+    let cancelled = false
     void (async () => {
       try {
         const res = await fetchEnvironments()
-        setEnvironments(res.data ?? [])
+        if (!cancelled) {
+          setEnvironments(res.data ?? [])
+        }
       } catch {
-        toast.error(t("resources.fetchEnvError"))
+        if (!cancelled) {
+          toast.error(t("resources.fetchEnvError"))
+        }
       } finally {
-        setEnvsLoaded(true)
+        if (!cancelled) {
+          setEnvsLoaded(true)
+        }
       }
     })()
+    return () => {
+      cancelled = true
+    }
   }, [t])
 
-  const loadUsage = useCallback(
-    async (env: string, windowRange: ResourceUsageRange, signal?: AbortSignal) => {
-      if (!env) {
-        setApplications([])
-        setClusterCapacity({ cpuMillis: null, memoryBytes: null })
-        setMonitoringUnavailable(false)
-        return
-      }
-      setLoading(true)
-      setMonitoringUnavailable(false)
-      try {
-        const res = await fetchEnvironmentResourceUsage(env, windowRange, signal)
-        if (signal?.aborted) return
-        if (!res.success) {
-          if (res.message === MONITORING_NOT_AVAILABLE) {
-            setMonitoringUnavailable(true)
-            setApplications([])
-            setClusterCapacity({ cpuMillis: null, memoryBytes: null })
-            return
-          }
-          toast.error(res.message || t("resources.fetchError"))
-          setApplications([])
-          setClusterCapacity({ cpuMillis: null, memoryBytes: null })
-          return
-        }
-        setApplications(res.data?.applications ?? [])
-        setClusterCapacity({
-          cpuMillis: res.data?.clusterCpuAllocatableMillis ?? null,
-          memoryBytes: res.data?.clusterMemoryAllocatableBytes ?? null,
-        })
-      } catch (error) {
-        if (signal?.aborted) return
-        console.error("Failed to fetch resource usage:", error)
-        toast.error(t("resources.fetchError"))
-        setApplications([])
-        setClusterCapacity({ cpuMillis: null, memoryBytes: null })
-      } finally {
-        if (!signal?.aborted) {
-          setLoading(false)
-        }
-      }
-    },
-    [t]
+  const { applications, clusterCapacity, loading, monitoringUnavailable, loadUsage } =
+    useEnvironmentResourceUsage(selectedEnv, range, t)
+
+  const namespaceOptions = useMemo(
+    () => buildNamespaceOptions(applications, t("common.allNamespaces")),
+    [applications, t]
   )
 
-  useEffect(() => {
-    if (!selectedEnv) return
-    const controller = new AbortController()
-    void (async () => {
-      await loadUsage(selectedEnv, range, controller.signal)
-    })()
-    return () => controller.abort()
-  }, [selectedEnv, range, loadUsage])
+  const ownerOptions = useMemo(
+    () =>
+      buildOwnerOptions(
+        applications,
+        currentUserId,
+        t("resources.filter.allOwners"),
+        t("resources.filter.onlyMine")
+      ),
+    [applications, currentUserId, t]
+  )
 
-  const namespaceOptions = useMemo(() => {
-    const names = Array.from(new Set(applications.map((item) => item.namespace))).sort()
-    return [
-      { value: ALL_NAMESPACES, label: t("common.allNamespaces") },
-      ...names.map((ns) => ({ value: ns, label: ns })),
-    ]
-  }, [applications, t])
+  const ownerSelectValue =
+    selectedOwnerParam !== ALL_OWNERS && currentUserId && selectedOwnerParam === currentUserId
+      ? MINE_OWNER
+      : selectedOwnerParam
 
-  const ownerOptions = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const item of applications) {
-      if (item.owner) {
-        map.set(item.owner, item.ownerName || item.owner)
-      }
-    }
-    const entries = Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]))
-    return [
-      { value: ALL_OWNERS, label: t("resources.filter.allOwners") },
-      ...(currentUserId ? [{ value: MINE_OWNER, label: t("resources.filter.onlyMine") }] : []),
-      ...entries
-        .filter(([id]) => id !== currentUserId)
-        .map(([id, name]) => ({ value: id, label: name })),
-    ]
-  }, [applications, currentUserId, t])
-
-  const ownerSelectValue = useMemo(() => {
-    if (selectedOwnerParam === ALL_OWNERS) return ALL_OWNERS
-    if (currentUserId && selectedOwnerParam === currentUserId) return MINE_OWNER
-    return selectedOwnerParam
-  }, [selectedOwnerParam, currentUserId])
-
-  const { rankedRows, unrankedRows, filteredCount, totalCpuIdle, totalMemIdle } = useMemo(() => {
-    const needle = keyword.trim().toLowerCase()
-    const filtered = applications.filter((item) => {
-      if (selectedNamespace !== ALL_NAMESPACES && item.namespace !== selectedNamespace) {
-        return false
-      }
-      if (selectedOwnerParam !== ALL_OWNERS && item.owner !== selectedOwnerParam) {
-        return false
-      }
-      if (needle) {
-        const matchName = item.applicationName.toLowerCase().includes(needle)
-        const matchNs = item.namespace.toLowerCase().includes(needle)
-        const matchDesc = (item.description ?? "").toLowerCase().includes(needle)
-        const matchOwner = (item.ownerName ?? "").toLowerCase().includes(needle)
-        if (!matchName && !matchNs && !matchDesc && !matchOwner) {
-          return false
-        }
-      }
-      return true
-    })
-
-    const participating: ApplicationResourceUsage[] = []
-    const excluded: ApplicationResourceUsage[] = []
-    let cpuIdleSum = 0
-    let memIdleSum = 0
-
-    for (const item of filtered) {
-      const cpuIdle = getIdleCpu(item, mode)
-      const memIdle = getIdleMemory(item, mode)
-      if (cpuIdle != null) cpuIdleSum += cpuIdle
-      if (memIdle != null) memIdleSum += memIdle
-
-      if (canParticipateInRank(item, mode, sortBy)) {
-        participating.push(item)
-      } else {
-        excluded.push(item)
-      }
-    }
-
-    participating.sort((a, b) => compareRanked(a, b, mode, sortBy, sortDir, clusterCapacity))
-    excluded.sort((a, b) => compareUnranked(a, b, clusterCapacity))
-
-    return {
-      rankedRows: participating.map<RankedResourceUsage>((item, idx) => ({ ...item, rank: idx + 1 })),
-      unrankedRows: excluded.map<RankedResourceUsage>((item) => ({ ...item, rank: null })),
-      filteredCount: filtered.length,
-      totalCpuIdle: cpuIdleSum,
-      totalMemIdle: memIdleSum,
-    }
-  }, [applications, selectedNamespace, selectedOwnerParam, keyword, mode, sortBy, sortDir, clusterCapacity])
+  const { rankedRows, unrankedRows, filteredCount, totalCpuIdle, totalMemIdle } = useMemo(
+    () =>
+      computeResourceRows(
+        applications,
+        selectedNamespace,
+        selectedOwnerParam,
+        keyword,
+        mode,
+        sortBy,
+        sortDir,
+        clusterCapacity
+      ),
+    [applications, selectedNamespace, selectedOwnerParam, keyword, mode, sortBy, sortDir, clusterCapacity]
+  )
 
   const handleSelectSort = useCallback(
     (nextKey: ResourceSortKey, toggleIfSame = false) => {
-      let nextDir = defaultSortDir(nextKey)
-      if (toggleIfSame && nextKey === sortBy) {
-        nextDir = sortDir === "asc" ? "desc" : "asc"
-      }
+      const baseDir = defaultSortDir(nextKey)
+      const nextDir = toggleIfSame && nextKey === sortBy
+        ? (sortDir === "asc" ? "desc" : "asc")
+        : baseDir
       updateParams({
         sort: nextKey === "waste" ? "" : nextKey,
-        dir: nextDir === defaultSortDir(nextKey) ? "" : nextDir,
+        dir: nextDir === baseDir ? "" : nextDir,
       })
     },
     [sortBy, sortDir, updateParams]
@@ -441,6 +531,16 @@ function ResourcesContent() {
     updateParams({ keyword: next })
   }
 
+  const handleOwnerChange = (value: string) => {
+    if (value === ALL_OWNERS) {
+      updateParams({ owner: "" })
+    } else if (value === MINE_OWNER && currentUserId) {
+      updateParams({ owner: currentUserId })
+    } else {
+      updateParams({ owner: value })
+    }
+  }
+
   const hasClusterCapacity = Boolean(
     clusterCapacity.cpuMillis &&
       clusterCapacity.cpuMillis > 0 &&
@@ -448,269 +548,58 @@ function ResourcesContent() {
       clusterCapacity.memoryBytes > 0
   )
 
-  const columns = useMemo(
-    () =>
-      getColumns(t, {
-        environment: selectedEnv,
-        mode,
-        sortBy,
-        sortDir,
-        hasClusterCapacity,
-        onSelectSort: handleSelectSort,
-        onOpenCharts: (app) =>
-          setChartTarget({ namespace: app.namespace, applicationName: app.applicationName }),
-        interactiveHeaders: true,
-      }),
-    [t, selectedEnv, mode, sortBy, sortDir, hasClusterCapacity, handleSelectSort]
+  const handleOpenCharts = useCallback(
+    (app: ApplicationResourceUsage) =>
+      setChartTarget({ namespace: app.namespace, applicationName: app.applicationName }),
+    []
   )
-
-  const unrankedColumns = useMemo(
-    () =>
-      getColumns(t, {
-        environment: selectedEnv,
-        mode,
-        sortBy,
-        sortDir,
-        hasClusterCapacity,
-        onSelectSort: handleSelectSort,
-        onOpenCharts: (app) =>
-          setChartTarget({ namespace: app.namespace, applicationName: app.applicationName }),
-        interactiveHeaders: false,
-      }),
-    [t, selectedEnv, mode, sortBy, sortDir, hasClusterCapacity, handleSelectSort]
-  )
-
-  const drawerInitialRange = range === "7d" ? "24h" : range
-  const drawerInitialAggregation = mode === "peak" ? "max" : "avg"
-  const drawerNotice = range === "7d" ? t("resources.drawer.rangeCappedNotice") : undefined
 
   return (
     <ContentPage title={t("resources.title")}>
       <TableForm
         options={
-          <div className="flex items-end justify-between gap-4 flex-wrap">
-            <div className="flex items-end gap-4 flex-wrap">
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
-                  <Server className="size-4" />
-                  {t("resources.filter.environment")}
-                </span>
-                <SelectWithSearch
-                  value={selectedEnv}
-                  onValueChange={(env) =>
-                    updateParams({ environment: env, namespace: "", owner: "" })
-                  }
-                  options={environments.map((env) => ({ value: env.name, label: env.name }))}
-                  placeholder={t("common.selectEnvironment")}
-                  searchPlaceholder={t("common.search")}
-                  emptyText={t("common.noResults")}
-                  className="w-[180px]"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
-                  <Layers className="size-4" />
-                  {t("resources.filter.namespace")}
-                </span>
-                <SelectWithSearch
-                  value={selectedNamespace}
-                  onValueChange={(ns) =>
-                    updateParams({ namespace: ns === ALL_NAMESPACES ? "" : ns })
-                  }
-                  options={namespaceOptions}
-                  placeholder={t("common.selectNamespace")}
-                  searchPlaceholder={t("common.search")}
-                  emptyText={t("common.noResults")}
-                  className="w-[180px]"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
-                  <User className="size-4" />
-                  {t("resources.filter.owner")}
-                </span>
-                <SelectWithSearch
-                  value={ownerSelectValue}
-                  onValueChange={(value) => {
-                    if (value === ALL_OWNERS) {
-                      updateParams({ owner: "" })
-                    } else if (value === MINE_OWNER && currentUserId) {
-                      updateParams({ owner: currentUserId })
-                    } else {
-                      updateParams({ owner: value })
-                    }
-                  }}
-                  options={ownerOptions}
-                  searchPlaceholder={t("common.search")}
-                  emptyText={t("common.noResults")}
-                  className="w-[180px]"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
-                  <LayoutGrid className="size-4" />
-                  {t("resources.filter.keyword")}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={searchDraft}
-                    onChange={(e) => setSearchDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        handleSearchSubmit()
-                      }
-                    }}
-                    placeholder={t("resources.filter.keywordPlaceholder")}
-                    className="h-9 w-[200px]"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-9 cursor-pointer"
-                    onClick={handleSearchSubmit}
-                  >
-                    <Search className="size-4" />
-                    {t("common.search")}
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            {selectedEnv && (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 cursor-pointer"
-                disabled={loading}
-                onClick={() => void loadUsage(selectedEnv, range)}
-              >
-                <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
-                {t("resources.refresh")}
-              </Button>
-            )}
-          </div>
+          <ResourcesFilterBar
+            environments={environments}
+            selectedEnv={selectedEnv}
+            selectedNamespace={selectedNamespace}
+            namespaceOptions={namespaceOptions}
+            ownerSelectValue={ownerSelectValue}
+            ownerOptions={ownerOptions}
+            searchDraft={searchDraft}
+            loading={loading}
+            onEnvChange={(env) => updateParams({ environment: env, namespace: "", owner: "" })}
+            onNamespaceChange={(ns) =>
+              updateParams({ namespace: ns === ALL_NAMESPACES ? "" : ns })
+            }
+            onOwnerChange={handleOwnerChange}
+            onSearchDraftChange={setSearchDraft}
+            onSearchSubmit={handleSearchSubmit}
+            onRefresh={() => void loadUsage(selectedEnv, range)}
+          />
         }
         table={
-          envsLoaded && environments.length === 0 ? (
-            <div className="rounded-md border py-12 text-center text-sm text-muted-foreground">
-              {t("resources.emptyEnv")}
-            </div>
-          ) : monitoringUnavailable ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-md border py-12 text-center">
-              <Activity className="size-8 text-muted-foreground/60" />
-              <p className="text-sm font-medium">{t("resources.notAvailable.title")}</p>
-              <p className="max-w-lg text-xs text-muted-foreground">
-                {t("resources.notAvailable.desc")}
-              </p>
-              {adminUser && (
-                <p className="max-w-lg text-xs text-muted-foreground">
-                  {t("resources.notAvailable.adminHint")}
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-4 flex-wrap">
-                <div className="flex items-center gap-1.5 text-sm text-muted-foreground flex-wrap">
-                  <span>
-                    {t("resources.summary.prefix")}{" "}
-                    <span className="font-medium text-foreground tabular-nums">{filteredCount}</span>{" "}
-                    {t("resources.summary.appsUnit")}
-                  </span>
-                  <span>·</span>
-                  <span>
-                    {t("resources.summary.cpuIdle")}{" "}
-                    <span className="font-medium text-foreground tabular-nums">
-                      {formatCpuCores(totalCpuIdle)}
-                    </span>
-                  </span>
-                  <span>·</span>
-                  <span>
-                    {t("resources.summary.memoryIdle")}{" "}
-                    <span className="font-medium text-foreground tabular-nums">
-                      {formatMemoryCompact(totalMemIdle)}
-                    </span>
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Select
-                    value={range}
-                    onValueChange={(next) => {
-                      if (!next) return
-                      updateParams({ range: next === "24h" ? "" : next })
-                    }}
-                  >
-                    <SelectTrigger className="w-[136px] cursor-pointer">
-                      <SelectValue>
-                        {t(`resources.range.${range}`)}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {RANGES.map((r) => (
-                        <SelectItem key={r} value={r} className="cursor-pointer">
-                          {t(`resources.range.${r}`)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-
-                  <div className="inline-flex rounded-lg border bg-muted p-0.5 h-9">
-                    {(["peak", "avg"] as const).map((option) => (
-                      <button
-                        key={option}
-                        type="button"
-                        aria-pressed={mode === option}
-                        onClick={() =>
-                          updateParams({ mode: option === "peak" ? "" : option })
-                        }
-                        className={`px-3 py-1 text-sm font-medium rounded-md transition-all cursor-pointer ${
-                          mode === option
-                            ? "bg-background shadow-sm text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {t(`resources.mode.${option}`)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <DataTable
-                columns={columns}
-                data={rankedRows}
-                loading={loading}
-                getRowId={(row) => `${row.namespace}/${row.applicationName}`}
-              />
-
-              {!loading && unrankedRows.length > 0 && (
-                <Collapsible open={unrankedOpen} onOpenChange={setUnrankedOpen}>
-                  <CollapsibleTrigger className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer py-1">
-                    <ChevronRight
-                      className={`size-3.5 transition-transform ${unrankedOpen ? "rotate-90" : ""}`}
-                    />
-                    <span>
-                      {t("resources.unranked.toggle").replace(
-                        "{count}",
-                        String(unrankedRows.length)
-                      )}
-                    </span>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className="pt-2">
-                    <DataTable
-                      columns={unrankedColumns}
-                      data={unrankedRows}
-                      getRowId={(row) => `unranked:${row.namespace}/${row.applicationName}`}
-                    />
-                  </CollapsibleContent>
-                </Collapsible>
-              )}
-            </div>
-          )
+          <ResourcesTableSection
+            envsLoaded={envsLoaded}
+            hasEnvironments={environments.length > 0}
+            monitoringUnavailable={monitoringUnavailable}
+            adminUser={adminUser}
+            selectedEnv={selectedEnv}
+            filteredCount={filteredCount}
+            totalCpuIdle={totalCpuIdle}
+            totalMemIdle={totalMemIdle}
+            range={range}
+            mode={mode}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            hasClusterCapacity={hasClusterCapacity}
+            loading={loading}
+            rankedRows={rankedRows}
+            unrankedRows={unrankedRows}
+            onSelectSort={handleSelectSort}
+            onOpenCharts={handleOpenCharts}
+            onRangeChange={(next) => updateParams({ range: next === "24h" ? "" : next })}
+            onModeChange={(next) => updateParams({ mode: next === "peak" ? "" : next })}
+          />
         }
       />
 
@@ -723,11 +612,374 @@ function ResourcesContent() {
           namespace={chartTarget.namespace}
           applicationName={chartTarget.applicationName}
           environment={selectedEnv}
-          initialRange={drawerInitialRange}
-          initialAggregation={drawerInitialAggregation}
-          notice={drawerNotice}
+          initialRange={range === "7d" ? "24h" : range}
+          initialAggregation={mode === "peak" ? "max" : "avg"}
+          notice={range === "7d" ? t("resources.drawer.rangeCappedNotice") : undefined}
         />
       )}
     </ContentPage>
+  )
+}
+
+interface ResourcesFilterBarProps {
+  environments: Environment[]
+  selectedEnv: string
+  selectedNamespace: string
+  namespaceOptions: Array<{ value: string; label: string }>
+  ownerSelectValue: string
+  ownerOptions: Array<{ value: string; label: string }>
+  searchDraft: string
+  loading: boolean
+  onEnvChange: (env: string) => void
+  onNamespaceChange: (ns: string) => void
+  onOwnerChange: (owner: string) => void
+  onSearchDraftChange: (value: string) => void
+  onSearchSubmit: () => void
+  onRefresh: () => void
+}
+
+function ResourcesFilterBar({
+  environments,
+  selectedEnv,
+  selectedNamespace,
+  namespaceOptions,
+  ownerSelectValue,
+  ownerOptions,
+  searchDraft,
+  loading,
+  onEnvChange,
+  onNamespaceChange,
+  onOwnerChange,
+  onSearchDraftChange,
+  onSearchSubmit,
+  onRefresh,
+}: ResourcesFilterBarProps) {
+  const { t } = useLanguage()
+
+  return (
+    <div className="flex items-end justify-between gap-4 flex-wrap">
+      <div className="flex items-end gap-4 flex-wrap">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
+            <Server className="size-4" />
+            {t("resources.filter.environment")}
+          </span>
+          <SelectWithSearch
+            value={selectedEnv}
+            onValueChange={onEnvChange}
+            options={environments.map((env) => ({ value: env.name, label: env.name }))}
+            placeholder={t("common.selectEnvironment")}
+            searchPlaceholder={t("common.search")}
+            emptyText={t("common.noResults")}
+            className="w-[180px]"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
+            <Layers className="size-4" />
+            {t("resources.filter.namespace")}
+          </span>
+          <SelectWithSearch
+            value={selectedNamespace}
+            onValueChange={onNamespaceChange}
+            options={namespaceOptions}
+            placeholder={t("common.selectNamespace")}
+            searchPlaceholder={t("common.search")}
+            emptyText={t("common.noResults")}
+            className="w-[180px]"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
+            <User className="size-4" />
+            {t("resources.filter.owner")}
+          </span>
+          <SelectWithSearch
+            value={ownerSelectValue}
+            onValueChange={onOwnerChange}
+            options={ownerOptions}
+            searchPlaceholder={t("common.search")}
+            emptyText={t("common.noResults")}
+            className="w-[180px]"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
+            <LayoutGrid className="size-4" />
+            {t("resources.filter.keyword")}
+          </span>
+          <div className="flex items-center gap-2">
+            <Input
+              value={searchDraft}
+              onChange={(e) => onSearchDraftChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  onSearchSubmit()
+                }
+              }}
+              placeholder={t("resources.filter.keywordPlaceholder")}
+              className="h-9 w-[200px]"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 cursor-pointer"
+              onClick={onSearchSubmit}
+            >
+              <Search className="size-4" />
+              {t("common.search")}
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {selectedEnv && (
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 cursor-pointer"
+          disabled={loading}
+          onClick={onRefresh}
+        >
+          <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+          {t("resources.refresh")}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+interface ResourcesTableSectionProps {
+  envsLoaded: boolean
+  hasEnvironments: boolean
+  monitoringUnavailable: boolean
+  adminUser: boolean
+  selectedEnv: string
+  filteredCount: number
+  totalCpuIdle: number
+  totalMemIdle: number
+  range: ResourceUsageRange
+  mode: MetricMode
+  sortBy: ResourceSortKey
+  sortDir: SortDirection
+  hasClusterCapacity: boolean
+  loading: boolean
+  rankedRows: RankedResourceUsage[]
+  unrankedRows: RankedResourceUsage[]
+  onSelectSort: (nextKey: ResourceSortKey, toggleIfSame?: boolean) => void
+  onOpenCharts: (app: ApplicationResourceUsage) => void
+  onRangeChange: (next: string) => void
+  onModeChange: (next: MetricMode) => void
+}
+
+function ResourcesTableSection({
+  envsLoaded,
+  hasEnvironments,
+  monitoringUnavailable,
+  adminUser,
+  selectedEnv,
+  filteredCount,
+  totalCpuIdle,
+  totalMemIdle,
+  range,
+  mode,
+  sortBy,
+  sortDir,
+  hasClusterCapacity,
+  loading,
+  rankedRows,
+  unrankedRows,
+  onSelectSort,
+  onOpenCharts,
+  onRangeChange,
+  onModeChange,
+}: ResourcesTableSectionProps) {
+  const { t } = useLanguage()
+  const [unrankedOpen, setUnrankedOpen] = useState(false)
+
+  const columns = useMemo(
+    () =>
+      getColumns(t, {
+        environment: selectedEnv,
+        mode,
+        sortBy,
+        sortDir,
+        hasClusterCapacity,
+        onSelectSort,
+        onOpenCharts,
+        interactiveHeaders: true,
+      }),
+    [t, selectedEnv, mode, sortBy, sortDir, hasClusterCapacity, onSelectSort, onOpenCharts]
+  )
+
+  const unrankedColumns = useMemo(
+    () =>
+      getColumns(t, {
+        environment: selectedEnv,
+        mode,
+        sortBy,
+        sortDir,
+        hasClusterCapacity,
+        onSelectSort,
+        onOpenCharts,
+        interactiveHeaders: false,
+      }),
+    [t, selectedEnv, mode, sortBy, sortDir, hasClusterCapacity, onSelectSort, onOpenCharts]
+  )
+
+  if (envsLoaded && !hasEnvironments) {
+    return (
+      <div className="rounded-md border py-12 text-center text-sm text-muted-foreground">
+        {t("resources.emptyEnv")}
+      </div>
+    )
+  }
+
+  if (monitoringUnavailable) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2 rounded-md border py-12 text-center">
+        <Activity className="size-8 text-muted-foreground/60" />
+        <p className="text-sm font-medium">{t("resources.notAvailable.title")}</p>
+        <p className="max-w-lg text-xs text-muted-foreground">
+          {t("resources.notAvailable.desc")}
+        </p>
+        {adminUser && (
+          <p className="max-w-lg text-xs text-muted-foreground">
+            {t("resources.notAvailable.adminHint")}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      <ResourcesSummaryBar
+        filteredCount={filteredCount}
+        totalCpuIdle={totalCpuIdle}
+        totalMemIdle={totalMemIdle}
+        range={range}
+        mode={mode}
+        onRangeChange={onRangeChange}
+        onModeChange={onModeChange}
+      />
+
+      <DataTable
+        columns={columns}
+        data={rankedRows}
+        loading={loading}
+        getRowId={(row) => `${row.namespace}/${row.applicationName}`}
+      />
+
+      {!loading && unrankedRows.length > 0 && (
+        <Collapsible open={unrankedOpen} onOpenChange={setUnrankedOpen}>
+          <CollapsibleTrigger className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer py-1">
+            <ChevronRight
+              className={`size-3.5 transition-transform ${unrankedOpen ? "rotate-90" : ""}`}
+            />
+            <span>
+              {t("resources.unranked.toggle").replace("{count}", String(unrankedRows.length))}
+            </span>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-2">
+            <DataTable
+              columns={unrankedColumns}
+              data={unrankedRows}
+              getRowId={(row) => `unranked:${row.namespace}/${row.applicationName}`}
+            />
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </div>
+  )
+}
+
+interface ResourcesSummaryBarProps {
+  filteredCount: number
+  totalCpuIdle: number
+  totalMemIdle: number
+  range: ResourceUsageRange
+  mode: MetricMode
+  onRangeChange: (next: string) => void
+  onModeChange: (next: MetricMode) => void
+}
+
+function ResourcesSummaryBar({
+  filteredCount,
+  totalCpuIdle,
+  totalMemIdle,
+  range,
+  mode,
+  onRangeChange,
+  onModeChange,
+}: ResourcesSummaryBarProps) {
+  const { t } = useLanguage()
+
+  return (
+    <div className="flex items-center justify-between gap-4 flex-wrap">
+      <div className="flex items-center gap-1.5 text-sm text-muted-foreground flex-wrap">
+        <span>
+          {t("resources.summary.prefix")}{" "}
+          <span className="font-medium text-foreground tabular-nums">{filteredCount}</span>{" "}
+          {t("resources.summary.appsUnit")}
+        </span>
+        <span>·</span>
+        <span>
+          {t("resources.summary.cpuIdle")}{" "}
+          <span className="font-medium text-foreground tabular-nums">
+            {formatCpuCores(totalCpuIdle)}
+          </span>
+        </span>
+        <span>·</span>
+        <span>
+          {t("resources.summary.memoryIdle")}{" "}
+          <span className="font-medium text-foreground tabular-nums">
+            {formatMemoryCompact(totalMemIdle)}
+          </span>
+        </span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Select
+          value={range}
+          onValueChange={(next) => {
+            if (!next) return
+            onRangeChange(next)
+          }}
+        >
+          <SelectTrigger className="w-[136px] cursor-pointer">
+            <SelectValue>{t(`resources.range.${range}`)}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {RANGES.map((r) => (
+              <SelectItem key={r} value={r} className="cursor-pointer">
+                {t(`resources.range.${r}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <div className="inline-flex rounded-lg border bg-muted p-0.5 h-9">
+          {(["peak", "avg"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={mode === option}
+              onClick={() => onModeChange(option)}
+              className={`px-3 py-1 text-sm font-medium rounded-md transition-all cursor-pointer ${
+                mode === option
+                  ? "bg-background shadow-sm text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t(`resources.mode.${option}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   )
 }

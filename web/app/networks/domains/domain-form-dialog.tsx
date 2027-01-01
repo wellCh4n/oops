@@ -49,18 +49,83 @@ interface Props {
   onDeleted?: () => void
 }
 
+interface DomainFormState {
+  host: string
+  description: string
+  https: boolean
+  certMode: DomainCertMode
+  certPem: string
+  keyPem: string
+  replaceCert: boolean
+  environment: string
+}
+
+function getInitialDomainFormState(target: Domain | null): DomainFormState {
+  if (!target) {
+    return {
+      host: "",
+      description: "",
+      https: true,
+      certMode: "AUTO",
+      certPem: "",
+      keyPem: "",
+      replaceCert: false,
+      environment: "",
+    }
+  }
+  return {
+    host: target.host,
+    description: target.description ?? "",
+    https: target.https,
+    certMode: target.certMode ?? "AUTO",
+    certPem: "",
+    keyPem: "",
+    replaceCert: false,
+    environment: target.environment ?? "",
+  }
+}
+
+function validateDomainForm(
+  form: DomainFormState,
+  t: (key: string) => string
+): { error?: string; trimmedHost: string } {
+  const trimmedHost = form.host.trim()
+  const bareHost = trimmedHost.startsWith("*.") ? trimmedHost.slice(2) : trimmedHost
+  if (!isValidHost(bareHost)) {
+    return { error: t("domains.field.hostInvalid"), trimmedHost }
+  }
+  if (!form.environment) {
+    return { error: t("domains.field.environmentRequired"), trimmedHost }
+  }
+  return { trimmedHost }
+}
+
+function buildDomainRequest(
+  form: DomainFormState,
+  trimmedHost: string,
+  includeUploadedCert: boolean
+): DomainRequest {
+  const request: DomainRequest = {
+    host: trimmedHost,
+    description: form.description.trim() || undefined,
+    https: form.https,
+    environment: form.environment,
+  }
+  if (form.https) {
+    request.certMode = form.certMode
+    if (form.certMode === "UPLOADED" && includeUploadedCert) {
+      request.certPem = form.certPem
+      request.keyPem = form.keyPem
+    }
+  }
+  return request
+}
+
 export function DomainFormDialog({ open, onOpenChange, target, onSaved, onDeleted }: Props) {
   const { t } = useLanguage()
   const isEdit = !!target
 
-  const [host, setHost] = useState("")
-  const [description, setDescription] = useState("")
-  const [https, setHttps] = useState(true)
-  const [certMode, setCertMode] = useState<DomainCertMode>("AUTO")
-  const [certPem, setCertPem] = useState("")
-  const [keyPem, setKeyPem] = useState("")
-  const [replaceCert, setReplaceCert] = useState(false)
-  const [environment, setEnvironmentName] = useState("")
+  const [form, setForm] = useState<DomainFormState>(() => getInitialDomainFormState(null))
   const [environments, setEnvironments] = useState<Environment[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
@@ -76,59 +141,28 @@ export function DomainFormDialog({ open, onOpenChange, target, onSaved, onDelete
   if (open !== formDialogState.open || target !== formDialogState.target) {
     setFormDialogState({ open, target })
     if (open) {
-      if (target) {
-        setHost(target.host)
-        setDescription(target.description ?? "")
-        setHttps(target.https)
-        setCertMode(target.certMode ?? "AUTO")
-        setCertPem("")
-        setKeyPem("")
-        setReplaceCert(false)
-        setEnvironmentName(target.environment ?? "")
-      } else {
-        setHost("")
-        setDescription("")
-        setHttps(true)
-        setCertMode("AUTO")
-        setCertPem("")
-        setKeyPem("")
-        setReplaceCert(false)
-        setEnvironmentName("")
-      }
+      setForm(getInitialDomainFormState(target))
     }
   }
 
-  const showUploadFields = https && certMode === "UPLOADED" && (!isEdit || !target?.hasUploadedCert || replaceCert)
-  const showKeepCertNotice = isEdit && https && certMode === "UPLOADED" && !!target?.hasUploadedCert && !replaceCert
+  const updateField = <K extends keyof DomainFormState>(key: K, value: DomainFormState[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }))
+  }
+
+  const hasExistingCert = isEdit && !!target?.hasUploadedCert
+  const showUploadFields = form.https && form.certMode === "UPLOADED" && (!hasExistingCert || form.replaceCert)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const trimmedHost = host.trim()
-    const bareHost = trimmedHost.startsWith("*.") ? trimmedHost.slice(2) : trimmedHost
-    if (!isValidHost(bareHost)) {
-      toast.error(t("domains.field.hostInvalid"))
-      return
-    }
-    if (!environment) {
-      toast.error(t("domains.field.environmentRequired"))
+    const { error, trimmedHost } = validateDomainForm(form, t)
+    if (error) {
+      toast.error(error)
       return
     }
     setSubmitting(true)
     try {
-      const request: DomainRequest = {
-        host: trimmedHost,
-        description: description.trim() || undefined,
-        https,
-        environment,
-      }
-      if (https) {
-        request.certMode = certMode
-        if (certMode === "UPLOADED" && showUploadFields) {
-          request.certPem = certPem
-          request.keyPem = keyPem
-        }
-      }
-      if (isEdit && target) {
+      const request = buildDomainRequest(form, trimmedHost, showUploadFields)
+      if (target) {
         await updateDomain(target.id, request)
         toast.success(t("domains.updateSuccess"))
       } else {
@@ -162,172 +196,282 @@ export function DomainFormDialog({ open, onOpenChange, target, onSaved, onDelete
 
   return (
     <>
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl max-h-[90vh] flex flex-col p-0 gap-0">
-        <DialogHeader className="px-6 pt-6 pb-4">
-          <DialogTitle>{isEdit ? t("domains.editTitle") : t("domains.createTitle")}</DialogTitle>
-          <DialogDescription>{isEdit ? t("domains.editDesc") : t("domains.createDesc")}</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
-          <div className="space-y-4 overflow-y-auto px-6 pb-4">
-          <div className="space-y-2">
-            <Label htmlFor="domain-host">{t("domains.field.host")}</Label>
-            <Input
-              id="domain-host"
-              value={host}
-              onChange={(e) => setHost(e.target.value)}
-              placeholder={t("domains.field.hostPlaceholder")}
-              autoComplete="off"
-              required
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="domain-description">{t("common.description")}</Label>
-            <Input
-              id="domain-description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={t("domains.field.descriptionPlaceholder")}
-              autoComplete="off"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label>{t("domains.field.environment")}</Label>
-            <Select value={environment} onValueChange={(value) => setEnvironmentName(value ?? "")}>
-              <SelectTrigger className="w-full cursor-pointer">
-                <SelectValue placeholder={t("domains.field.environmentPlaceholder")} />
-              </SelectTrigger>
-              <SelectContent>
-                {environments.map((environment) => (
-                  <SelectItem key={environment.id} value={environment.name} className="cursor-pointer">
-                    {environment.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">{t("domains.field.environmentHint")}</p>
-          </div>
-
-          <div className="flex items-center justify-between rounded-md border p-3">
-            <Label htmlFor="domain-https" className="cursor-pointer">
-              {t("domains.field.https")}
-            </Label>
-            <Switch id="domain-https" checked={https} onCheckedChange={setHttps} />
-          </div>
-
-          {https && (
-            <div className="space-y-2">
-              <Label>{t("domains.field.certMode")}</Label>
-              <RadioGroup value={certMode} onValueChange={(v) => setCertMode(v as DomainCertMode)}>
-                <div className="flex items-start gap-2">
-                  <RadioGroupItem value="AUTO" id="mode-auto" className="mt-1" />
-                  <Label htmlFor="mode-auto" className="cursor-pointer font-normal leading-relaxed">
-                    {t("domains.field.certMode.auto")}
-                  </Label>
-                </div>
-                <div className="flex items-start gap-2">
-                  <RadioGroupItem value="UPLOADED" id="mode-uploaded" className="mt-1" />
-                  <Label htmlFor="mode-uploaded" className="cursor-pointer font-normal leading-relaxed">
-                    {t("domains.field.certMode.uploaded")}
-                  </Label>
-                </div>
-              </RadioGroup>
-            </div>
-          )}
-
-          {showKeepCertNotice && (
-            <div className="rounded-md border bg-muted/30 p-3 text-sm space-y-1">
-              <div className="font-medium">{t("domains.cert.uploaded")}</div>
-              {target?.certSubject && (
-                <div className="text-muted-foreground font-mono text-xs break-all">{target.certSubject}</div>
-              )}
-              {target?.certNotAfter && (
-                <div className="text-muted-foreground">
-                  {t("domains.cert.validUntil")}: <LocalTime value={target.certNotAfter} />
-                </div>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-2"
-                onClick={() => setReplaceCert(true)}
-              >
-                {t("domains.cert.replace")}
-              </Button>
-            </div>
-          )}
-
-          {showUploadFields && (
-            <>
-              <PemField
-                id="domain-cert"
-                label={t("domains.field.certPem")}
-                placeholder={t("domains.field.certPemPlaceholder")}
-                uploadLabel={t("domains.field.uploadFile")}
-                value={certPem}
-                onChange={setCertPem}
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-xl max-h-[90vh] flex flex-col p-0 gap-0">
+          <DialogHeader className="px-6 pt-6 pb-4">
+            <DialogTitle>{isEdit ? t("domains.editTitle") : t("domains.createTitle")}</DialogTitle>
+            <DialogDescription>{isEdit ? t("domains.editDesc") : t("domains.createDesc")}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
+            <div className="space-y-4 overflow-y-auto px-6 pb-4">
+              <DomainBasicFields
+                host={form.host}
+                description={form.description}
+                environment={form.environment}
+                environments={environments}
+                onHostChange={(v) => updateField("host", v)}
+                onDescriptionChange={(v) => updateField("description", v)}
+                onEnvironmentChange={(v) => updateField("environment", v)}
               />
-              <PemField
-                id="domain-key"
-                label={t("domains.field.keyPem")}
-                placeholder={t("domains.field.keyPemPlaceholder")}
-                uploadLabel={t("domains.field.uploadFile")}
-                value={keyPem}
-                onChange={setKeyPem}
+              <DomainCertSection
+                target={target}
+                https={form.https}
+                certMode={form.certMode}
+                certPem={form.certPem}
+                keyPem={form.keyPem}
+                replaceCert={form.replaceCert}
+                onHttpsChange={(v) => updateField("https", v)}
+                onCertModeChange={(v) => updateField("certMode", v)}
+                onCertPemChange={(v) => updateField("certPem", v)}
+                onKeyPemChange={(v) => updateField("keyPem", v)}
+                onReplaceCertChange={(v) => updateField("replaceCert", v)}
               />
-              {isEdit && target?.hasUploadedCert && (
-                <Button type="button" variant="ghost" size="sm" onClick={() => setReplaceCert(false)}>
-                  {t("domains.cert.keepExisting")}
+            </div>
+
+            <DialogFooter className="border-t px-6 py-4">
+              {isEdit && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => setDeleteConfirmOpen(true)}
+                  disabled={submitting}
+                  className="mr-auto"
+                >
+                  <Trash2 className="size-4" />
+                  {t("common.delete")}
                 </Button>
               )}
-            </>
-          )}
-          </div>
-
-          <DialogFooter className="border-t px-6 py-4">
-            {isEdit && (
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={() => setDeleteConfirmOpen(true)}
-                disabled={submitting}
-                className="mr-auto"
-              >
-                <Trash2 className="size-4" />
-                {t("common.delete")}
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                {t("common.cancel")}
               </Button>
-            )}
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" disabled={submitting}>
-              {submitting ? t("common.saving") : t("common.save")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+              <Button type="submit" disabled={submitting}>
+                {submitting ? t("common.saving") : t("common.save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-    <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+      <DomainDeleteDialog
+        open={deleteConfirmOpen}
+        onOpenChange={setDeleteConfirmOpen}
+        host={target?.host}
+        onConfirm={handleDelete}
+      />
+    </>
+  )
+}
+
+interface DomainBasicFieldsProps {
+  host: string
+  description: string
+  environment: string
+  environments: Environment[]
+  onHostChange: (value: string) => void
+  onDescriptionChange: (value: string) => void
+  onEnvironmentChange: (value: string) => void
+}
+
+function DomainBasicFields({
+  host,
+  description,
+  environment,
+  environments,
+  onHostChange,
+  onDescriptionChange,
+  onEnvironmentChange,
+}: DomainBasicFieldsProps) {
+  const { t } = useLanguage()
+
+  return (
+    <>
+      <div className="space-y-2">
+        <Label htmlFor="domain-host">{t("domains.field.host")}</Label>
+        <Input
+          id="domain-host"
+          value={host}
+          onChange={(e) => onHostChange(e.target.value)}
+          placeholder={t("domains.field.hostPlaceholder")}
+          autoComplete="off"
+          required
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="domain-description">{t("common.description")}</Label>
+        <Input
+          id="domain-description"
+          value={description}
+          onChange={(e) => onDescriptionChange(e.target.value)}
+          placeholder={t("domains.field.descriptionPlaceholder")}
+          autoComplete="off"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label>{t("domains.field.environment")}</Label>
+        <Select value={environment} onValueChange={(value) => onEnvironmentChange(value ?? "")}>
+          <SelectTrigger className="w-full cursor-pointer">
+            <SelectValue placeholder={t("domains.field.environmentPlaceholder")} />
+          </SelectTrigger>
+          <SelectContent>
+            {environments.map((env) => (
+              <SelectItem key={env.id} value={env.name} className="cursor-pointer">
+                {env.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">{t("domains.field.environmentHint")}</p>
+      </div>
+    </>
+  )
+}
+
+interface DomainCertSectionProps {
+  target: Domain | null
+  https: boolean
+  certMode: DomainCertMode
+  certPem: string
+  keyPem: string
+  replaceCert: boolean
+  onHttpsChange: (value: boolean) => void
+  onCertModeChange: (value: DomainCertMode) => void
+  onCertPemChange: (value: string) => void
+  onKeyPemChange: (value: string) => void
+  onReplaceCertChange: (value: boolean) => void
+}
+
+function DomainCertSection({
+  target,
+  https,
+  certMode,
+  certPem,
+  keyPem,
+  replaceCert,
+  onHttpsChange,
+  onCertModeChange,
+  onCertPemChange,
+  onKeyPemChange,
+  onReplaceCertChange,
+}: DomainCertSectionProps) {
+  const { t } = useLanguage()
+  const hasExistingCert = Boolean(target?.hasUploadedCert)
+  const isUploadedMode = https && certMode === "UPLOADED"
+  const showKeepCertNotice = isUploadedMode && hasExistingCert && !replaceCert
+  const showUploadFields = isUploadedMode && (!hasExistingCert || replaceCert)
+
+  return (
+    <>
+      <div className="flex items-center justify-between rounded-md border p-3">
+        <Label htmlFor="domain-https" className="cursor-pointer">
+          {t("domains.field.https")}
+        </Label>
+        <Switch id="domain-https" checked={https} onCheckedChange={onHttpsChange} />
+      </div>
+
+      {https && (
+        <div className="space-y-2">
+          <Label>{t("domains.field.certMode")}</Label>
+          <RadioGroup value={certMode} onValueChange={(v) => onCertModeChange(v as DomainCertMode)}>
+            <div className="flex items-start gap-2">
+              <RadioGroupItem value="AUTO" id="mode-auto" className="mt-1" />
+              <Label htmlFor="mode-auto" className="cursor-pointer font-normal leading-relaxed">
+                {t("domains.field.certMode.auto")}
+              </Label>
+            </div>
+            <div className="flex items-start gap-2">
+              <RadioGroupItem value="UPLOADED" id="mode-uploaded" className="mt-1" />
+              <Label htmlFor="mode-uploaded" className="cursor-pointer font-normal leading-relaxed">
+                {t("domains.field.certMode.uploaded")}
+              </Label>
+            </div>
+          </RadioGroup>
+        </div>
+      )}
+
+      {showKeepCertNotice && target && (
+        <div className="rounded-md border bg-muted/30 p-3 text-sm space-y-1">
+          <div className="font-medium">{t("domains.cert.uploaded")}</div>
+          {target.certSubject && (
+            <div className="text-muted-foreground font-mono text-xs break-all">{target.certSubject}</div>
+          )}
+          {target.certNotAfter && (
+            <div className="text-muted-foreground">
+              {t("domains.cert.validUntil")}: <LocalTime value={target.certNotAfter} />
+            </div>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-2"
+            onClick={() => onReplaceCertChange(true)}
+          >
+            {t("domains.cert.replace")}
+          </Button>
+        </div>
+      )}
+
+      {showUploadFields && (
+        <>
+          <PemField
+            id="domain-cert"
+            label={t("domains.field.certPem")}
+            placeholder={t("domains.field.certPemPlaceholder")}
+            uploadLabel={t("domains.field.uploadFile")}
+            value={certPem}
+            onChange={onCertPemChange}
+          />
+          <PemField
+            id="domain-key"
+            label={t("domains.field.keyPem")}
+            placeholder={t("domains.field.keyPemPlaceholder")}
+            uploadLabel={t("domains.field.uploadFile")}
+            value={keyPem}
+            onChange={onKeyPemChange}
+          />
+          {hasExistingCert && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => onReplaceCertChange(false)}>
+              {t("domains.cert.keepExisting")}
+            </Button>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+function DomainDeleteDialog({
+  open,
+  onOpenChange,
+  host,
+  onConfirm,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  host?: string
+  onConfirm: () => void
+}) {
+  const { t } = useLanguage()
+
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("domains.deleteTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t("domains.deleteDescPrefix")}<strong>{target?.host}</strong>{t("domains.deleteDescSuffix")}
+            {t("domains.deleteDescPrefix")}<strong>{host}</strong>{t("domains.deleteDescSuffix")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={handleDelete}>
+          <AlertDialogAction variant="destructive" onClick={onConfirm}>
             {t("domains.confirmDelete")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-    </>
   )
 }
 

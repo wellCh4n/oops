@@ -2,13 +2,13 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { FolderOpen, RefreshCw, Search, Upload } from "lucide-react"
+import { FolderOpen, RefreshCw, Upload } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { DataTable } from "@/components/ui/data-table"
 import { ContentPage } from "@/components/content-page"
 import { TableForm } from "@/components/ui/table-form"
+import { TableSearchFilter } from "@/components/table-search-filter"
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -79,9 +79,12 @@ export default function AssetsPage() {
   const handleRefresh = useCallback(async () => {
     if (refreshing) return
     setRefreshing(true)
-    // Keep the spinner visible long enough to read even when the fetch is instant.
-    await Promise.all([load(), new Promise((resolve) => setTimeout(resolve, 600))])
-    setRefreshing(false)
+    try {
+      // Keep the spinner visible long enough to read even when the fetch is instant.
+      await Promise.all([load(), new Promise((resolve) => setTimeout(resolve, 600))])
+    } finally {
+      setRefreshing(false)
+    }
   }, [load, refreshing])
 
   const openFolder = (entry: AssetEntry) => {
@@ -117,25 +120,13 @@ export default function AssetsPage() {
       <TableForm
         options={
           <div className="flex items-end justify-between gap-4">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5">
-                <Search className="size-4" />
-                {t("assets.searchLabel")}
-              </span>
-              <div className="flex items-center gap-2">
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") setAppliedSearch(search) }}
-                  placeholder={t("assets.searchPlaceholder")}
-                  className="w-56"
-                />
-                <Button variant="outline" onClick={() => setAppliedSearch(search)}>
-                  <Search className="size-4" />
-                  {t("common.search")}
-                </Button>
-              </div>
-            </div>
+            <TableSearchFilter
+              label={t("assets.searchLabel")}
+              placeholder={t("assets.searchPlaceholder")}
+              value={search}
+              onChange={setSearch}
+              onSearch={() => setAppliedSearch(search)}
+            />
             <div className="flex items-center gap-2">
               <Button variant="outline" onClick={handleRefresh} disabled={refreshing}>
                 <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
@@ -170,7 +161,7 @@ export default function AssetsPage() {
                     )}
                   </BreadcrumbItem>
                   {segments.map((segment, index) => (
-                    <Fragment key={`${segment}-${index}`}>
+                    <Fragment key={segments.slice(0, index + 1).join("/")}>
                       <BreadcrumbSeparator />
                       <BreadcrumbItem>
                         {index === segments.length - 1 ? (

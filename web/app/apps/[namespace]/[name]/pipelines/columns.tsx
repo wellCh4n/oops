@@ -19,6 +19,8 @@ export function imageTag(image?: string | null): string {
   return colon > image.lastIndexOf("/") ? image.slice(colon + 1) : ""
 }
 
+const EMPTY_CONTAINERS: ApplicationPodStatus["containers"] = []
+
 interface DeployStatusCellProps {
   containers: ApplicationPodStatus["containers"]
   podRevision?: string | null
@@ -29,6 +31,64 @@ interface DeployStatusCellProps {
   previousRevision?: string | null
   newVersionLabel?: string
   oldVersionLabel?: string
+}
+
+function isPodVersionMatched(
+  tag: string,
+  expectedTag: string,
+  isCanaryActive?: boolean,
+  previousRevision?: string | null,
+  podRevision?: string | null,
+): boolean {
+  if (isCanaryActive && previousRevision && podRevision) {
+    return podRevision !== previousRevision
+  }
+  return Boolean(tag) && tag === expectedTag
+}
+
+interface DeployVersionIndicatorProps {
+  tag: string
+  versionMatched: boolean
+  namespace: string
+  appName: string
+  isCanaryActive?: boolean
+  previousRevision?: string | null
+  podRevision?: string | null
+  newVersionLabel?: string
+  oldVersionLabel?: string
+}
+
+function DeployVersionIndicator({
+  tag,
+  versionMatched,
+  namespace,
+  appName,
+  isCanaryActive,
+  previousRevision,
+  podRevision,
+  newVersionLabel,
+  oldVersionLabel,
+}: DeployVersionIndicatorProps) {
+  if (!tag) return null
+
+  if (isCanaryActive) {
+    if (!podRevision && previousRevision) return null
+    return (
+      <Badge variant={versionMatched ? "success" : "outline"} className="text-[11px]">
+        {versionMatched ? newVersionLabel : oldVersionLabel}
+      </Badge>
+    )
+  }
+
+  if (versionMatched) {
+    return <Check className="size-4 text-success" />
+  }
+
+  return (
+    <Link href={`/apps/${namespace}/${appName}/pipelines/${tag}`}>
+      <X className="size-4 text-destructive cursor-pointer" />
+    </Link>
+  )
 }
 
 const DeployStatusCell = memo(({
@@ -46,22 +106,8 @@ const DeployStatusCell = memo(({
   const firstImage = primaryContainer?.image ?? ""
   const images = containers.map((c) => c.image)
   const tag = imageTag(firstImage)
-  const versionMatched = isCanaryActive && previousRevision && podRevision
-    ? podRevision !== previousRevision
-    : !!tag && tag === expectedTag
-  const indicator = !tag ? null : isCanaryActive ? (
-    podRevision || !previousRevision ? (
-      <Badge variant={versionMatched ? "success" : "outline"} className="text-[11px]">
-        {versionMatched ? newVersionLabel : oldVersionLabel}
-      </Badge>
-    ) : null
-  ) : versionMatched ? (
-    <Check className="size-4 text-success" />
-  ) : (
-    <Link href={`/apps/${namespace}/${appName}/pipelines/${tag}`}>
-      <X className="size-4 text-destructive cursor-pointer" />
-    </Link>
-  )
+  const versionMatched = isPodVersionMatched(tag, expectedTag, isCanaryActive, previousRevision, podRevision)
+
   return (
     <div className="flex items-center gap-1.5">
       {tag && (
@@ -78,7 +124,17 @@ const DeployStatusCell = memo(({
           </TooltipContent>
         </Tooltip>
       )}
-      {indicator}
+      <DeployVersionIndicator
+        tag={tag}
+        versionMatched={versionMatched}
+        namespace={namespace}
+        appName={appName}
+        isCanaryActive={isCanaryActive}
+        previousRevision={previousRevision}
+        podRevision={podRevision}
+        newVersionLabel={newVersionLabel}
+        oldVersionLabel={oldVersionLabel}
+      />
     </div>
   )
 })
@@ -121,7 +177,7 @@ export const getPipelineStatusColumns = (
     cell: ({ row }) => {
       return (
         <DeployStatusCell
-          containers={row.original.containers ?? []}
+          containers={row.original.containers ?? EMPTY_CONTAINERS}
           podRevision={row.original.revision}
           namespace={namespace}
           appName={appName}

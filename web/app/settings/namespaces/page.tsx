@@ -1,7 +1,8 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo } from "react"
-import { Plus, Search } from "lucide-react"
+import { Plus } from "lucide-react"
+import { TableSearchFilter } from "@/components/table-search-filter"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -49,7 +50,6 @@ export default function NamespacesPage() {
   const [search, setSearch] = useState("")
   const [appliedSearch, setAppliedSearch] = useState("")
   const [editDialogOpen, setEditDialogOpen] = useState(false)
-  const [editingNamespace, setEditingNamespace] = useState<Namespace | null>(null)
   const columns = useMemo(() => getColumns(t), [t])
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -107,7 +107,6 @@ export default function NamespacesPage() {
   }
 
   const handleEdit = (namespace: Namespace) => {
-    setEditingNamespace(namespace)
     editForm.reset({
       name: namespace.name,
       description: namespace.description || "",
@@ -116,14 +115,13 @@ export default function NamespacesPage() {
   }
 
   const onEditSubmit = async (values: z.infer<typeof formSchema>) => {
-    if (!editingNamespace) return
+    if (!values.name) return
 
     try {
-      const res = await updateNamespace(editingNamespace.name, values.description || "")
+      const res = await updateNamespace(values.name, values.description || "")
       if (res.success) {
         toast.success(t("ns.updateSuccess"))
         setEditDialogOpen(false)
-        setEditingNamespace(null)
         editForm.reset()
         loadNamespaces()
       } else {
@@ -145,22 +143,13 @@ export default function NamespacesPage() {
       <TableForm
         options={
           <div className="flex items-end justify-between gap-4">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium leading-none whitespace-nowrap flex items-center gap-1.5"><Search className="size-4" />{t("ns.searchLabel")}</span>
-              <div className="flex items-center gap-2">
-                <Input
-                  placeholder={t("ns.searchPlaceholder")}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") setAppliedSearch(search) }}
-                  className="w-56"
-                />
-                <Button variant="outline" onClick={() => setAppliedSearch(search)}>
-                  <Search className="size-4" />
-                  {t("common.search")}
-                </Button>
-              </div>
-            </div>
+            <TableSearchFilter
+              label={t("ns.searchLabel")}
+              placeholder={t("ns.searchPlaceholder")}
+              value={search}
+              onChange={setSearch}
+              onSearch={() => setAppliedSearch(search)}
+            />
             <Button onClick={() => setDialogOpen(true)}>
               <Plus className="size-4" />
               {t("ns.createBtn")}

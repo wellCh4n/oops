@@ -8,7 +8,7 @@ OOPS is a Kubernetes PaaS where **humans and AI Agents are equal first-class ope
 [中文](docs/README.zh.md)
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/oops)](https://artifacthub.io/packages/search?repo=oops)
-[![React Doctor](https://www.react.doctor/share/badge?p=oops&s=84&w=232&f=60)](https://www.react.doctor/share?p=oops&s=84&w=232&f=60)
+[![React Doctor](https://www.react.doctor/share/badge?p=oops&s=74&w=9&f=5)](https://www.react.doctor/share?p=oops&s=74&w=9&f=5)
 
 ![Applications](snapshots/applications.png)
 

@@ -18,9 +18,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu"
+import { ThemeRadioGroup } from "@/components/theme-radio-group"
 
 export default function LoginPage() {
   const router = useRouter()
@@ -75,11 +74,7 @@ export default function LoginPage() {
                   {theme === "dark" ? <Moon className="size-4" /> : theme === "light" ? <Sun className="size-4" /> : <Monitor className="size-4" />}
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
-                    <DropdownMenuRadioItem value="system"><Monitor className="size-4" />{t("sidebar.themeSystem")}</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="light"><Sun className="size-4" />{t("sidebar.themeLight")}</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="dark"><Moon className="size-4" />{t("sidebar.themeDark")}</DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
+                  <ThemeRadioGroup theme={theme} onThemeChange={setTheme} />
                 </DropdownMenuContent>
               </DropdownMenu>
               <DropdownMenu>
@@ -125,6 +120,8 @@ export default function LoginPage() {
                 />
                 <button
                   type="button"
+                  aria-label={t("login.password")}
+                  aria-pressed={showPassword}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
                   tabIndex={-1}

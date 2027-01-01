@@ -31,35 +31,43 @@ export function ApplicationEnvironmentSelector({
   className,
 }: ApplicationEnvironmentSelectorProps) {
   const [environments, setEnvironments] = useState<ApplicationEnvironment[]>([])
-  const [isLoading, setIsLoading] = useState(!!(namespace && applicationName))
+  const selectorKey = namespace && applicationName ? `${namespace}/${applicationName}` : null
+  const [loadedSelectorKey, setLoadedSelectorKey] = useState<string | null>(null)
+  const isLoading = Boolean(selectorKey && loadedSelectorKey !== selectorKey)
   const { t } = useLanguage()
 
   useEffect(() => {
+    let cancelled = false
     const loadEnvironments = async () => {
-      if (!namespace || !applicationName) {
-        setIsLoading(false)
+      if (!namespace || !applicationName || !selectorKey) {
         onLoadingChange?.(false)
         return
       }
 
-      setIsLoading(true)
       onLoadingChange?.(true)
       try {
         const res = await getApplicationEnvironments(namespace, applicationName)
+        if (cancelled) return
         if (res.data) {
           setEnvironments(res.data)
           onEnvironmentsLoaded?.(res.data)
         }
       } catch (error) {
+        if (cancelled) return
         console.error(error)
         toast.error(t("apps.envSelector.fetchError"))
       } finally {
-        setIsLoading(false)
-        onLoadingChange?.(false)
+        if (!cancelled) {
+          setLoadedSelectorKey(selectorKey)
+          onLoadingChange?.(false)
+        }
       }
     }
     loadEnvironments()
-  }, [namespace, applicationName]) // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      cancelled = true
+    }
+  }, [namespace, applicationName, selectorKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Tabs value={value ?? ""} onValueChange={onValueChange} className={className}>

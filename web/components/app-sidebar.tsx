@@ -3,7 +3,8 @@
 import Link from "next/link"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { ChevronRight, LogOut, Monitor, Moon, Sun, PanelLeftClose, PanelLeftOpen, MoreHorizontal, Keyboard, UserCog } from "lucide-react"
+import { ChevronRight, LogOut, PanelLeftClose, PanelLeftOpen, MoreHorizontal, Keyboard, UserCog } from "lucide-react"
+import { ThemeRadioGroup } from "@/components/theme-radio-group"
 
 import {
   Sidebar,
@@ -245,20 +246,7 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
                       ))}
                     </DropdownMenuRadioGroup>
                     <DropdownMenuSeparator />
-                    <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
-                      <DropdownMenuRadioItem value="system">
-                        <Monitor className="size-4" />
-                        {t("sidebar.themeSystem")}
-                      </DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="light">
-                        <Sun className="size-4" />
-                        {t("sidebar.themeLight")}
-                      </DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="dark">
-                        <Moon className="size-4" />
-                        {t("sidebar.themeDark")}
-                      </DropdownMenuRadioItem>
-                    </DropdownMenuRadioGroup>
+                    <ThemeRadioGroup theme={theme} onThemeChange={setTheme} />
                     <DropdownMenuSeparator />
                     <DropdownMenuItem render={<Link href="/settings/profile" />}>
                       <UserCog className="size-4" />
@@ -285,20 +273,7 @@ function AppSidebarContent({ onOpenCommandPalette }: { onOpenCommandPalette: () 
                     ))}
                   </DropdownMenuRadioGroup>
                   <DropdownMenuSeparator />
-                  <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
-                    <DropdownMenuRadioItem value="system">
-                      <Monitor className="size-4" />
-                      {t("sidebar.themeSystem")}
-                    </DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="light">
-                      <Sun className="size-4" />
-                      {t("sidebar.themeLight")}
-                    </DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="dark">
-                      <Moon className="size-4" />
-                      {t("sidebar.themeDark")}
-                    </DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
+                  <ThemeRadioGroup theme={theme} onThemeChange={setTheme} />
                   <DropdownMenuSeparator />
                   <DropdownMenuItem render={<Link href="/settings/profile" />}>
                     <UserCog className="size-4" />

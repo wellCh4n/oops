@@ -120,15 +120,4 @@ export const navConfig: NavGroup[] = [
   },
 ]
 
-const adminOnlyPrefixes: string[] = navConfig.flatMap((group) =>
-  group.items.reduce<string[]>((acc, item) => {
-    if (group.adminOnly || item.adminOnly) acc.push(item.url)
-    return acc
-  }, [])
-)
-
-export function isAdminOnlyPath(pathname: string): boolean {
-  return adminOnlyPrefixes.some(
-    (prefix) => pathname === prefix || pathname.startsWith(prefix + "/")
-  )
-}
+export { isAdminOnlyPath } from "@/lib/admin-paths"

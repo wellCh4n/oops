@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import dynamic from "next/dynamic"
 import {
   ChevronRight,
   File as FileIcon,
@@ -31,27 +30,15 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-
-const MonacoEditor = dynamic(() => import("@monaco-editor/react"), { ssr: false })
+  FileDeleteDialog,
+  FileEditDialog,
+  FileMkdirDialog,
+  FileRenameDialog,
+  type DeleteState,
+  type EditState,
+  type MkdirState,
+  type RenameState,
+} from "@/components/file-tree-dialogs"
 
 export interface FileTreeProps {
   listDirectory: (path: string) => Promise<PodFileEntry[]>
@@ -72,33 +59,32 @@ interface NodeState {
   expanded: boolean
 }
 
-interface EditState {
-  path: string
-  language: string
-  original: string
-  draft: string
-  loading: boolean
-  saving: boolean
-  error: string | null
-}
-
-interface RenameState {
-  entry: PodFileEntry
-  draft: string
-  saving: boolean
-  error: string | null
-}
-
-interface DeleteState {
-  entry: PodFileEntry
-  deleting: boolean
-}
-
-interface MkdirState {
-  parentDir: string
-  draft: string
-  saving: boolean
-  error: string | null
+const LANGUAGE_BY_EXT: Record<string, string> = {
+  ts: "typescript",
+  tsx: "typescript",
+  js: "javascript",
+  jsx: "javascript",
+  json: "json",
+  yaml: "yaml",
+  yml: "yaml",
+  sh: "shell",
+  bash: "shell",
+  py: "python",
+  java: "java",
+  go: "go",
+  rs: "rust",
+  html: "html",
+  htm: "html",
+  css: "css",
+  scss: "scss",
+  md: "markdown",
+  markdown: "markdown",
+  xml: "xml",
+  sql: "sql",
+  toml: "ini",
+  ini: "ini",
+  conf: "ini",
+  properties: "properties",
 }
 
 function detectLanguage(name: string): string {
@@ -106,60 +92,7 @@ function detectLanguage(name: string): string {
   if (lower === "dockerfile" || lower.endsWith(".dockerfile")) return "dockerfile"
   const dot = lower.lastIndexOf(".")
   if (dot < 0) return "plaintext"
-  const ext = lower.slice(dot + 1)
-  switch (ext) {
-    case "ts":
-    case "tsx":
-      return "typescript"
-    case "js":
-    case "jsx":
-      return "javascript"
-    case "json":
-      return "json"
-    case "yaml":
-    case "yml":
-      return "yaml"
-    case "sh":
-    case "bash":
-      return "shell"
-    case "py":
-      return "python"
-    case "java":
-      return "java"
-    case "go":
-      return "go"
-    case "rs":
-      return "rust"
-    case "html":
-    case "htm":
-      return "html"
-    case "css":
-      return "css"
-    case "scss":
-      return "scss"
-    case "md":
-    case "markdown":
-      return "markdown"
-    case "xml":
-      return "xml"
-    case "sql":
-      return "sql"
-    case "toml":
-      return "ini"
-    case "ini":
-    case "conf":
-      return "ini"
-    case "properties":
-      return "properties"
-    default:
-      return "plaintext"
-  }
-}
-
-function pathBaseName(path: string): string {
-  const trimmed = path.replace(/\/+$/, "")
-  const idx = trimmed.lastIndexOf("/")
-  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed
+  return LANGUAGE_BY_EXT[lower.slice(dot + 1)] ?? "plaintext"
 }
 
 function parentDirOf(path: string): string {
@@ -170,27 +103,65 @@ function parentDirOf(path: string): string {
   return trimmed.slice(0, idx)
 }
 
-export default function FileTree({
-  listDirectory,
-  getDownloadUrl,
-  uploadFile,
-  getFileContent,
-  saveFileContent,
-  deletePath,
-  renamePath,
-  createDirectory,
-  rootPath = "/",
-}: FileTreeProps) {
+function joinChildPath(parent: string, name: string): string {
+  return parent === "/" ? `/${name}` : `${parent}/${name}`
+}
+
+function isInvalidEntryName(name: string): boolean {
+  return name.includes("/") || name === "." || name === ".."
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback
+}
+
+function isDirectoryEntry(entry: PodFileEntry): boolean {
+  return entry.type === "DIRECTORY" || entry.type === "SYMLINK_DIRECTORY"
+}
+
+function isFileEntry(entry: PodFileEntry): boolean {
+  return entry.type === "FILE" || entry.type === "SYMLINK_FILE"
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ["KB", "MB", "GB", "TB"]
+  let value = bytes / 1024
+  let unitIndex = 0
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024
+    unitIndex += 1
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unitIndex]}`
+}
+
+function triggerFileDownload(getDownloadUrl: (path: string) => string, entry: PodFileEntry, fallbackError: string) {
+  try {
+    const url = getDownloadUrl(entry.path)
+    const a = Object.assign(document.createElement("a"), { href: url, download: entry.name })
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  } catch (err) {
+    toast.error(getErrorMessage(err, fallbackError))
+  }
+}
+
+async function copyTextToClipboard(text: string, copiedLabel: string, failedLabel: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success(copiedLabel)
+  } catch {
+    toast.error(failedLabel)
+  }
+}
+
+function useDirectoryNodes(
+  listDirectory: (path: string) => Promise<PodFileEntry[]>,
+  rootPath: string
+) {
   const { t } = useLanguage()
-  const { resolvedTheme } = useTheme()
   const [nodes, setNodes] = useState<Record<string, NodeState>>({})
-  const [uploadingDirs, setUploadingDirs] = useState<Record<string, boolean>>({})
-  const [edit, setEdit] = useState<EditState | null>(null)
-  const [rename, setRename] = useState<RenameState | null>(null)
-  const [del, setDel] = useState<DeleteState | null>(null)
-  const [mkdir, setMkdir] = useState<MkdirState | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const fileInputTargetRef = useRef<string | null>(null)
 
   const loadDirectory = useCallback(
     async (path: string) => {
@@ -215,33 +186,64 @@ export default function FileTree({
           [path]: {
             entries: prev[path]?.entries ?? null,
             loading: false,
-            error: err instanceof Error ? err.message : t("terminal.files.loadFailed"),
+            error: getErrorMessage(err, t("terminal.files.loadFailed")),
             expanded: true,
           },
         }))
       }
     },
-    [listDirectory, t],
+    [listDirectory, t]
   )
 
   useEffect(() => {
-    loadDirectory(rootPath)
+    void loadDirectory(rootPath)
   }, [loadDirectory, rootPath])
 
   const toggle = useCallback(
     (entry: PodFileEntry) => {
-      if (entry.type !== "DIRECTORY" && entry.type !== "SYMLINK_DIRECTORY") return
+      if (!isDirectoryEntry(entry)) return
       const existing = nodes[entry.path]
       if (existing?.expanded) {
         setNodes((prev) => ({ ...prev, [entry.path]: { ...existing, expanded: false } }))
       } else if (existing?.entries) {
         setNodes((prev) => ({ ...prev, [entry.path]: { ...existing, expanded: true } }))
       } else {
-        loadDirectory(entry.path)
+        void loadDirectory(entry.path)
       }
     },
-    [loadDirectory, nodes],
+    [loadDirectory, nodes]
   )
+
+  const refreshParent = useCallback(
+    (path: string) => {
+      const parent = parentDirOf(path)
+      if (nodes[parent] || parent === rootPath) {
+        void loadDirectory(parent)
+      }
+    },
+    [nodes, loadDirectory, rootPath]
+  )
+
+  const refreshIfLoaded = useCallback(
+    (dir: string) => {
+      if (nodes[dir]) {
+        void loadDirectory(dir)
+      }
+    },
+    [nodes, loadDirectory]
+  )
+
+  return { nodes, loadDirectory, toggle, refreshParent, refreshIfLoaded }
+}
+
+function useFileUpload(
+  uploadFile: ((parentDir: string, file: File) => Promise<void>) | undefined,
+  loadDirectory: (path: string) => Promise<void>
+) {
+  const { t } = useLanguage()
+  const [uploadingDirs, setUploadingDirs] = useState<Record<string, boolean>>({})
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const fileInputTargetRef = useRef<string | null>(null)
 
   const handleUpload = useCallback(
     async (parentDir: string, file: File) => {
@@ -252,7 +254,7 @@ export default function FileTree({
         toast.success(t("terminal.files.uploadSuccess"))
         await loadDirectory(parentDir)
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : t("terminal.files.uploadFailed"))
+        toast.error(getErrorMessage(err, t("terminal.files.uploadFailed")))
       } finally {
         setUploadingDirs((prev) => {
           const next = { ...prev }
@@ -261,7 +263,7 @@ export default function FileTree({
         })
       }
     },
-    [uploadFile, t, loadDirectory],
+    [uploadFile, t, loadDirectory]
   )
 
   const triggerUpload = useCallback((parentDir: string) => {
@@ -280,8 +282,18 @@ export default function FileTree({
       if (!file || !target) return
       await handleUpload(target, file)
     },
-    [handleUpload],
+    [handleUpload]
   )
+
+  return { uploadingDirs, fileInputRef, handleUpload, triggerUpload, onFileInputChange }
+}
+
+function useFileEdit(
+  getFileContent?: (path: string) => Promise<string>,
+  saveFileContent?: (path: string, content: string) => Promise<void>
+) {
+  const { t } = useLanguage()
+  const [edit, setEdit] = useState<EditState | null>(null)
 
   const openEdit = useCallback(
     async (entry: PodFileEntry) => {
@@ -315,14 +327,18 @@ export default function FileTree({
           draft: "",
           loading: false,
           saving: false,
-          error: err instanceof Error ? err.message : t("terminal.files.loadFileFailed"),
+          error: getErrorMessage(err, t("terminal.files.loadFileFailed")),
         })
       }
     },
-    [getFileContent, t],
+    [getFileContent, t]
   )
 
-  const handleSaveEdit = useCallback(async () => {
+  const updateEditDraft = useCallback((draft: string) => {
+    setEdit((prev) => (prev ? { ...prev, draft } : prev))
+  }, [])
+
+  const saveEdit = useCallback(async () => {
     if (!edit || !saveFileContent) return
     setEdit({ ...edit, saving: true, error: null })
     try {
@@ -330,43 +346,41 @@ export default function FileTree({
       toast.success(t("terminal.files.saveSuccess"))
       setEdit(null)
     } catch (err) {
-      setEdit((prev) =>
-        prev ? { ...prev, saving: false, error: err instanceof Error ? err.message : t("terminal.files.saveFailed") } : prev,
-      )
+      const error = getErrorMessage(err, t("terminal.files.saveFailed"))
+      setEdit((prev) => (prev ? { ...prev, saving: false, error } : prev))
     }
   }, [edit, saveFileContent, t])
 
-  const editorTheme = useMemo(() => (resolvedTheme === "dark" ? "vs-dark" : "vs-light"), [resolvedTheme])
+  return { edit, openEdit, closeEdit: () => setEdit(null), updateEditDraft, saveEdit }
+}
 
-  const refreshParent = useCallback(
-    (path: string) => {
-      const parent = parentDirOf(path)
-      if (nodes[parent]) {
-        loadDirectory(parent)
-      } else if (parent === rootPath) {
-        loadDirectory(rootPath)
-      }
-    },
-    [nodes, loadDirectory, rootPath],
-  )
+function useFileRename(
+  renamePath: ((fromPath: string, toPath: string) => Promise<void>) | undefined,
+  refreshParent: (path: string) => void
+) {
+  const { t } = useLanguage()
+  const [rename, setRename] = useState<RenameState | null>(null)
 
   const openRename = useCallback((entry: PodFileEntry) => {
     setRename({ entry, draft: entry.name, saving: false, error: null })
   }, [])
 
-  const handleRenameConfirm = useCallback(async () => {
+  const updateRenameDraft = useCallback((draft: string) => {
+    setRename((prev) => (prev ? { ...prev, draft, error: null } : prev))
+  }, [])
+
+  const confirmRename = useCallback(async () => {
     if (!rename || !renamePath) return
     const trimmed = rename.draft.trim()
     if (!trimmed || trimmed === rename.entry.name) {
       setRename(null)
       return
     }
-    if (trimmed.includes("/") || trimmed === "." || trimmed === "..") {
+    if (isInvalidEntryName(trimmed)) {
       setRename({ ...rename, error: t("terminal.files.renameInvalid") })
       return
     }
-    const parent = parentDirOf(rename.entry.path)
-    const toPath = parent === "/" ? `/${trimmed}` : `${parent}/${trimmed}`
+    const toPath = joinChildPath(parentDirOf(rename.entry.path), trimmed)
     setRename({ ...rename, saving: true, error: null })
     try {
       await renamePath(rename.entry.path, toPath)
@@ -374,353 +388,269 @@ export default function FileTree({
       setRename(null)
       refreshParent(rename.entry.path)
     } catch (err) {
-      setRename((prev) =>
-        prev ? { ...prev, saving: false, error: err instanceof Error ? err.message : t("terminal.files.renameFailed") } : prev,
-      )
+      const error = getErrorMessage(err, t("terminal.files.renameFailed"))
+      setRename((prev) => (prev ? { ...prev, saving: false, error } : prev))
     }
   }, [rename, renamePath, t, refreshParent])
+
+  return { rename, openRename, closeRename: () => setRename(null), updateRenameDraft, confirmRename }
+}
+
+function useFileDelete(
+  deletePath: ((path: string) => Promise<void>) | undefined,
+  refreshParent: (path: string) => void
+) {
+  const { t } = useLanguage()
+  const [del, setDel] = useState<DeleteState | null>(null)
 
   const openDelete = useCallback((entry: PodFileEntry) => {
     setDel({ entry, deleting: false })
   }, [])
 
-  const handleDeleteConfirm = useCallback(async () => {
+  const confirmDelete = useCallback(async () => {
     if (!del || !deletePath) return
     setDel({ ...del, deleting: true })
     try {
       await deletePath(del.entry.path)
       toast.success(t("terminal.files.deleteSuccess"))
-      const target = del.entry
+      const targetPath = del.entry.path
       setDel(null)
-      refreshParent(target.path)
+      refreshParent(targetPath)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("terminal.files.deleteFailed"))
+      toast.error(getErrorMessage(err, t("terminal.files.deleteFailed")))
       setDel((prev) => (prev ? { ...prev, deleting: false } : prev))
     }
   }, [del, deletePath, t, refreshParent])
+
+  return { del, openDelete, closeDelete: () => setDel(null), confirmDelete }
+}
+
+function useFileMkdir(
+  createDirectory: ((path: string) => Promise<void>) | undefined,
+  refreshIfLoaded: (dir: string) => void
+) {
+  const { t } = useLanguage()
+  const [mkdir, setMkdir] = useState<MkdirState | null>(null)
 
   const openMkdir = useCallback((parentDir: string) => {
     setMkdir({ parentDir, draft: "", saving: false, error: null })
   }, [])
 
-  const handleMkdirConfirm = useCallback(async () => {
+  const updateMkdirDraft = useCallback((draft: string) => {
+    setMkdir((prev) => (prev ? { ...prev, draft, error: null } : prev))
+  }, [])
+
+  const confirmMkdir = useCallback(async () => {
     if (!mkdir || !createDirectory) return
     const trimmed = mkdir.draft.trim()
-    if (!trimmed) {
+    if (!trimmed || isInvalidEntryName(trimmed)) {
       setMkdir({ ...mkdir, error: t("terminal.files.renameInvalid") })
       return
     }
-    if (trimmed.includes("/") || trimmed === "." || trimmed === "..") {
-      setMkdir({ ...mkdir, error: t("terminal.files.renameInvalid") })
-      return
-    }
-    const parent = mkdir.parentDir
-    const targetPath = parent === "/" ? `/${trimmed}` : `${parent}/${trimmed}`
+    const targetPath = joinChildPath(mkdir.parentDir, trimmed)
     setMkdir({ ...mkdir, saving: true, error: null })
     try {
       await createDirectory(targetPath)
       toast.success(t("terminal.files.newFolderSuccess"))
       setMkdir(null)
-      if (nodes[parent]) {
-        loadDirectory(parent)
-      }
+      refreshIfLoaded(mkdir.parentDir)
     } catch (err) {
-      setMkdir((prev) =>
-        prev
-          ? { ...prev, saving: false, error: err instanceof Error ? err.message : "Create failed" }
-          : prev,
-      )
+      const error = getErrorMessage(err, "Create failed")
+      setMkdir((prev) => (prev ? { ...prev, saving: false, error } : prev))
     }
-  }, [mkdir, createDirectory, t, nodes, loadDirectory])
+  }, [mkdir, createDirectory, t, refreshIfLoaded])
+
+  return { mkdir, openMkdir, closeMkdir: () => setMkdir(null), updateMkdirDraft, confirmMkdir }
+}
+
+export default function FileTree({
+  listDirectory,
+  getDownloadUrl,
+  uploadFile,
+  getFileContent,
+  saveFileContent,
+  deletePath,
+  renamePath,
+  createDirectory,
+  rootPath = "/",
+}: FileTreeProps) {
+  const { resolvedTheme } = useTheme()
+  const editorTheme = useMemo(() => (resolvedTheme === "dark" ? "vs-dark" : "vs-light"), [resolvedTheme])
+
+  const { nodes, loadDirectory, toggle, refreshParent, refreshIfLoaded } = useDirectoryNodes(
+    listDirectory,
+    rootPath
+  )
+  const { uploadingDirs, fileInputRef, handleUpload, triggerUpload, onFileInputChange } = useFileUpload(
+    uploadFile,
+    loadDirectory
+  )
+  const { edit, openEdit, closeEdit, updateEditDraft, saveEdit } = useFileEdit(
+    getFileContent,
+    saveFileContent
+  )
+  const { rename, openRename, closeRename, updateRenameDraft, confirmRename } = useFileRename(
+    renamePath,
+    refreshParent
+  )
+  const { del, openDelete, closeDelete, confirmDelete } = useFileDelete(deletePath, refreshParent)
+  const { mkdir, openMkdir, closeMkdir, updateMkdirDraft, confirmMkdir } = useFileMkdir(
+    createDirectory,
+    refreshIfLoaded
+  )
 
   const rootState = nodes[rootPath]
-  const rootUploading = !!uploadingDirs[rootPath]
+  const rootUploading = Boolean(uploadingDirs[rootPath])
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <input
-        ref={fileInputRef}
-        type="file"
-        className="hidden"
-        onChange={onFileInputChange}
+      <input ref={fileInputRef} type="file" className="hidden" onChange={onFileInputChange} />
+      <FileTreeHeader
+        canCreateDirectory={Boolean(createDirectory)}
+        loading={Boolean(rootState?.loading)}
+        onNewFolder={() => openMkdir(rootPath)}
+        onRefresh={() => void loadDirectory(rootPath)}
       />
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-3">
-        <span className="truncate text-xs font-medium text-foreground/80">
-          {t("terminal.files.title")}
-        </span>
-        <div className="flex items-center gap-1">
-          {createDirectory ? (
-            <button
-              type="button"
-              onClick={() => openMkdir(rootPath)}
-              className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-              title={t("terminal.files.newFolder")}
-            >
-              <FolderPlus className="size-3.5" />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => loadDirectory(rootPath)}
-            className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-            title={t("common.refresh")}
-          >
-            {rootState?.loading ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="size-3.5" />
-            )}
-          </button>
-        </div>
-      </div>
       <RootDropZone
         rootPath={rootPath}
-        canUpload={!!uploadFile}
+        canUpload={Boolean(uploadFile)}
         uploading={rootUploading}
         onUpload={handleUpload}
       >
         <div className="min-h-0 flex-1 overflow-auto py-1 font-mono text-xs">
-          {rootState?.error && !rootState.entries ? (
-            <div className="px-3 py-2 text-destructive">{rootState.error}</div>
-          ) : !rootState?.entries && rootState?.loading ? (
-            <div className="flex items-center gap-2 px-3 py-2 text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" />
-              <span>{t("common.loading")}</span>
-            </div>
-          ) : (
-            <TreeLevel
-              entries={rootState?.entries ?? []}
-              depth={0}
-              nodes={nodes}
-              uploadingDirs={uploadingDirs}
-              onToggle={toggle}
-              getDownloadUrl={getDownloadUrl}
-              canUpload={!!uploadFile}
-              canEdit={!!getFileContent && !!saveFileContent}
-              canRename={!!renamePath}
-              canDelete={!!deletePath}
-              canMkdir={!!createDirectory}
-              onTriggerUpload={triggerUpload}
-              onUploadFiles={handleUpload}
-              onEdit={openEdit}
-              onRename={openRename}
-              onDelete={openDelete}
-              onMkdir={openMkdir}
-            />
-          )}
+          <FileTreeBody
+            rootState={rootState}
+            nodes={nodes}
+            uploadingDirs={uploadingDirs}
+            onToggle={toggle}
+            getDownloadUrl={getDownloadUrl}
+            canUpload={Boolean(uploadFile)}
+            canEdit={Boolean(getFileContent && saveFileContent)}
+            canRename={Boolean(renamePath)}
+            canDelete={Boolean(deletePath)}
+            canMkdir={Boolean(createDirectory)}
+            onTriggerUpload={triggerUpload}
+            onUploadFiles={handleUpload}
+            onEdit={openEdit}
+            onRename={openRename}
+            onDelete={openDelete}
+            onMkdir={openMkdir}
+          />
         </div>
       </RootDropZone>
 
-      <Dialog open={!!edit} onOpenChange={(open) => !open && setEdit(null)}>
-        <DialogContent className="max-w-4xl">
-          <DialogHeader>
-            <DialogTitle className="font-mono text-sm">
-              {edit ? pathBaseName(edit.path) : ""}
-            </DialogTitle>
-            <DialogDescription className="font-mono text-[11px] text-muted-foreground break-all">
-              {edit?.path}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="h-[60vh] overflow-hidden rounded-md border">
-            {edit?.loading ? (
-              <div className="flex h-full items-center justify-center text-muted-foreground gap-2 text-sm">
-                <Loader2 className="size-4 animate-spin" />
-                <span>{t("common.loading")}</span>
-              </div>
-            ) : edit?.error ? (
-              <div className="flex h-full items-center justify-center text-destructive text-sm">
-                {edit.error}
-              </div>
-            ) : edit ? (
-              <MonacoEditor
-                height="100%"
-                language={edit.language}
-                theme={editorTheme}
-                value={edit.draft}
-                onChange={(value) =>
-                  setEdit((prev) => (prev ? { ...prev, draft: value ?? "" } : prev))
-                }
-                options={{
-                  minimap: { enabled: false },
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  wordWrap: "on",
-                }}
-              />
-            ) : null}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setEdit(null)} disabled={edit?.saving}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleSaveEdit}
-              disabled={
-                !edit ||
-                edit.loading ||
-                edit.saving ||
-                edit.draft === edit.original ||
-                !!edit.error
-              }
-            >
-              {edit?.saving ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin" />
-                  {t("terminal.files.saving")}
-                </>
-              ) : (
-                t("terminal.files.save")
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={!!rename}
-        onOpenChange={(open) => {
-          if (!open && !rename?.saving) setRename(null)
-        }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("terminal.files.rename")}</DialogTitle>
-            <DialogDescription className="font-mono text-[11px] break-all">
-              {rename?.entry.path}
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            value={rename?.draft ?? ""}
-            onChange={(e) => setRename((prev) => (prev ? { ...prev, draft: e.target.value, error: null } : prev))}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault()
-                handleRenameConfirm()
-              }
-            }}
-            autoFocus
-            disabled={rename?.saving}
-          />
-          {rename?.error && (
-            <div className="text-xs text-destructive">{rename.error}</div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setRename(null)} disabled={rename?.saving}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleRenameConfirm}
-              disabled={
-                !rename ||
-                rename.saving ||
-                !rename.draft.trim() ||
-                rename.draft.trim() === rename.entry.name
-              }
-            >
-              {rename?.saving ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin" />
-                  {t("terminal.files.saving")}
-                </>
-              ) : (
-                t("common.confirm")
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog
-        open={!!del}
-        onOpenChange={(open) => {
-          if (!open && !del?.deleting) setDel(null)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("terminal.files.deleteConfirmTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              <span className="block">{t("terminal.files.deleteConfirmBody")}</span>
-              <span className="mt-2 block break-all font-mono text-[11px]">{del?.entry.path}</span>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={del?.deleting}>{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault()
-                handleDeleteConfirm()
-              }}
-              disabled={del?.deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {del?.deleting ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin" />
-                  {t("terminal.files.saving")}
-                </>
-              ) : (
-                t("terminal.files.delete")
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <Dialog
-        open={!!mkdir}
-        onOpenChange={(open) => {
-          if (!open && !mkdir?.saving) setMkdir(null)
-        }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("terminal.files.newFolderTitle")}</DialogTitle>
-            <DialogDescription className="font-mono text-[11px] break-all">
-              {mkdir?.parentDir}
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            value={mkdir?.draft ?? ""}
-            placeholder={t("terminal.files.newFolderPlaceholder")}
-            onChange={(e) => setMkdir((prev) => (prev ? { ...prev, draft: e.target.value, error: null } : prev))}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault()
-                handleMkdirConfirm()
-              }
-            }}
-            autoFocus
-            disabled={mkdir?.saving}
-          />
-          {mkdir?.error && (
-            <div className="text-xs text-destructive">{mkdir.error}</div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setMkdir(null)} disabled={mkdir?.saving}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleMkdirConfirm}
-              disabled={!mkdir || mkdir.saving || !mkdir.draft.trim()}
-            >
-              {mkdir?.saving ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin" />
-                  {t("terminal.files.saving")}
-                </>
-              ) : (
-                t("common.confirm")
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <FileEditDialog
+        edit={edit}
+        editorTheme={editorTheme}
+        onClose={closeEdit}
+        onDraftChange={updateEditDraft}
+        onSave={() => void saveEdit()}
+      />
+      <FileRenameDialog
+        rename={rename}
+        onClose={closeRename}
+        onDraftChange={updateRenameDraft}
+        onConfirm={() => void confirmRename()}
+      />
+      <FileDeleteDialog
+        del={del}
+        onClose={closeDelete}
+        onConfirm={() => void confirmDelete()}
+      />
+      <FileMkdirDialog
+        mkdir={mkdir}
+        onClose={closeMkdir}
+        onDraftChange={updateMkdirDraft}
+        onConfirm={() => void confirmMkdir()}
+      />
     </div>
   )
+}
+
+interface FileTreeHeaderProps {
+  canCreateDirectory: boolean
+  loading: boolean
+  onNewFolder: () => void
+  onRefresh: () => void
+}
+
+function FileTreeHeader({
+  canCreateDirectory,
+  loading,
+  onNewFolder,
+  onRefresh,
+}: FileTreeHeaderProps) {
+  const { t } = useLanguage()
+
+  return (
+    <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-3">
+      <span className="truncate text-xs font-medium text-foreground/80">
+        {t("terminal.files.title")}
+      </span>
+      <div className="flex items-center gap-1">
+        {canCreateDirectory ? (
+          <button
+            type="button"
+            onClick={onNewFolder}
+            className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+            title={t("terminal.files.newFolder")}
+          >
+            <FolderPlus className="size-3.5" />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+          title={t("common.refresh")}
+        >
+          {loading ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <RefreshCw className="size-3.5" />
+          )}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+interface TreeSharedProps {
+  nodes: Record<string, NodeState>
+  uploadingDirs: Record<string, boolean>
+  onToggle: (entry: PodFileEntry) => void
+  getDownloadUrl: (path: string) => string
+  canUpload: boolean
+  canEdit: boolean
+  canRename: boolean
+  canDelete: boolean
+  canMkdir: boolean
+  onTriggerUpload: (parentDir: string) => void
+  onUploadFiles: (parentDir: string, file: File) => Promise<void>
+  onEdit: (entry: PodFileEntry) => void
+  onRename: (entry: PodFileEntry) => void
+  onDelete: (entry: PodFileEntry) => void
+  onMkdir: (parentDir: string) => void
+}
+
+function FileTreeBody({
+  rootState,
+  ...shared
+}: TreeSharedProps & { rootState: NodeState | undefined }) {
+  const { t } = useLanguage()
+
+  if (rootState?.error && !rootState.entries) {
+    return <div className="px-3 py-2 text-destructive">{rootState.error}</div>
+  }
+  if (!rootState?.entries && rootState?.loading) {
+    return (
+      <div className="flex items-center gap-2 px-3 py-2 text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" />
+        <span>{t("common.loading")}</span>
+      </div>
+    )
+  }
+  return <TreeLevel entries={rootState?.entries ?? []} depth={0} {...shared} />
 }
 
 interface RootDropZoneProps {
@@ -742,7 +672,7 @@ function RootDropZone({ rootPath, canUpload, uploading, onUpload, children }: Ro
     <div
       className={cn(
         "flex min-h-0 flex-1 flex-col relative",
-        isOver && "ring-2 ring-inset ring-primary/60",
+        isOver && "ring-2 ring-inset ring-primary/60"
       )}
       onDragEnter={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
@@ -767,7 +697,7 @@ function RootDropZone({ rootPath, canUpload, uploading, onUpload, children }: Ro
         setIsOver(false)
         const file = e.dataTransfer.files?.[0]
         if (file) {
-          onUpload(rootPath, file)
+          void onUpload(rootPath, file)
         }
       }}
     >
@@ -782,45 +712,12 @@ function RootDropZone({ rootPath, canUpload, uploading, onUpload, children }: Ro
   )
 }
 
-interface TreeLevelProps {
+interface TreeLevelProps extends TreeSharedProps {
   entries: PodFileEntry[]
   depth: number
-  nodes: Record<string, NodeState>
-  uploadingDirs: Record<string, boolean>
-  onToggle: (entry: PodFileEntry) => void
-  getDownloadUrl: (path: string) => string
-  canUpload: boolean
-  canEdit: boolean
-  canRename: boolean
-  canDelete: boolean
-  canMkdir: boolean
-  onTriggerUpload: (parentDir: string) => void
-  onUploadFiles: (parentDir: string, file: File) => Promise<void>
-  onEdit: (entry: PodFileEntry) => void
-  onRename: (entry: PodFileEntry) => void
-  onDelete: (entry: PodFileEntry) => void
-  onMkdir: (parentDir: string) => void
 }
 
-function TreeLevel({
-  entries,
-  depth,
-  nodes,
-  uploadingDirs,
-  onToggle,
-  getDownloadUrl,
-  canUpload,
-  canEdit,
-  canRename,
-  canDelete,
-  canMkdir,
-  onTriggerUpload,
-  onUploadFiles,
-  onEdit,
-  onRename,
-  onDelete,
-  onMkdir,
-}: TreeLevelProps) {
+function TreeLevel({ entries, depth, ...shared }: TreeLevelProps) {
   if (entries.length === 0) {
     return (
       <div
@@ -834,190 +731,95 @@ function TreeLevel({
   return (
     <ul className="select-none">
       {entries.map((entry) => (
-        <TreeRow
-          key={entry.path}
-          entry={entry}
-          depth={depth}
-          nodes={nodes}
-          uploadingDirs={uploadingDirs}
-          onToggle={onToggle}
-          getDownloadUrl={getDownloadUrl}
-          canUpload={canUpload}
-          canEdit={canEdit}
-          canRename={canRename}
-          canDelete={canDelete}
-          canMkdir={canMkdir}
-          onTriggerUpload={onTriggerUpload}
-          onUploadFiles={onUploadFiles}
-          onEdit={onEdit}
-          onRename={onRename}
-          onDelete={onDelete}
-          onMkdir={onMkdir}
-        />
+        <TreeRow key={entry.path} entry={entry} depth={depth} {...shared} />
       ))}
     </ul>
   )
 }
 
-interface TreeRowProps {
+interface TreeRowProps extends TreeSharedProps {
   entry: PodFileEntry
   depth: number
-  nodes: Record<string, NodeState>
-  uploadingDirs: Record<string, boolean>
-  onToggle: (entry: PodFileEntry) => void
-  getDownloadUrl: (path: string) => string
-  canUpload: boolean
-  canEdit: boolean
-  canRename: boolean
-  canDelete: boolean
-  canMkdir: boolean
-  onTriggerUpload: (parentDir: string) => void
-  onUploadFiles: (parentDir: string, file: File) => Promise<void>
-  onEdit: (entry: PodFileEntry) => void
-  onRename: (entry: PodFileEntry) => void
-  onDelete: (entry: PodFileEntry) => void
-  onMkdir: (parentDir: string) => void
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  const units = ["KB", "MB", "GB", "TB"]
-  let value = bytes / 1024
-  let unitIndex = 0
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024
-    unitIndex += 1
-  }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unitIndex]}`
-}
-
-function TreeRow({
-  entry,
-  depth,
-  nodes,
-  uploadingDirs,
-  onToggle,
-  getDownloadUrl,
-  canUpload,
-  canEdit,
-  canRename,
-  canDelete,
-  canMkdir,
-  onTriggerUpload,
-  onUploadFiles,
-  onEdit,
-  onRename,
-  onDelete,
-  onMkdir,
-}: TreeRowProps) {
+function TreeRow({ entry, depth, ...shared }: TreeRowProps) {
   const { t } = useLanguage()
-  const isDir = entry.type === "DIRECTORY" || entry.type === "SYMLINK_DIRECTORY"
-  const isFile = entry.type === "FILE" || entry.type === "SYMLINK_FILE"
-  const state = nodes[entry.path]
-  const expanded = isDir && state?.expanded
+  const isDir = isDirectoryEntry(entry)
+  const isFile = isFileEntry(entry)
+  const state = shared.nodes[entry.path]
+  const expanded = isDir && Boolean(state?.expanded)
   const indent = 8 + depth * 12
   const showSize = isFile && entry.size != null
-  const dirUploading = isDir && uploadingDirs[entry.path]
+  const dirLoading = Boolean(state?.loading || (isDir && shared.uploadingDirs[entry.path]))
+  const canDrop = isDir && shared.canUpload
   const [dragOver, setDragOver] = useState(false)
 
-  const handleCopy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      toast.success(t("terminal.files.copied"))
-    } catch {
-      toast.error(t("terminal.files.copyFailed"))
-    }
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canDrop || !e.dataTransfer.types.includes("Files")) return
+    e.preventDefault()
+    e.stopPropagation()
+    setDragOver(true)
   }
 
-  const handleDownload = () => {
-    try {
-      const url = getDownloadUrl(entry.path)
-      const a = Object.assign(document.createElement("a"), { href: url, download: entry.name })
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("terminal.files.downloadFailed"))
-    }
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canDrop || !e.dataTransfer.types.includes("Files")) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = "copy"
   }
 
-  const handleDirDrop = (event: React.DragEvent<HTMLDivElement>) => {
-    if (!isDir || !canUpload) return
-    if (!event.dataTransfer.types.includes("Files")) return
-    event.preventDefault()
-    event.stopPropagation()
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!canDrop || !e.dataTransfer.types.includes("Files")) return
+    e.preventDefault()
+    e.stopPropagation()
     setDragOver(false)
-    const file = event.dataTransfer.files?.[0]
-    if (file) {
-      if (!state?.expanded) {
-        onToggle(entry)
-      }
-      onUploadFiles(entry.path, file)
+    const file = e.dataTransfer.files?.[0]
+    if (!file) return
+    if (!state?.expanded) {
+      shared.onToggle(entry)
     }
+    void shared.onUploadFiles(entry.path, file)
   }
 
   return (
     <li>
       <ContextMenu>
-        <ContextMenuTrigger render={<div
-            className={cn("group/ctx", dragOver && "bg-primary/10")}
-            onDragEnter={(e) => {
-              if (isDir && canUpload && e.dataTransfer.types.includes("Files")) {
-                e.preventDefault()
-                e.stopPropagation()
-                setDragOver(true)
-              }
-            }}
-            onDragOver={(e) => {
-              if (isDir && canUpload && e.dataTransfer.types.includes("Files")) {
-                e.preventDefault()
-                e.stopPropagation()
-                e.dataTransfer.dropEffect = "copy"
-              }
-            }}
-            onDragLeave={(e) => {
-              if (e.currentTarget === e.target) {
-                setDragOver(false)
-              }
-            }}
-            onDrop={handleDirDrop} />}>
+        <ContextMenuTrigger
+          render={
+            <div
+              className={cn("group/ctx", dragOver && "bg-primary/10")}
+              onDragEnter={handleDragEnter}
+              onDragOver={handleDragOver}
+              onDragLeave={(e) => {
+                if (e.currentTarget === e.target) setDragOver(false)
+              }}
+              onDrop={handleDrop}
+            />
+          }
+        >
           <TooltipProvider delay={300}>
             <Tooltip>
-              <TooltipTrigger render={<button
-                  type="button"
-                  onClick={() => onToggle(entry)}
-                  onDoubleClick={() => {
-                    if (isFile && canEdit) onEdit(entry)
-                  }}
-                  className={cn(
-                    "group flex w-full items-center gap-1.5 px-2 py-0.5 text-left transition-colors hover:bg-muted group-data-open/ctx:bg-muted",
-                    isDir ? "cursor-pointer" : "cursor-default text-muted-foreground",
-                  )}
-                  style={{ paddingLeft: indent }} />}>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={() => shared.onToggle(entry)}
+                    onDoubleClick={() => {
+                      if (isFile && shared.canEdit) shared.onEdit(entry)
+                    }}
+                    className={cn(
+                      "group flex w-full items-center gap-1.5 px-2 py-0.5 text-left transition-colors hover:bg-muted group-data-open/ctx:bg-muted",
+                      isDir ? "cursor-pointer" : "cursor-default text-muted-foreground"
+                    )}
+                    style={{ paddingLeft: indent }}
+                  />
+                }
+              >
                 <span className="flex w-3.5 shrink-0 items-center justify-center">
-                  {isDir ? (
-                    state?.loading || dirUploading ? (
-                      <Loader2 className="size-3 animate-spin text-muted-foreground" />
-                    ) : (
-                      <ChevronRight
-                        className={cn(
-                          "size-3 text-muted-foreground transition-transform",
-                          expanded && "rotate-90",
-                        )}
-                      />
-                    )
-                  ) : null}
+                  <TreeRowIndicator isDir={isDir} loading={dirLoading} expanded={expanded} />
                 </span>
                 <span className="flex w-4 shrink-0 items-center justify-center">
-                  {entry.type === "SYMLINK_DIRECTORY" ? (
-                    <FolderSymlink className="size-3.5 text-violet-500" />
-                  ) : entry.type === "SYMLINK_FILE" ? (
-                    <FileSymlink className="size-3.5 text-violet-500" />
-                  ) : isDir ? (
-                    <Folder className="size-3.5 text-sky-500" />
-                  ) : (
-                    <FileIcon className="size-3.5 text-muted-foreground" />
-                  )}
+                  <TreeRowIcon entryType={entry.type} isDir={isDir} />
                 </span>
                 <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                 {showSize ? (
@@ -1037,82 +839,235 @@ function TreeRow({
             </Tooltip>
           </TooltipProvider>
         </ContextMenuTrigger>
-        <ContextMenuContent>
-          {isFile && canEdit && (
-            <>
-              <ContextMenuItem onClick={() => onEdit(entry)} className="cursor-pointer">
-                {t("terminal.files.edit")}
-              </ContextMenuItem>
-              <ContextMenuSeparator />
-            </>
-          )}
-          {isDir && canMkdir && (
-            <ContextMenuItem onClick={() => onMkdir(entry.path)} className="cursor-pointer">
-              {t("terminal.files.newFolderHere")}
-            </ContextMenuItem>
-          )}
-          {isDir && canUpload && (
-            <ContextMenuItem onClick={() => onTriggerUpload(entry.path)} className="cursor-pointer">
-              {t("terminal.files.uploadHere")}
-            </ContextMenuItem>
-          )}
-          {isDir && (canMkdir || canUpload) && <ContextMenuSeparator />}
-          <ContextMenuItem onClick={() => handleCopy(entry.path)} className="cursor-pointer">
-            {t("terminal.files.copyPath")}
-          </ContextMenuItem>
-          <ContextMenuItem onClick={() => handleCopy(entry.name)} className="cursor-pointer">
-            {t("terminal.files.copyName")}
-          </ContextMenuItem>
-          {isFile && (
-            <ContextMenuItem onClick={handleDownload} className="cursor-pointer">
-              {t("terminal.files.download")}
-            </ContextMenuItem>
-          )}
-          {(canRename || canDelete) && <ContextMenuSeparator />}
-          {canRename && (
-            <ContextMenuItem onClick={() => onRename(entry)} className="cursor-pointer">
-              {t("terminal.files.rename")}
-            </ContextMenuItem>
-          )}
-          {canDelete && (
-            <ContextMenuItem
-              onClick={() => onDelete(entry)}
-              className="cursor-pointer text-destructive focus:text-destructive"
-            >
-              {t("terminal.files.delete")}
-            </ContextMenuItem>
-          )}
-        </ContextMenuContent>
+        <TreeRowContextMenu
+          entry={entry}
+          isDir={isDir}
+          isFile={isFile}
+          canEdit={shared.canEdit}
+          canMkdir={shared.canMkdir}
+          canUpload={shared.canUpload}
+          canRename={shared.canRename}
+          canDelete={shared.canDelete}
+          onEdit={shared.onEdit}
+          onMkdir={shared.onMkdir}
+          onTriggerUpload={shared.onTriggerUpload}
+          onCopy={(text) =>
+            void copyTextToClipboard(text, t("terminal.files.copied"), t("terminal.files.copyFailed"))
+          }
+          onDownload={() =>
+            triggerFileDownload(shared.getDownloadUrl, entry, t("terminal.files.downloadFailed"))
+          }
+          onRename={shared.onRename}
+          onDelete={shared.onDelete}
+        />
       </ContextMenu>
-      {isDir && expanded ? (
-        state?.error ? (
-          <div className="px-3 py-1 text-destructive" style={{ paddingLeft: indent + 16 }}>
-            {state.error}
-          </div>
-        ) : state?.entries ? (
-          <TreeLevel
-            entries={state.entries}
-            depth={depth + 1}
-            nodes={nodes}
-            uploadingDirs={uploadingDirs}
-            onToggle={onToggle}
-            getDownloadUrl={getDownloadUrl}
-            canUpload={canUpload}
-            canEdit={canEdit}
-            canRename={canRename}
-            canDelete={canDelete}
-            canMkdir={canMkdir}
-            onTriggerUpload={onTriggerUpload}
-            onUploadFiles={onUploadFiles}
-            onEdit={onEdit}
-            onRename={onRename}
-            onDelete={onDelete}
-            onMkdir={onMkdir}
-          />
-        ) : null
-      ) : null}
+      {expanded && (
+        <TreeRowChildren state={state} depth={depth} indent={indent} {...shared} />
+      )}
     </li>
   )
 }
 
-export { detectLanguage, pathBaseName }
+function TreeRowIndicator({
+  isDir,
+  loading,
+  expanded,
+}: {
+  isDir: boolean
+  loading: boolean
+  expanded: boolean
+}) {
+  if (!isDir) return null
+  if (loading) {
+    return <Loader2 className="size-3 animate-spin text-muted-foreground" />
+  }
+  return (
+    <ChevronRight
+      className={cn(
+        "size-3 text-muted-foreground transition-transform",
+        expanded && "rotate-90"
+      )}
+    />
+  )
+}
+
+function TreeRowIcon({ entryType, isDir }: { entryType: PodFileEntry["type"]; isDir: boolean }) {
+  if (entryType === "SYMLINK_DIRECTORY") {
+    return <FolderSymlink className="size-3.5 text-violet-500" />
+  }
+  if (entryType === "SYMLINK_FILE") {
+    return <FileSymlink className="size-3.5 text-violet-500" />
+  }
+  if (isDir) {
+    return <Folder className="size-3.5 text-sky-500" />
+  }
+  return <FileIcon className="size-3.5 text-muted-foreground" />
+}
+
+interface TreeRowContextMenuProps {
+  entry: PodFileEntry
+  isDir: boolean
+  isFile: boolean
+  canEdit: boolean
+  canMkdir: boolean
+  canUpload: boolean
+  canRename: boolean
+  canDelete: boolean
+  onEdit: (entry: PodFileEntry) => void
+  onMkdir: (parentDir: string) => void
+  onTriggerUpload: (parentDir: string) => void
+  onCopy: (text: string) => void
+  onDownload: () => void
+  onRename: (entry: PodFileEntry) => void
+  onDelete: (entry: PodFileEntry) => void
+}
+
+function TreeRowContextMenu({
+  entry,
+  isDir,
+  isFile,
+  canEdit,
+  canMkdir,
+  canUpload,
+  canRename,
+  canDelete,
+  onEdit,
+  onMkdir,
+  onTriggerUpload,
+  onCopy,
+  onDownload,
+  onRename,
+  onDelete,
+}: TreeRowContextMenuProps) {
+  const { t } = useLanguage()
+
+  return (
+    <ContextMenuContent>
+      {isFile && canEdit && (
+        <>
+          <ContextMenuItem onClick={() => onEdit(entry)} className="cursor-pointer">
+            {t("terminal.files.edit")}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      )}
+      {isDir && (
+        <DirectoryContextMenuItems
+          path={entry.path}
+          canMkdir={canMkdir}
+          canUpload={canUpload}
+          onMkdir={onMkdir}
+          onTriggerUpload={onTriggerUpload}
+        />
+      )}
+      <ContextMenuItem onClick={() => onCopy(entry.path)} className="cursor-pointer">
+        {t("terminal.files.copyPath")}
+      </ContextMenuItem>
+      <ContextMenuItem onClick={() => onCopy(entry.name)} className="cursor-pointer">
+        {t("terminal.files.copyName")}
+      </ContextMenuItem>
+      {isFile && (
+        <ContextMenuItem onClick={onDownload} className="cursor-pointer">
+          {t("terminal.files.download")}
+        </ContextMenuItem>
+      )}
+      <MutationContextMenuItems
+        entry={entry}
+        canRename={canRename}
+        canDelete={canDelete}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
+    </ContextMenuContent>
+  )
+}
+
+function DirectoryContextMenuItems({
+  path,
+  canMkdir,
+  canUpload,
+  onMkdir,
+  onTriggerUpload,
+}: {
+  path: string
+  canMkdir: boolean
+  canUpload: boolean
+  onMkdir: (parentDir: string) => void
+  onTriggerUpload: (parentDir: string) => void
+}) {
+  const { t } = useLanguage()
+  if (!canMkdir && !canUpload) return null
+
+  return (
+    <>
+      {canMkdir && (
+        <ContextMenuItem onClick={() => onMkdir(path)} className="cursor-pointer">
+          {t("terminal.files.newFolderHere")}
+        </ContextMenuItem>
+      )}
+      {canUpload && (
+        <ContextMenuItem onClick={() => onTriggerUpload(path)} className="cursor-pointer">
+          {t("terminal.files.uploadHere")}
+        </ContextMenuItem>
+      )}
+      <ContextMenuSeparator />
+    </>
+  )
+}
+
+function MutationContextMenuItems({
+  entry,
+  canRename,
+  canDelete,
+  onRename,
+  onDelete,
+}: {
+  entry: PodFileEntry
+  canRename: boolean
+  canDelete: boolean
+  onRename: (entry: PodFileEntry) => void
+  onDelete: (entry: PodFileEntry) => void
+}) {
+  const { t } = useLanguage()
+  if (!canRename && !canDelete) return null
+
+  return (
+    <>
+      <ContextMenuSeparator />
+      {canRename && (
+        <ContextMenuItem onClick={() => onRename(entry)} className="cursor-pointer">
+          {t("terminal.files.rename")}
+        </ContextMenuItem>
+      )}
+      {canDelete && (
+        <ContextMenuItem
+          onClick={() => onDelete(entry)}
+          className="cursor-pointer text-destructive focus:text-destructive"
+        >
+          {t("terminal.files.delete")}
+        </ContextMenuItem>
+      )}
+    </>
+  )
+}
+
+function TreeRowChildren({
+  state,
+  depth,
+  indent,
+  ...shared
+}: TreeSharedProps & {
+  state: NodeState | undefined
+  depth: number
+  indent: number
+}) {
+  if (state?.error) {
+    return (
+      <div className="px-3 py-1 text-destructive" style={{ paddingLeft: indent + 16 }}>
+        {state.error}
+      </div>
+    )
+  }
+  if (!state?.entries) return null
+  return <TreeLevel entries={state.entries} depth={depth + 1} {...shared} />
+}

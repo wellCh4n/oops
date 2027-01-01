@@ -37,7 +37,7 @@ interface Props {
   onConfirm: (value: HostEditorValue) => void
 }
 
-export function splitHost(fullHost: string, domains: Domain[]): { prefix: string; suffix: string } {
+function splitHost(fullHost: string, domains: Domain[]): { prefix: string; suffix: string } {
   const lower = fullHost.trim().toLowerCase()
   if (!lower) return { prefix: "", suffix: "" }
 
@@ -62,6 +62,202 @@ function combineHost(prefix: string, suffix: string) {
   return normalizedPrefix ? `${normalizedPrefix}.${suffix}` : suffix
 }
 
+function validateHostEditorInput(
+  input: {
+    suffix: string
+    combinedHost: string
+    basicAuthEnabled: boolean
+    username: string
+    password: string
+    passwordSet: boolean
+  },
+  t: (key: string) => string
+): string | null {
+  if (!input.suffix) {
+    return t("apps.service.suffixRequired")
+  }
+  if (!isValidHost(input.combinedHost)) {
+    return t("apps.service.hostInvalid")
+  }
+  if (!input.basicAuthEnabled) {
+    return null
+  }
+  if (!input.username.trim()) {
+    return t("apps.service.basicAuth.usernameRequired")
+  }
+  if (!input.password && !input.passwordSet) {
+    return t("apps.service.basicAuth.passwordRequired")
+  }
+  return null
+}
+
+function formatHostPreviewText(
+  input: {
+    suffix: string
+    isApex: boolean
+    https: boolean
+    combinedHost: string
+  },
+  t: (key: string) => string
+): string {
+  if (!input.suffix) {
+    return t("apps.service.domainPlaceholder")
+  }
+  if (input.isApex) {
+    return t("apps.service.apexNotice").replace("{host}", input.suffix)
+  }
+  return `${input.https ? "https" : "http"}://${input.combinedHost}`
+}
+
+function buildHostConfirmValue(input: {
+  combinedHost: string
+  https: boolean
+  basicAuthEnabled: boolean
+  username: string
+  password: string
+  passwordSet: boolean
+}): HostEditorValue {
+  return {
+    host: input.combinedHost,
+    https: input.https,
+    basicAuthEnabled: input.basicAuthEnabled,
+    basicAuthUsername: input.basicAuthEnabled ? input.username.trim() : "",
+    basicAuthPassword: input.basicAuthEnabled ? input.password : "",
+    basicAuthPasswordSet: input.basicAuthEnabled && (input.passwordSet || !!input.password),
+  }
+}
+
+function HostNameField({
+  prefix,
+  suffix,
+  domains,
+  https,
+  combinedHost,
+  isApex,
+  onPrefixChange,
+  onSuffixChange,
+  t,
+}: {
+  prefix: string
+  suffix: string
+  domains: Domain[]
+  https: boolean
+  combinedHost: string
+  isApex: boolean
+  onPrefixChange: (value: string) => void
+  onSuffixChange: (value: string) => void
+  t: (key: string) => string
+}) {
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor="host-prefix">{t("apps.service.hostName")}</Label>
+      <div className="flex items-center gap-1">
+        <Input
+          id="host-prefix"
+          className="flex-1"
+          autoComplete="off"
+          autoFocus
+          value={prefix}
+          onChange={(event) => onPrefixChange(event.target.value.trim().toLowerCase())}
+          placeholder={t("apps.service.prefixPlaceholder")}
+        />
+        <span className="text-muted-foreground">.</span>
+        <Select value={suffix} onValueChange={(next) => onSuffixChange(next ?? "")}>
+          <SelectTrigger className="flex-1">
+            <SelectValue placeholder={t("apps.service.suffixPlaceholder")}>{suffix}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {domains.map((domain) => (
+              <SelectItem key={domain.id} value={domain.host}>
+                <div className="flex flex-col items-start">
+                  <span>{domain.host}</span>
+                  {domain.description && (
+                    <span className="text-xs text-muted-foreground">{domain.description}</span>
+                  )}
+                </div>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <p className={isApex ? "text-xs text-amber-600 dark:text-amber-500" : "text-xs text-muted-foreground"}>
+        {formatHostPreviewText({ suffix, isApex, https, combinedHost }, t)}
+      </p>
+    </div>
+  )
+}
+
+function HostBasicAuthSection({
+  enabled,
+  username,
+  password,
+  keepStoredPassword,
+  onEnabledChange,
+  onUsernameChange,
+  onPasswordChange,
+  t,
+}: {
+  enabled: boolean
+  username: string
+  password: string
+  keepStoredPassword: boolean
+  onEnabledChange: (checked: boolean) => void
+  onUsernameChange: (value: string) => void
+  onPasswordChange: (value: string) => void
+  t: (key: string) => string
+}) {
+  return (
+    <div className="rounded-md border">
+      <div className="flex items-center justify-between p-3">
+        <div className="grid gap-0.5">
+          <Label htmlFor="host-basic-auth" className="cursor-pointer">{t("apps.service.basicAuth.enable")}</Label>
+          <span className="text-xs text-muted-foreground">{t("apps.service.basicAuth.hint")}</span>
+        </div>
+        <Switch id="host-basic-auth" checked={enabled} onCheckedChange={onEnabledChange} />
+      </div>
+      {enabled && (
+        <div className="grid gap-4 border-t p-3">
+          <div className="grid gap-2">
+            <Label htmlFor="host-basic-auth-username">{t("apps.service.basicAuth.username")}</Label>
+            <Input
+              id="host-basic-auth-username"
+              value={username}
+              autoComplete="off"
+              onChange={(event) => onUsernameChange(event.target.value)}
+              placeholder={t("apps.service.basicAuth.usernamePlaceholder")}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="host-basic-auth-password">{t("apps.service.basicAuth.password")}</Label>
+            <Input
+              id="host-basic-auth-password"
+              type="password"
+              value={password}
+              autoComplete="new-password"
+              onChange={(event) => onPasswordChange(event.target.value)}
+              placeholder={
+                keepStoredPassword
+                  ? t("apps.service.basicAuth.passwordKeep")
+                  : t("apps.service.basicAuth.passwordPlaceholder")
+              }
+            />
+            {keepStoredPassword && (
+              <p className="text-xs text-muted-foreground">{t("apps.service.basicAuth.passwordKeepHint")}</p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function getInitialSuffix(initialSuffix: string, domains: Domain[]): string {
+  if (initialSuffix) {
+    return initialSuffix
+  }
+  return domains.length === 1 ? domains[0].host : ""
+}
+
 /**
  * One form for everything about a host: the name, the scheme and basic auth. Mounted only while
  * open, so the fields simply start from the host's current values.
@@ -72,7 +268,7 @@ export function HostEditorDialog({ value, domains, onOpenChange, checkHost, onCo
 
   const initial = useMemo(() => splitHost(value?.host ?? "", domains), [value, domains])
   const [prefix, setPrefix] = useState(initial.prefix)
-  const [suffix, setSuffix] = useState(initial.suffix || (domains.length === 1 ? domains[0].host : ""))
+  const [suffix, setSuffix] = useState(() => getInitialSuffix(initial.suffix, domains))
   const [https, setHttps] = useState(value?.https ?? true)
   const [basicAuthEnabled, setBasicAuthEnabled] = useState(value?.basicAuthEnabled ?? false)
   const [username, setUsername] = useState(value?.basicAuthUsername ?? "")
@@ -86,23 +282,13 @@ export function HostEditorDialog({ value, domains, onOpenChange, checkHost, onCo
   const isApex = !!suffix && !prefix.trim()
 
   const handleConfirm = async () => {
-    if (!suffix) {
-      setError(t("apps.service.suffixRequired"))
+    const validationError = validateHostEditorInput(
+      { suffix, combinedHost, basicAuthEnabled, username, password, passwordSet },
+      t
+    )
+    if (validationError) {
+      setError(validationError)
       return
-    }
-    if (!isValidHost(combinedHost)) {
-      setError(t("apps.service.hostInvalid"))
-      return
-    }
-    if (basicAuthEnabled) {
-      if (!username.trim()) {
-        setError(t("apps.service.basicAuth.usernameRequired"))
-        return
-      }
-      if (!password && !passwordSet) {
-        setError(t("apps.service.basicAuth.passwordRequired"))
-        return
-      }
     }
 
     setChecking(true)
@@ -116,14 +302,9 @@ export function HostEditorDialog({ value, domains, onOpenChange, checkHost, onCo
       setChecking(false)
     }
 
-    onConfirm({
-      host: combinedHost,
-      https,
-      basicAuthEnabled,
-      basicAuthUsername: basicAuthEnabled ? username.trim() : "",
-      basicAuthPassword: basicAuthEnabled ? password : "",
-      basicAuthPasswordSet: basicAuthEnabled && (passwordSet || !!password),
-    })
+    onConfirm(
+      buildHostConfirmValue({ combinedHost, https, basicAuthEnabled, username, password, passwordSet })
+    )
     onOpenChange(false)
   }
 
@@ -136,54 +317,17 @@ export function HostEditorDialog({ value, domains, onOpenChange, checkHost, onCo
         </DialogHeader>
 
         <div className="flex flex-col gap-4">
-          <div className="grid gap-2">
-            <Label htmlFor="host-prefix">{t("apps.service.hostName")}</Label>
-            <div className="flex items-center gap-1">
-              <Input
-                id="host-prefix"
-                className="flex-1"
-                autoComplete="off"
-                autoFocus
-                value={prefix}
-                onChange={(event) => {
-                  setPrefix(event.target.value.trim().toLowerCase())
-                  setError(null)
-                }}
-                placeholder={t("apps.service.prefixPlaceholder")}
-              />
-              <span className="text-muted-foreground">.</span>
-              <Select
-                value={suffix}
-                onValueChange={(next) => {
-                  setSuffix(next ?? "")
-                  setError(null)
-                }}
-              >
-                <SelectTrigger className="flex-1">
-                  <SelectValue placeholder={t("apps.service.suffixPlaceholder")}>{suffix}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {domains.map((domain) => (
-                    <SelectItem key={domain.id} value={domain.host}>
-                      <div className="flex flex-col items-start">
-                        <span>{domain.host}</span>
-                        {domain.description && (
-                          <span className="text-xs text-muted-foreground">{domain.description}</span>
-                        )}
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <p className={isApex ? "text-xs text-amber-600 dark:text-amber-500" : "text-xs text-muted-foreground"}>
-              {suffix
-                ? isApex
-                  ? t("apps.service.apexNotice").replace("{host}", suffix)
-                  : `${https ? "https" : "http"}://${combinedHost}`
-                : t("apps.service.domainPlaceholder")}
-            </p>
-          </div>
+          <HostNameField
+            prefix={prefix}
+            suffix={suffix}
+            domains={domains}
+            https={https}
+            combinedHost={combinedHost}
+            isApex={isApex}
+            onPrefixChange={(next) => { setPrefix(next); setError(null) }}
+            onSuffixChange={(next) => { setSuffix(next); setError(null) }}
+            t={t}
+          />
 
           <div className="flex items-center justify-between rounded-md border p-3">
             <div className="grid gap-0.5">
@@ -193,60 +337,16 @@ export function HostEditorDialog({ value, domains, onOpenChange, checkHost, onCo
             <Switch id="host-https" checked={https} onCheckedChange={setHttps} />
           </div>
 
-          <div className="rounded-md border">
-            <div className="flex items-center justify-between p-3">
-              <div className="grid gap-0.5">
-                <Label htmlFor="host-basic-auth" className="cursor-pointer">{t("apps.service.basicAuth.enable")}</Label>
-                <span className="text-xs text-muted-foreground">{t("apps.service.basicAuth.hint")}</span>
-              </div>
-              <Switch
-                id="host-basic-auth"
-                checked={basicAuthEnabled}
-                onCheckedChange={(checked) => {
-                  setBasicAuthEnabled(checked)
-                  setError(null)
-                }}
-              />
-            </div>
-            {basicAuthEnabled && (
-              <div className="grid gap-4 border-t p-3">
-                <div className="grid gap-2">
-                  <Label htmlFor="host-basic-auth-username">{t("apps.service.basicAuth.username")}</Label>
-                  <Input
-                    id="host-basic-auth-username"
-                    value={username}
-                    autoComplete="off"
-                    onChange={(event) => {
-                      setUsername(event.target.value)
-                      setError(null)
-                    }}
-                    placeholder={t("apps.service.basicAuth.usernamePlaceholder")}
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="host-basic-auth-password">{t("apps.service.basicAuth.password")}</Label>
-                  <Input
-                    id="host-basic-auth-password"
-                    type="password"
-                    value={password}
-                    autoComplete="new-password"
-                    onChange={(event) => {
-                      setPassword(event.target.value)
-                      setError(null)
-                    }}
-                    placeholder={
-                      keepStoredPassword
-                        ? t("apps.service.basicAuth.passwordKeep")
-                        : t("apps.service.basicAuth.passwordPlaceholder")
-                    }
-                  />
-                  {keepStoredPassword && (
-                    <p className="text-xs text-muted-foreground">{t("apps.service.basicAuth.passwordKeepHint")}</p>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+          <HostBasicAuthSection
+            enabled={basicAuthEnabled}
+            username={username}
+            password={password}
+            keepStoredPassword={keepStoredPassword}
+            onEnabledChange={(checked) => { setBasicAuthEnabled(checked); setError(null) }}
+            onUsernameChange={(next) => { setUsername(next); setError(null) }}
+            onPasswordChange={(next) => { setPassword(next); setError(null) }}
+            t={t}
+          />
 
           <p className="text-xs text-muted-foreground">{t("apps.service.accessEntryRepublishNotice")}</p>
           {error && <p className="text-xs text-destructive">{error}</p>}

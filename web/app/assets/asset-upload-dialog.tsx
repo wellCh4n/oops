@@ -51,14 +51,20 @@ export function AssetUploadDialog({ open, onOpenChange, path, onUploaded }: Prop
     if (!files || files.length === 0) return
     setSubmitting(true)
     try {
-      for (const file of Array.from(files)) {
-        await uploadAsset(file, targetPath)
+      const results = await Promise.allSettled(
+        Array.from(files).map((file) => uploadAsset(file, targetPath))
+      )
+      const succeeded = results.some((result) => result.status === "fulfilled")
+      const failed = results.some((result) => result.status === "rejected")
+      if (succeeded) {
+        onUploaded()
       }
-      toast.success(t("assets.uploadSuccess"))
-      onUploaded()
-      onOpenChange(false)
-    } catch {
-      toast.error(t("assets.uploadError"))
+      if (failed) {
+        toast.error(t("assets.uploadError"))
+      } else {
+        toast.success(t("assets.uploadSuccess"))
+        onOpenChange(false)
+      }
     } finally {
       setSubmitting(false)
     }

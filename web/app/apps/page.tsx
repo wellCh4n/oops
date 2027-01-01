@@ -66,9 +66,9 @@ function AppsContent() {
     if (ownerOnlyUrl === null) {
       const params = new URLSearchParams(searchParams.toString())
       params.set("ownerOnly", ownerOnlyPref ? "true" : "false")
-      router.replace(`/apps?${params.toString()}`)
+      window.history.replaceState(null, "", `/apps?${params.toString()}`)
     }
-  }, [ownerOnlyUrl, ownerOnlyPref, router, searchParams])
+  }, [ownerOnlyUrl, ownerOnlyPref, searchParams])
 
   const updateParams = useCallback((updates: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString())

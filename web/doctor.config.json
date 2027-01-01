@@ -1,0 +1,14 @@
+{
+  "ignore": {
+    "overrides": [
+      {
+        "files": [
+          ".next/**"
+        ],
+        "rules": [
+          "react-doctor/artifact-secret-leak"
+        ]
+      }
+    ]
+  }
+}

@@ -1,17 +1,14 @@
 "use client"
 
-import { RefreshCw, X } from "lucide-react"
-
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { DrawerHeaderActions } from "@/components/drawer-header-actions"
 import { useLanguage } from "@/contexts/language-context"
 import { ApplicationEventsList, useApplicationEvents } from "./application-events-panel"
 
@@ -68,22 +65,11 @@ export function ApplicationEventsDrawer({
                 {applicationName} · {environment}
               </DrawerDescription>
             </div>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={reload}
-                disabled={loading}
-                aria-label={t("apps.events.refresh")}
-              >
-                <RefreshCw className={loading ? "animate-spin" : undefined} />
-              </Button>
-              <DrawerClose
-                render={<Button variant="ghost" size="icon-sm" aria-label={t("common.close")} />}
-              >
-                <X />
-              </DrawerClose>
-            </div>
+            <DrawerHeaderActions
+              onRefresh={reload}
+              loading={loading}
+              refreshLabel={t("apps.events.refresh")}
+            />
           </div>
         </DrawerHeader>
 

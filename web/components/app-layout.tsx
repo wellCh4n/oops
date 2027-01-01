@@ -1,11 +1,11 @@
 "use client"
 
-import { usePathname, useRouter } from "next/navigation"
-import { Suspense, useEffect, useState } from "react"
+import { usePathname } from "next/navigation"
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { Toaster } from "@/components/ui/sonner"
-import { getToken, isAdmin } from "@/lib/auth"
+import { isAdmin } from "@/lib/auth"
 import { LanguageProvider } from "@/contexts/language-context"
 import { PreferencesProvider, usePreferences } from "@/contexts/preferences-context"
 import { Locale } from "@/lib/i18n"
@@ -14,6 +14,8 @@ import { useFeaturesStore } from "@/store/features"
 import { CommandPalette } from "@/components/command-palette"
 import { EmptyEnvironmentReminder } from "@/components/empty-environment-reminder"
 import { isAdminOnlyPath } from "@/lib/nav-config"
+
+const emptySubscribe = () => () => {}
 
 export function AppLayout({
   children,
@@ -27,29 +29,11 @@ export function AppLayout({
   initialPreferences: UserPreferences
 }) {
   const pathname = usePathname()
-  const router = useRouter()
   const isLoginPage = pathname === "/login"
   const isPublicPage = pathname === "/auth/feishu/callback"
   const loadFeatures = useFeaturesStore((s) => s.load)
   const [cmdOpen, setCmdOpen] = useState(false)
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMounted(true)
-  }, [])
-
-  useEffect(() => {
-    if (!isLoginPage && !isPublicPage && !getToken()) {
-      router.replace("/login")
-    }
-  }, [isLoginPage, isPublicPage, router])
-
-  useEffect(() => {
-    if (!isLoginPage && !isPublicPage && getToken() && isAdminOnlyPath(pathname) && !isAdmin()) {
-      router.replace("/apps")
-    }
-  }, [isLoginPage, isPublicPage, pathname, router])
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
 
   useEffect(() => {
     loadFeatures()
