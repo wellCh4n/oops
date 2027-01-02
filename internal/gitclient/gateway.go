@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -29,127 +28,157 @@ import (
 	"github.com/wellch4n/oops/internal/apperr"
 	"github.com/wellch4n/oops/internal/domain"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
 	branchRefPrefix  = "refs/heads/"
 	sshSchemePrefix  = "ssh://"
 	listTimeout      = 15 * time.Second
-	cacheTTL         = 60 * time.Second
-	maxCacheEntries  = 500
 	maxMessageLength = 200
 	defaultSSHUser   = "git"
 )
 
-type cachedBranches struct {
-	expires  time.Time
-	branches []domain.GitBranchView
-}
-
-// GoGitRepositoryGateway lists remote refs from the OOPS process with go-git.
+// GoGitRepositoryGateway lists remote refs and reads tip commit metadata with go-git.
+// Results are never cached across calls so freshly pushed commits are visible immediately;
+// identical concurrent in-flight calls are coalesced via singleflight.
 type GoGitRepositoryGateway struct {
-	mu    sync.Mutex
-	cache map[string]cachedBranches
+	flights singleflight.Group
 }
 
 // NewGoGitRepositoryGateway constructs a git repository gateway.
 func NewGoGitRepositoryGateway() *GoGitRepositoryGateway {
-	return &GoGitRepositoryGateway{cache: make(map[string]cachedBranches)}
+	return &GoGitRepositoryGateway{}
 }
 
-func (g *GoGitRepositoryGateway) ListRemoteBranches(ctx context.Context, env *domain.Environment, repositoryURL string) ([]domain.GitBranchView, error) {
+// ListRemoteBranches returns every remote branch (refs/heads/*) with its tip commit SHA.
+// When commitBranch is non-empty and exists on the remote, its tip commit metadata is also
+// fetched in the same upload-pack session using --filter=tree:0 and depth=1.
+func (g *GoGitRepositoryGateway) ListRemoteBranches(
+	ctx context.Context,
+	env *domain.Environment,
+	repositoryURL string,
+	commitBranch string,
+) ([]domain.GitBranchView, error) {
+	commitBranch = strings.TrimSpace(commitBranch)
+	key := flightKey("list", env, repositoryURL, commitBranch)
+	raw, err := g.doFlight(ctx, key, func(callCtx context.Context) (any, error) {
+		return g.fetchRemoteBranches(callCtx, env, repositoryURL, commitBranch)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cloneBranches(raw.([]domain.GitBranchView)), nil
+}
+
+// GetRemoteBranchCommit fetches the tip SHA and commit metadata for a single remote branch.
+// It returns (nil, nil) when the branch does not exist on the remote.
+func (g *GoGitRepositoryGateway) GetRemoteBranchCommit(
+	ctx context.Context,
+	env *domain.Environment,
+	repositoryURL string,
+	branch string,
+) (*domain.GitBranchView, error) {
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		return nil, apperr.New("Branch is required")
+	}
+	key := flightKey("commit", env, repositoryURL, branch)
+	raw, err := g.doFlight(ctx, key, func(callCtx context.Context) (any, error) {
+		return g.fetchRemoteBranchCommit(callCtx, env, repositoryURL, branch)
+	})
+	if err != nil {
+		return nil, err
+	}
+	view := raw.(*domain.GitBranchView)
+	if view == nil {
+		return nil, nil
+	}
+	copied := *view
+	return &copied, nil
+}
+
+func (g *GoGitRepositoryGateway) doFlight(
+	ctx context.Context,
+	key string,
+	fn func(context.Context) (any, error),
+) (any, error) {
+	ch := g.flights.DoChan(key, func() (any, error) {
+		callCtx, cancel := context.WithTimeout(context.Background(), listTimeout)
+		defer cancel()
+		return fn(callCtx)
+	})
+	select {
+	case res := <-ch:
+		return res.Val, res.Err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func flightKey(kind string, env *domain.Environment, repositoryURL, branch string) string {
 	envName := ""
 	if env != nil {
 		envName = env.Name
 	}
-	key := envName + "|" + repositoryURL
-	if cached, ok := g.cached(key); ok {
-		return cached, nil
-	}
-	branches, err := g.fetchRemoteBranches(ctx, env, repositoryURL)
-	if err != nil {
-		return nil, err
-	}
-	g.store(key, branches)
-	return branches, nil
+	return kind + "|" + envName + "|" + normalizeRepositoryURL(repositoryURL) + "|" + branch
 }
 
-func (g *GoGitRepositoryGateway) cached(key string) ([]domain.GitBranchView, bool) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	entry, ok := g.cache[key]
-	if !ok {
-		return nil, false
-	}
-	if time.Now().After(entry.expires) {
-		delete(g.cache, key)
-		return nil, false
-	}
-	return cloneBranches(entry.branches), true
-}
-
-func (g *GoGitRepositoryGateway) store(key string, branches []domain.GitBranchView) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	now := time.Now()
-	for k, v := range g.cache {
-		if now.After(v.expires) {
-			delete(g.cache, k)
-		}
-	}
-	if _, exists := g.cache[key]; !exists && len(g.cache) >= maxCacheEntries {
-		var oldestKey string
-		var oldestExp time.Time
-		for k, v := range g.cache {
-			if oldestKey == "" || v.expires.Before(oldestExp) {
-				oldestKey = k
-				oldestExp = v.expires
-			}
-		}
-		if oldestKey != "" {
-			delete(g.cache, oldestKey)
-		}
-	}
-	g.cache[key] = cachedBranches{expires: now.Add(cacheTTL), branches: cloneBranches(branches)}
-}
-
-func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *domain.Environment, repositoryURL string) ([]domain.GitBranchView, error) {
+func (g *GoGitRepositoryGateway) openSession(
+	ctx context.Context,
+	env *domain.Environment,
+	repositoryURL string,
+) (string, transport.UploadPackSession, *packp.AdvRefs, error) {
 	var credential *domain.GitCredential
 	if env != nil {
 		credential = env.GitCredential
 	}
-	repositoryURL = normalizeRepositoryURL(repositoryURL)
-	overSSH := isSSHURL(repositoryURL)
+	normalizedURL := normalizeRepositoryURL(repositoryURL)
+	overSSH := isSSHURL(normalizedURL)
 
-	listCtx, cancel := context.WithTimeout(ctx, listTimeout)
-	defer cancel()
-
-	auth, err := authMethod(listCtx, repositoryURL, overSSH, credential)
+	auth, err := authMethod(ctx, normalizedURL, overSSH, credential)
 	if err != nil {
-		return nil, err
+		return normalizedURL, nil, nil, err
 	}
 
-	ep, err := transport.NewEndpoint(repositoryURL)
+	ep, err := transport.NewEndpoint(normalizedURL)
 	if err != nil {
-		return nil, g.failList(env, repositoryURL, err)
+		return normalizedURL, nil, nil, g.failList(env, normalizedURL, err)
 	}
 	c, err := client.NewClient(ep)
 	if err != nil {
-		return nil, g.failList(env, repositoryURL, err)
+		return normalizedURL, nil, nil, g.failList(env, normalizedURL, err)
 	}
-	session, err := openUploadPackSession(listCtx, c, ep, auth)
+	session, err := openUploadPackSession(ctx, c, ep, auth)
 	if err != nil {
-		return nil, g.failList(env, repositoryURL, err)
+		return normalizedURL, nil, nil, g.failList(env, normalizedURL, err)
+	}
+
+	ar, err := session.AdvertisedReferencesContext(ctx)
+	if err != nil {
+		_ = session.Close()
+		if errors.Is(err, transport.ErrEmptyRemoteRepository) {
+			return normalizedURL, nil, nil, nil
+		}
+		return normalizedURL, nil, nil, g.failList(env, normalizedURL, err)
+	}
+	return normalizedURL, session, ar, nil
+}
+
+func (g *GoGitRepositoryGateway) fetchRemoteBranches(
+	ctx context.Context,
+	env *domain.Environment,
+	repositoryURL string,
+	commitBranch string,
+) ([]domain.GitBranchView, error) {
+	normalizedURL, session, ar, err := g.openSession(ctx, env, repositoryURL)
+	if err != nil {
+		return nil, err
+	}
+	if ar == nil {
+		return []domain.GitBranchView{}, nil
 	}
 	defer session.Close()
-
-	ar, err := session.AdvertisedReferencesContext(listCtx)
-	if err != nil {
-		if errors.Is(err, transport.ErrEmptyRemoteRepository) {
-			return []domain.GitBranchView{}, nil
-		}
-		return nil, g.failList(env, repositoryURL, err)
-	}
 
 	tips := make(map[string]plumbing.Hash)
 	for name, hash := range ar.References {
@@ -161,13 +190,49 @@ func (g *GoGitRepositoryGateway) fetchRemoteBranches(ctx context.Context, env *d
 		}
 	}
 
-	commits := fetchTipCommits(ctx, repositoryURL, session, ar, tips)
+	var targetHash plumbing.Hash
+	var targetMeta *commitMeta
+	if commitBranch != "" {
+		if hash, ok := tips[commitBranch]; ok {
+			targetHash = hash
+			targetMeta = fetchSingleTipCommit(ctx, normalizedURL, session, ar, hash)
+		}
+	}
+
 	views := make([]domain.GitBranchView, 0, len(tips))
 	for name, hash := range tips {
-		views = append(views, toView(name, hash, commits[hash]))
+		var meta *commitMeta
+		if targetMeta != nil && hash == targetHash {
+			meta = targetMeta
+		}
+		views = append(views, toView(name, hash, meta))
 	}
 	sort.Slice(views, func(i, j int) bool { return views[i].Name < views[j].Name })
 	return views, nil
+}
+
+func (g *GoGitRepositoryGateway) fetchRemoteBranchCommit(
+	ctx context.Context,
+	env *domain.Environment,
+	repositoryURL string,
+	branch string,
+) (*domain.GitBranchView, error) {
+	normalizedURL, session, ar, err := g.openSession(ctx, env, repositoryURL)
+	if err != nil {
+		return nil, err
+	}
+	if ar == nil {
+		return nil, nil
+	}
+	defer session.Close()
+
+	hash, ok := ar.References[branchRefPrefix+branch]
+	if !ok || hash.IsZero() {
+		return nil, nil
+	}
+	meta := fetchSingleTipCommit(ctx, normalizedURL, session, ar, hash)
+	view := toView(branch, hash, meta)
+	return &view, nil
 }
 
 func openUploadPackSession(
@@ -207,64 +272,45 @@ func (g *GoGitRepositoryGateway) failList(env *domain.Environment, repositoryURL
 	return apperr.Wrap(describeFailure(repositoryURL, err), err)
 }
 
-func fetchTipCommits(
+func fetchSingleTipCommit(
 	ctx context.Context,
 	repositoryURL string,
 	session transport.UploadPackSession,
 	ar *packp.AdvRefs,
-	tips map[string]plumbing.Hash,
-) map[plumbing.Hash]*commitMeta {
-	commits := make(map[plumbing.Hash]*commitMeta)
-	if len(tips) == 0 {
-		return commits
+	hash plumbing.Hash,
+) *commitMeta {
+	if hash.IsZero() {
+		return nil
 	}
 
 	if !ar.Capabilities.Supports(capability.Shallow) || !ar.Capabilities.Supports(capability.Filter) {
-		slog.Debug("Git remote does not advertise shallow+filter capabilities, branches will carry SHA only", "repository", repositoryURL)
-		return commits
+		slog.Debug("Git remote does not advertise shallow+filter capabilities, branch will carry SHA only", "repository", repositoryURL)
+		return nil
 	}
 
-	wants := uniqueHashes(tips)
 	req := packp.NewUploadPackRequestFromCapabilities(ar.Capabilities)
-	req.Wants = wants
+	req.Wants = []plumbing.Hash{hash}
 	req.Depth = packp.DepthCommits(1)
 	_ = req.Capabilities.Set(capability.Shallow)
-	req.Filter = packp.FilterBlobNone()
+	req.Filter = packp.FilterTreeDepth(0)
 	_ = req.Capabilities.Set(capability.Filter)
 	if ar.Capabilities.Supports(capability.NoProgress) {
 		_ = req.Capabilities.Set(capability.NoProgress)
 	}
 
-	fetchCtx, cancel := context.WithTimeout(ctx, listTimeout)
-	defer cancel()
-
-	resp, err := session.UploadPack(fetchCtx, req)
+	resp, err := session.UploadPack(ctx, req)
 	if err != nil {
-		slog.Warn("Could not read tip commits, branches will carry SHA only", "repository", repositoryURL, "error", err)
-		return commits
+		slog.Warn("Could not read tip commit, branch will carry SHA only", "repository", repositoryURL, "commit", hash.String(), "error", err)
+		return nil
 	}
 	defer resp.Close()
 
 	store := memory.NewStorage()
 	if err := packfile.UpdateObjectStorage(store, demuxSideband(req.Capabilities, resp)); err != nil {
-		slog.Warn("Could not read tip commits, branches will carry SHA only", "repository", repositoryURL, "error", err)
-		return commits
+		slog.Warn("Could not read tip commit, branch will carry SHA only", "repository", repositoryURL, "commit", hash.String(), "error", err)
+		return nil
 	}
-	return readCommits(store, tips)
-}
-
-func uniqueHashes(tips map[string]plumbing.Hash) []plumbing.Hash {
-	seen := make(map[plumbing.Hash]struct{}, len(tips))
-	wants := make([]plumbing.Hash, 0, len(tips))
-	for _, hash := range tips {
-		if _, exists := seen[hash]; exists {
-			continue
-		}
-		seen[hash] = struct{}{}
-		wants = append(wants, hash)
-	}
-	sort.Slice(wants, func(i, j int) bool { return wants[i].String() < wants[j].String() })
-	return wants
+	return readCommit(store, hash)
 }
 
 func demuxSideband(caps *capability.List, reader io.Reader) io.Reader {
@@ -278,25 +324,16 @@ func demuxSideband(caps *capability.List, reader io.Reader) io.Reader {
 	}
 }
 
-func readCommits(s storer.EncodedObjectStorer, tips map[string]plumbing.Hash) map[plumbing.Hash]*commitMeta {
-	commits := make(map[plumbing.Hash]*commitMeta)
-	seen := make(map[plumbing.Hash]struct{})
-	for _, hash := range tips {
-		if _, exists := seen[hash]; exists {
-			continue
-		}
-		seen[hash] = struct{}{}
-		commit, err := object.GetCommit(s, hash)
-		if err != nil {
-			continue
-		}
-		commits[hash] = &commitMeta{
-			Message:     abbreviate(firstLine(commit.Message), maxMessageLength),
-			Author:      commit.Author.Name,
-			CommittedAt: commit.Committer.When,
-		}
+func readCommit(s storer.EncodedObjectStorer, hash plumbing.Hash) *commitMeta {
+	commit, err := object.GetCommit(s, hash)
+	if err != nil {
+		return nil
 	}
-	return commits
+	return &commitMeta{
+		Message:     abbreviate(firstLine(commit.Message), maxMessageLength),
+		Author:      commit.Author.Name,
+		CommittedAt: commit.Committer.When,
+	}
 }
 
 type commitMeta struct {

@@ -150,12 +150,36 @@ export interface GitBranch {
   committedAt?: string | null
 }
 
-export const getApplicationBranches = async (namespace: string, name: string, env: string): Promise<ApiResponse<GitBranch[]>> => {
-  const response = await apiFetch(`/api/namespaces/${namespace}/applications/${name}/branches?environment=${encodeURIComponent(env)}`)
+export const getApplicationBranches = async (
+  namespace: string,
+  name: string,
+  env: string,
+  branch?: string
+): Promise<ApiResponse<GitBranch[]>> => {
+  const params = new URLSearchParams({ environment: env })
+  const trimmedBranch = branch?.trim()
+  if (trimmedBranch) {
+    params.set("branch", trimmedBranch)
+  }
+  const response = await apiFetch(`/api/namespaces/${namespace}/applications/${name}/branches?${params.toString()}`)
   if (!response.ok) {
     throw new Error("Failed to fetch application branches")
   }
   return response.json() as Promise<ApiResponse<GitBranch[]>>
+}
+
+export const getApplicationBranchCommit = async (
+  namespace: string,
+  name: string,
+  env: string,
+  branch: string
+): Promise<ApiResponse<GitBranch | null>> => {
+  const params = new URLSearchParams({ environment: env, branch: branch.trim() })
+  const response = await apiFetch(`/api/namespaces/${namespace}/applications/${name}/branches/commit?${params.toString()}`)
+  if (!response.ok) {
+    throw new Error("Failed to fetch branch commit")
+  }
+  return response.json() as Promise<ApiResponse<GitBranch | null>>
 }
 
 export const updateApplicationBuildConfig = async (namespace: string, name: string, config: ApplicationBuildConfig): Promise<ApiResponse<boolean>> => {

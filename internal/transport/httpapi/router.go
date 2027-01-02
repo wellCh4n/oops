@@ -193,6 +193,7 @@ func (h *Handler) mountApplications(r chi.Router, prefix string, openAPI bool) {
 	r.Get(base+"/{name}/build/config", h.getBuildConfig)
 	r.Put(base+"/{name}/build/config", h.updateBuildConfig)
 	r.Get(base+"/{name}/branches", h.listBranches)
+	r.Get(base+"/{name}/branches/commit", h.getBranchCommit)
 	r.Get(base+"/{name}/runtime-spec", h.getRuntimeSpec)
 	r.Put(base+"/{name}/runtime-spec", h.updateRuntimeSpec)
 	r.Get(base+"/{name}/expert-config", h.getExpertConfig)
