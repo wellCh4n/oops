@@ -41,7 +41,7 @@ func setup(t *testing.T, objects ...runtime.Object) (*Gateway, *domain.Environme
 	bundle := &ClientBundle{Kube: client, Dynamic: dyn, Metrics: mFake.NewSimpleClientset()}
 	pool := NewClientPool()
 	pool.factory = func(*domain.KubernetesApiServer, time.Duration) (*ClientBundle, error) { return bundle, nil }
-	g := &Gateway{Pool: pool, Config: config.Defaults().Oops}
+	g := &Gateway{Pool: pool, Config: *config.Defaults()}
 	t.Cleanup(func() { g.Close(); pool.Close() })
 	env := &domain.Environment{
 		Name:                "prod",

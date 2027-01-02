@@ -67,7 +67,7 @@ Key technologies:
 ### Backend
 
 ```bash
-# Run the application (requires config/application.yml — cp from config/application.yml.example)
+# Run the application (requires config/config.toml — cp from config/config.toml.example; legacy application.yml is also supported)
 go run ./cmd/oops
 
 # Build static binary
@@ -111,7 +111,7 @@ Three compose/runtime layouts live under `docker/`:
   ```bash
   docker compose -f docker/docker-compose.yml up -d
   ```
-  Four services on a shared bridge network: `mysql` (8.4) + prebuilt `ghcr.io/wellch4n/oops-backend:latest` + prebuilt `ghcr.io/wellch4n/oops-frontend:latest` + `nginx` (1.27-alpine reverse proxy on host port 8080). Backend config is injected by bind-mounting `docker/application.yml` to `/app/config/application.yml`.
+  Four services on a shared bridge network: `mysql` (8.4) + prebuilt `ghcr.io/wellch4n/oops-backend:latest` + prebuilt `ghcr.io/wellch4n/oops-frontend:latest` + `nginx` (1.27-alpine reverse proxy on host port 8080). Backend config is injected by bind-mounting `docker/config.toml` to `/app/config/config.toml`.
 - **Local-build multi-service stack** (use when changing Dockerfiles or validating image builds):
   ```bash
   docker compose -f docker/docker-compose.build.yml up -d
@@ -121,37 +121,37 @@ Three compose/runtime layouts live under `docker/`:
   ```bash
   docker compose -f docker/docker-compose.local.yml up -d
   ```
-  Builds backend/frontend locally and omits the bundled `mysql` service. Point the datasource in `docker/application.yml` at `host.docker.internal` or another reachable MySQL host.
+  Builds backend/frontend locally and omits the bundled `mysql` service. Point the datasource in `docker/config.toml` at `host.docker.internal` or another reachable MySQL host.
 - **All-in-one image** (single container, three processes):
   ```bash
   docker build -f docker/all-in-one/Dockerfile -t oops .
   ```
-  Uses [docker/all-in-one/Dockerfile](docker/all-in-one/Dockerfile), [docker/all-in-one/nginx.conf](docker/all-in-one/nginx.conf), and [docker/all-in-one/entrypoint.sh](docker/all-in-one/entrypoint.sh). Mount your `application.yml` at `/app/config/application.yml` or pass `--config` / `OOPS_CONFIG` (legacy `SPRING_CONFIG_LOCATION` is also recognized for compatibility). Requires an external MySQL — configure it in the mounted yml.
+  Uses [docker/all-in-one/Dockerfile](docker/all-in-one/Dockerfile), [docker/all-in-one/nginx.conf](docker/all-in-one/nginx.conf), and [docker/all-in-one/entrypoint.sh](docker/all-in-one/entrypoint.sh). Mount your `config.toml` at `/app/config/config.toml` (legacy `/app/config/application.yml` is also recognized) or pass `--config` / `OOPS_CONFIG` (legacy `SPRING_CONFIG_LOCATION` is also recognized for compatibility). Requires an external MySQL — configure it in the mounted config file.
 
 ## Configuration
 
-OOPS uses a single `application.yml` for all configuration. There are two checked-in templates:
+OOPS uses a single `config.toml` (strict TOML, `snake_case`, flat top-level sections) for all configuration, while retaining backward compatibility with legacy `application.yml` files (both the Go YAML layout under `oops:` and Spring Boot `spring.datasource.*`). There are two checked-in templates:
 
-- `config/application.yml.example` → cp to `config/application.yml` for local dev (`go run ./cmd/oops`). The Go binary loads `./config/application.yml` automatically when launched from the project root. The runtime file is gitignored.
-- `docker/application.yml.example` → cp to `docker/application.yml` for any docker-compose stack. All compose files bind-mount `./application.yml` to `/app/config/application.yml`; the template's `database` block carries commented "scenario A / scenario B" alternatives for bundled vs external MySQL.
+- `config/config.toml.example` → cp to `config/config.toml` for local dev (`go run ./cmd/oops`). The Go binary loads `./config/config.toml` automatically when launched from the project root (falling back to `./config/application.yml`). The runtime file is gitignored.
+- `docker/config.toml.example` → cp to `docker/config.toml` for any docker-compose stack. All compose files bind-mount `./config.toml` to `/app/config/config.toml`; the template's `[database]` block carries commented "scenario A / scenario B" alternatives for bundled vs external MySQL.
 
 Key properties to configure:
 
-- `database.dsn` (or legacy `spring.datasource.*` fallback): MySQL driver DSN with `parseTime=true&loc=...` — timezone handling is delegated strictly to `go-sql-driver/mysql`, never converted in Go application code
-- `oops.admin.password`: default admin password (replaces the legacy `ADMIN_PASSWORD` env var)
-- `oops.jwt.secret`: JWT signing key (min 32 chars)
-- `oops.crypto.secret-key`: encryption key for environment K8s tokens
-- `oops.pipeline.image.*`: Clone, Buildah, and ZIP (curl) images for builds, registry mirrors, and ZIP unzip excludes
-- `oops.pipeline.cache.*`: Opt-in (default off) Buildah remote registry layer cache (`enabled`, `repository` default `oops-build-cache`, `ttl` default `168h`); reuses the environment's `imageRepository` credentials to share cached layers in `{imageRepository}/{repository}`
-- `oops.ingress.cert-resolver`: Traefik certificate resolver name
-- `oops.object-storage.*`: S3-compatible object storage for ZIP source uploads and asset hosting (`enabled`, `endpoint`, `region`, `bucket`, `access-key`, `secret-key`, `path-style-access`, `key-prefix`, `asset-key-prefix`, `asset-base-url`, URL expiration, max file size)
-- `oops.feishu.*`: Feishu (Lark) OAuth configuration (optional); the same credentials also drive the inbound event long connection, which additionally needs `sync-user-deactivation`
-- `oops.ide.*`: code-server IDE configuration (optional)
-- `oops.sandbox.*`: Sandbox runtime image allowlist and execution defaults
-- `oops.agent.prompt`: Optional free-form prompt injected directly into MCP (`instructions` + `get_platform_context`) and Skill CLI (`SkillScriptController` injects `SERVER_PROMPT` into `oops.py`, printed on `--help` and human `env ls`)
-- `oops.pod-filesystem.*`: Pod file browser limits, especially max download size
-- `oops.metrics.history.*`: usage-chart data source — `backend.namespace` / `backend.service-name` / `backend.port` locate the cluster's Prometheus-compatible Service (one convention for every environment, defaulting to kube-prometheus-stack's `monitoring/prometheus-operated:9090`; blank the namespace to hide the charts), plus `interval-seconds` and `max-range-hours` which shape the chart buckets
-- `oops.metrics.alert.*`: resource alert thresholds — `enabled`, `cpu.{threshold-percent,sustained-minutes}`, `memory.{threshold-percent,sustained-minutes}`, `repeat-interval-minutes`. One set for the whole installation; there is no per-application alert config
+- `database.dsn` (or legacy YAML `spring.datasource.*` fallback): MySQL driver DSN with `parseTime=true&loc=...` — timezone handling is delegated strictly to `go-sql-driver/mysql`, never converted in Go application code
+- `admin.password`: default admin password (replaces the legacy `ADMIN_PASSWORD` env var)
+- `jwt.secret`: JWT signing key (min 32 chars)
+- `crypto.secret_key`: encryption key for environment K8s tokens
+- `pipeline.image.*`: Clone, Buildah, and ZIP (curl) images for builds, `registry_mirrors`, and ZIP `unzip_excludes`
+- `pipeline.cache.*`: Opt-in (default off) Buildah remote registry layer cache (`enabled`, `repository` default `oops-build-cache`, `ttl` default `168h`); reuses the environment's `imageRepository` credentials to share cached layers in `{imageRepository}/{repository}`
+- `ingress.cert_resolver`: Traefik certificate resolver name
+- `object_storage.*`: S3-compatible object storage for ZIP source uploads and asset hosting (`enabled`, `endpoint`, `region`, `bucket`, `access_key`, `secret_key`, `path_style_access`, `key_prefix`, `asset_key_prefix`, `asset_base_url`, URL expiration, max file size)
+- `feishu.*`: Feishu (Lark) OAuth configuration (optional); the same credentials also drive the inbound event long connection, which additionally needs `sync_user_deactivation`
+- `ide.*`: code-server IDE configuration (optional)
+- `sandbox.*`: Sandbox runtime image allowlist and execution defaults
+- `agent.prompt`: Optional free-form prompt injected directly into MCP (`instructions` + `get_platform_context`) and Skill CLI (`SkillScriptController` injects `SERVER_PROMPT` into `oops.py`, printed on `--help` and human `env ls`)
+- `pod_filesystem.*`: Pod file browser limits, especially max download size
+- `metrics.history.*`: usage-chart data source — `backend.namespace` / `backend.service_name` / `backend.port` locate the cluster's Prometheus-compatible Service (one convention for every environment, defaulting to kube-prometheus-stack's `monitoring/prometheus-operated:9090`; blank the namespace to hide the charts), plus `interval_seconds` and `max_range_hours` which shape the chart buckets
+- `metrics.alert.*`: resource alert thresholds — `enabled`, `cpu.{threshold_percent,sustained_minutes}`, `memory.{threshold_percent,sustained_minutes}`, `repeat_interval_minutes`. One set for the whole installation; there is no per-application alert config
 
 ## Key Concepts
 
@@ -429,15 +429,15 @@ OOPS uses **Goose** (`github.com/pressly/goose/v3`) with embedded SQL files unde
 
 ## Configuration Notes
 
-Default admin credentials: `admin` / `oops.admin.password` from `application.yml` (defaults to `admin123` if unset), created on first startup if no admin exists.
+Default admin credentials: `admin` / `admin.password` from `config.toml` (or legacy `oops.admin.password` in `application.yml`, defaults to `admin123` if unset), created on first startup if no admin exists.
 
-MySQL and all other OOPS settings are provided in `application.yml`. All compose stacks bind-mount `docker/application.yml` to `/app/config/application.yml`; `docker-compose.yml` and `docker-compose.build.yml` expect scenario A (bundled `mysql` service hostname), while `docker-compose.local.yml` expects scenario B (external MySQL via `host.docker.internal` or any reachable host).
+MySQL and all other OOPS settings are provided in `config.toml` (or legacy `application.yml`). All compose stacks bind-mount `docker/config.toml` to `/app/config/config.toml`; `docker-compose.yml` and `docker-compose.build.yml` expect scenario A (bundled `mysql` service hostname), while `docker-compose.local.yml` expects scenario B (external MySQL via `host.docker.internal` or any reachable host).
 
 **All-in-one container** (`docker/all-in-one/`): Nginx (port 80) reverse-proxies `/api/`, `/openapi/`, and `/mcp` to the Go backend (port 8080) and `/` to Next.js (port 3000). Runtime image is `node:22-slim` with the statically linked `/app/oops` Go binary copied from the `golang:1.27-alpine` builder stage. `NEXT_PUBLIC_API_URL=/api` and `TZ=Asia/Shanghai` are set. The entrypoint monitors all three PIDs (Go backend, Node, Nginx); if any process dies it kills the others and exits non-zero.
 
 **Multi-service stack**: `docker/docker-compose.yml` uses prebuilt backend/frontend images; `docker/docker-compose.build.yml` and `docker/docker-compose.local.yml` build locally. The backend runtime image from [docker/Dockerfile.backend](docker/Dockerfile.backend) is `alpine:3.21` (~70MB with the statically linked Go binary); the frontend runtime image from [docker/Dockerfile.frontend](docker/Dockerfile.frontend) is `node:22-slim`; nginx uses `nginx:1.27-alpine` with [docker/nginx.conf](docker/nginx.conf) bind-mounted to `/etc/nginx/conf.d/default.conf`. Upstreams use Docker DNS service names (`backend:8080`, `frontend:3000`).
 
-**Config injection precedence**: `--config` flag → `OOPS_CONFIG` env → legacy `SPRING_CONFIG_LOCATION` env → `./config/application.yml` → built-in defaults.
+**Config injection precedence**: `--config` flag → `OOPS_CONFIG` env → legacy `SPRING_CONFIG_LOCATION` env → `./config/config.toml` (and `/app/config/config.toml`, `./config.toml`) → legacy `./config/application.yml` (and `/app/config/application.yml`, `./application.yml`) → built-in defaults.
 
 **Nginx**: `client_max_body_size 50m`. `proxy_read_timeout 1h` and `add_header X-Accel-Buffering no` on `/api/` and `/openapi/` for streaming/WebSocket. Both `nginx.conf` files share these settings.
 

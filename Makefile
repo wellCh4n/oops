@@ -6,7 +6,7 @@ BUILD_DIR := build
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-run: ## Run the Go backend locally (uses config/application.yml)
+run: ## Run the Go backend locally (uses config/config.toml or legacy application.yml)
 	go run ./cmd/oops
 
 build: ## Build a static Go backend binary into build/oops

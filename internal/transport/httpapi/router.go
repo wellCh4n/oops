@@ -63,7 +63,7 @@ type Handler struct {
 func NewRouter(deps Deps) http.Handler {
 	prompt := ""
 	if deps.Config != nil {
-		prompt = deps.Config.Oops.Agent.Prompt
+		prompt = deps.Config.Agent.Prompt
 	}
 	skill, err := loadSkillScript(prompt)
 	if err != nil {

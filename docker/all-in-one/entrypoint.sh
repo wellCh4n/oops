@@ -6,6 +6,8 @@ if [ -n "${OOPS_CONFIG:-}" ]; then
   CONFIG_ARGS="--config=${OOPS_CONFIG}"
 elif [ -n "${SPRING_CONFIG_LOCATION:-}" ]; then
   CONFIG_ARGS="--config=${SPRING_CONFIG_LOCATION#file:}"
+elif [ -f "/app/config/config.toml" ]; then
+  CONFIG_ARGS="--config=/app/config/config.toml"
 elif [ -f "/app/config/application.yml" ]; then
   CONFIG_ARGS="--config=/app/config/application.yml"
 fi

@@ -40,6 +40,7 @@ web/.pnpm-debug.log*
 # env files (can opt-in for committing if needed)
 web/.env*
 docker/.env
+docker/config.toml
 docker/application.yml
 
 # vercel
@@ -51,6 +52,7 @@ web/next-env.d.ts
 
 *.db
 .claude
+config/config.toml
 config/application.yml
 
 # macOS. Anywhere, not just under web/ — Finder leaves one in whatever

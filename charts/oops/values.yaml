@@ -135,9 +135,9 @@ externalDatabase:
   # "oops:password@tcp(mysql.example.com:3306)/oops?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local"
   dsn: ""
 
-# Application configuration rendered to /app/config/application.yml.
+# Application configuration rendered to /app/config/config.toml.
 config:
-  # Optional pre-created Secret containing an `application.yml` key.
+  # Optional pre-created Secret containing a `config.toml` (or legacy `application.yml`) key.
   # When set, the chart mounts that Secret directly instead of rendering one from values below.
   existingSecret: ""
   existingSecretKey: "application.yml"

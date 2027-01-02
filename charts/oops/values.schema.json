@@ -505,16 +505,16 @@
     "config": {
       "type": "object",
       "title": "Application Configuration",
-      "description": "Application configuration rendered to /app/config/application.yml.",
+      "description": "Application configuration rendered to /app/config/config.toml.",
       "properties": {
         "existingSecret": {
           "type": "string",
-          "description": "Pre-created Secret containing application.yml. When set, overrides rendered config.",
+          "description": "Pre-created Secret containing config.toml or legacy application.yml. When set, overrides rendered config.",
           "default": ""
         },
         "existingSecretKey": {
           "type": "string",
-          "description": "Key within existingSecret holding application.yml.",
+          "description": "Key within existingSecret holding config.toml or legacy application.yml.",
           "minLength": 1,
           "default": "application.yml"
         },

@@ -495,15 +495,15 @@ func NewFeatureService(cfg *config.Config) *FeatureService {
 
 func (s *FeatureService) GetFeatures() domain.FeaturesView {
 	var ideHost *string
-	if s.cfg.Oops.IDE.Enabled {
-		host := s.cfg.Oops.IDE.Domain
+	if s.cfg.IDE.Enabled {
+		host := s.cfg.IDE.Domain
 		ideHost = &host
 	}
 	return domain.FeaturesView{
-		Feishu:        s.cfg.Oops.Feishu.Enabled,
-		IDE:           s.cfg.Oops.IDE.Enabled,
+		Feishu:        s.cfg.Feishu.Enabled,
+		IDE:           s.cfg.IDE.Enabled,
 		IDEHost:       ideHost,
-		IDEHTTPS:      s.cfg.Oops.IDE.Enabled && s.cfg.Oops.IDE.HTTPS,
-		ObjectStorage: s.cfg.Oops.ObjectStorage.Enabled,
+		IDEHTTPS:      s.cfg.IDE.Enabled && s.cfg.IDE.HTTPS,
+		ObjectStorage: s.cfg.ObjectStorage.Enabled,
 	}
 }

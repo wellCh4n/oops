@@ -84,6 +84,23 @@ Component resource names
 {{- end }}
 {{- end }}
 
+{{- define "oops.configSecretKey" -}}
+{{- if .Values.config.existingSecret }}
+{{- .Values.config.existingSecretKey | default "application.yml" }}
+{{- else }}
+{{- "config.toml" }}
+{{- end }}
+{{- end }}
+
+{{- define "oops.configMountFileName" -}}
+{{- $key := include "oops.configSecretKey" . -}}
+{{- if or (hasSuffix ".yml" $key) (hasSuffix ".yaml" $key) -}}
+application.yml
+{{- else -}}
+config.toml
+{{- end -}}
+{{- end }}
+
 {{- define "oops.databaseDSN" -}}
 {{- if .Values.mysql.enabled }}
 {{- printf "%s:%s@tcp(%s:%d)/%s?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local" .Values.mysql.auth.username .Values.mysql.auth.password (include "oops.mysqlName" .) (int .Values.mysql.service.port) .Values.mysql.auth.database }}

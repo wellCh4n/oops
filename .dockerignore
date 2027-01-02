@@ -20,6 +20,8 @@ web/.env*
 web/*.tsbuildinfo
 web/next-env.d.ts
 
+config/config.toml
 config/application.yml
+docker/config.toml
 docker/application.yml
 docker/.env

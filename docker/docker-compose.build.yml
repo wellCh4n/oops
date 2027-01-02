@@ -29,7 +29,7 @@ services:
       mysql:
         condition: service_healthy
     volumes:
-      - ./application.yml:/app/config/application.yml:ro
+      - ./config.toml:/app/config/config.toml:ro
     restart: unless-stopped
 
   frontend:

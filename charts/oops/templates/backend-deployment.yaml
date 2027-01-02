@@ -104,8 +104,8 @@ spec:
             failureThreshold: 6
           volumeMounts:
             - name: config
-              mountPath: /app/config/application.yml
-              subPath: {{ .Values.config.existingSecretKey | default "application.yml" }}
+              mountPath: /app/config/{{ include "oops.configMountFileName" . }}
+              subPath: {{ include "oops.configSecretKey" . }}
               readOnly: true
           {{- with .Values.backend.resources }}
           resources:
