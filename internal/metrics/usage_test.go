@@ -61,7 +61,7 @@ func (s *usageStubTransport) Query(_ context.Context, _ *domain.Environment, _ c
 }
 
 func usageFixture() (*config.MetricsHistoryConfig, *usageStubTransport, *PrometheusEnvironmentResourceUsageProvider, *domain.Environment) {
-	history := config.Defaults().Oops.Metrics.History
+	history := config.Defaults().Metrics.History
 	history.IntervalSeconds = 30
 	transport := newUsageStubTransport()
 	provider := NewPrometheusEnvironmentResourceUsageProvider(transport, history)

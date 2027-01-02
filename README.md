@@ -89,12 +89,12 @@ kubectl -n oops port-forward svc/oops 8080:80
 Pulls prebuilt images (`ghcr.io/wellch4n/oops-backend:latest` and `ghcr.io/wellch4n/oops-frontend:latest`) with a bundled MySQL 8.4 container:
 
 ```bash
-cp docker/application.yml.example docker/application.yml
-# edit docker/application.yml — change secrets and any optional features
+cp docker/config.toml.example docker/config.toml
+# edit docker/config.toml — change secrets and any optional features
 docker compose -f docker/docker-compose.yml up -d
 ```
 
-Open <http://localhost:8080> and sign in with `admin` / `admin123` (override `oops.admin.password` in `application.yml` or `--set config.admin.password=...` in Helm).
+Open <http://localhost:8080> and sign in with `admin` / `admin123` (override `admin.password` in `config.toml` or `--set config.admin.password=...` in Helm).
 
 <details>
 <summary>Other installation options (build Docker images locally / run from source)</summary>
@@ -107,7 +107,7 @@ Bundled MySQL:
 docker compose -f docker/docker-compose.build.yml up -d --build
 ```
 
-Existing MySQL — edit `database.dsn` in `docker/application.yml` first:
+Existing MySQL — edit `database.dsn` in `docker/config.toml` first:
 
 ```bash
 docker compose -f docker/docker-compose.local.yml up -d --build
@@ -119,7 +119,7 @@ Requires Go 1.27+ and Node.js 22+ with pnpm.
 
 ```bash
 # Backend
-cp config/application.yml.example config/application.yml
+cp config/config.toml.example config/config.toml
 go run ./cmd/oops
 
 # Frontend

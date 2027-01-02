@@ -33,7 +33,7 @@ const memoryBody = `{"status":"success","data":{"resultType":"matrix","result":[
 ]}}`
 
 func historyFixture() (*config.MetricsHistoryConfig, *historyStubTransport, *PrometheusPodMetricHistoryProvider, *domain.Environment) {
-	history := config.Defaults().Oops.Metrics.History
+	history := config.Defaults().Metrics.History
 	history.IntervalSeconds = 30
 	transport := &historyStubTransport{}
 	provider := NewPrometheusPodMetricHistoryProvider(transport, history)
@@ -168,7 +168,7 @@ func TestNamesThatCouldBreakOutOfALabelMatcherAreRejected(t *testing.T) {
 }
 
 func TestTheBackendAddressDefaultsToWhereKubePrometheusStackInstallsItself(t *testing.T) {
-	backend := config.Defaults().Oops.Metrics.History.Backend
+	backend := config.Defaults().Metrics.History.Backend
 	if got := backendDescribe(backend); got != "monitoring/prometheus-operated:9090" {
 		t.Fatalf("describe = %s", got)
 	}

@@ -41,7 +41,7 @@ func run() error {
 		configPathFlag string
 		portFlag       int
 	)
-	flag.StringVar(&configPathFlag, "config", "", "Path to application.yml")
+	flag.StringVar(&configPathFlag, "config", "", "Path to config file (config.toml or legacy application.yml)")
 	flag.IntVar(&portFlag, "port", 0, "HTTP server listen port (overrides config)")
 	flag.Parse()
 
@@ -64,6 +64,11 @@ func run() error {
 	}
 	if err := cfg.ValidatePipelineCache(); err != nil {
 		return err
+	}
+	if config.IsLegacyYAMLPath(resolvedConfigPath) {
+		slog.Warn("Loaded legacy YAML configuration; please migrate to config.toml",
+			"config", resolvedConfigPath,
+		)
 	}
 	slog.Info("Loaded OOPS configuration",
 		"config", resolvedConfigPath,
@@ -92,11 +97,11 @@ func run() error {
 	defer func() { _ = lockRegistry.Close() }()
 
 	// Crypto & JWT
-	cipher, err := crypto.NewCipher(cfg.Oops.Crypto.SecretKey)
+	cipher, err := crypto.NewCipher(cfg.Crypto.SecretKey)
 	if err != nil {
 		return fmt.Errorf("init crypto cipher: %w", err)
 	}
-	jwtManager, err := crypto.NewJWTManager(cfg.Oops.JWT.Secret, cfg.JWTExpiration())
+	jwtManager, err := crypto.NewJWTManager(cfg.JWT.Secret, cfg.JWTExpiration())
 	if err != nil {
 		return fmt.Errorf("init jwt manager: %w", err)
 	}
@@ -112,32 +117,32 @@ func run() error {
 	alertStateRepo := store.NewAlertStateRepository(db)
 
 	// External infrastructure adapters
-	objStorage := storage.NewS3ObjectStorage(cfg.Oops.ObjectStorage)
+	objStorage := storage.NewS3ObjectStorage(cfg.ObjectStorage)
 	gitGW := gitclient.NewGoGitRepositoryGateway()
 	registryValidator := registry.NewValidator()
 
 	promTransport := metrics.NewAPIServerProxyPrometheusTransport()
-	metricHistoryProvider := metrics.NewPrometheusPodMetricHistoryProvider(promTransport, cfg.Oops.Metrics.History)
-	resourceUsageProvider := metrics.NewPrometheusEnvironmentResourceUsageProvider(promTransport, cfg.Oops.Metrics.History)
-	resourceAlertProbe := metrics.NewPrometheusResourceAlertProbe(promTransport, cfg.Oops.Metrics.History)
+	metricHistoryProvider := metrics.NewPrometheusPodMetricHistoryProvider(promTransport, cfg.Metrics.History)
+	resourceUsageProvider := metrics.NewPrometheusEnvironmentResourceUsageProvider(promTransport, cfg.Metrics.History)
+	resourceAlertProbe := metrics.NewPrometheusResourceAlertProbe(promTransport, cfg.Metrics.History)
 
 	// Kubernetes client-go pool, gateways, and informers
 	k8sPool := kubernetes.NewClientPool()
 	defer func() { _ = k8sPool.Close() }()
 
-	k8sGW := kubernetes.NewGateway(k8sPool, cfg.Oops, objStorage, registryValidator.IsValid)
+	k8sGW := kubernetes.NewGateway(k8sPool, *cfg, objStorage, registryValidator.IsValid)
 	defer func() { _ = k8sGW.Close() }()
 	k8sGW.Informers.SetLockRegistry(lockRegistry)
 
 	sandboxGW := kubernetes.NewSandboxGateway(k8sGW)
 
 	// External auth & messaging (Feishu)
-	feishuAuth := feishu.NewAuthStrategy(cfg.Oops.Feishu, extAccountRepo, userRepo, jwtManager)
-	feishuMsg := feishu.NewMessageStrategy(cfg.Oops.Feishu, extAccountRepo)
+	feishuAuth := feishu.NewAuthStrategy(cfg.Feishu, extAccountRepo, userRepo, jwtManager)
+	feishuMsg := feishu.NewMessageStrategy(cfg.Feishu, extAccountRepo)
 
 	// Core services
 	userService := service.NewUserService(userRepo)
-	if err := userService.EnsureDefaultAdmin(ctx, cfg.Oops.Admin.Password); err != nil {
+	if err := userService.EnsureDefaultAdmin(ctx, cfg.Admin.Password); err != nil {
 		return fmt.Errorf("ensure default admin: %w", err)
 	}
 
@@ -178,12 +183,12 @@ func run() error {
 	nodeService := service.NewNodeService(envRepo, k8sGW)
 	saService := service.NewServiceAccountService(envRepo, k8sGW)
 	gitBranchService := service.NewGitBranchService(appRepo, envRepo, gitGW)
-	podFSService := service.NewPodFileSystemService(envRepo, k8sGW, cfg.Oops.PodFilesystem)
-	metricHistoryService := service.NewPodMetricHistoryService(metricHistoryProvider, envRepo, cfg.Oops.Metrics.History)
+	podFSService := service.NewPodFileSystemService(envRepo, k8sGW, cfg.PodFilesystem)
+	metricHistoryService := service.NewPodMetricHistoryService(metricHistoryProvider, envRepo, cfg.Metrics.History)
 	resourceUsageService := service.NewResourceUsageService(envRepo, appRepo, userService, resourceUsageProvider, k8sGW)
-	ideService := service.NewIDEService(cfg.Oops.IDE.Enabled, envRepo, appRepo, k8sGW)
-	staticAssetService := service.NewStaticAssetService(objStorage, cfg.Oops.ObjectStorage)
-	sandboxService := service.NewSandboxService(envRepo, sandboxGW, userService, cfg.Oops.Sandbox)
+	ideService := service.NewIDEService(cfg.IDE.Enabled, envRepo, appRepo, k8sGW)
+	staticAssetService := service.NewStaticAssetService(objStorage, cfg.ObjectStorage)
+	sandboxService := service.NewSandboxService(envRepo, sandboxGW, userService, cfg.Sandbox)
 
 	// Wire K8s informer live StatefulSet reverse-sync -> DB
 	k8sGW.SetOnStatefulSetSync(func(syncCtx context.Context, syncEvent kubernetes.StatefulSetSync) error {
@@ -258,12 +263,12 @@ func run() error {
 	scheduledRestartJob.Start(ctx)
 
 	resourceAlertJob := scheduler.NewResourceAlertScanJob(
-		appRepo, envRepo, alertStateRepo, resourceAlertProbe, cfg.Oops.Metrics.Alert, lockRegistry, notifier,
+		appRepo, envRepo, alertStateRepo, resourceAlertProbe, cfg.Metrics.Alert, lockRegistry, notifier,
 	)
 	resourceAlertJob.Start(ctx)
 
 	// Start optional inbound Feishu event long connection (opt-in)
-	feishuEvents := feishu.NewEventClient(cfg.Oops.Feishu, func(ev domain.ExternalUserDeactivatedEvent) {
+	feishuEvents := feishu.NewEventClient(cfg.Feishu, func(ev domain.ExternalUserDeactivatedEvent) {
 		evCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		service.HandleExternalUserDeactivated(evCtx, ev, extAccountRepo, userService)
@@ -280,7 +285,7 @@ func run() error {
 		Deployments:   deploymentService,
 		Pipelines:     pipelineService,
 		ObjectStorage: objStorage,
-		AgentPrompt:   cfg.Oops.Agent.Prompt,
+		AgentPrompt:   cfg.Agent.Prompt,
 		UserIDFromContext: func(c context.Context) (string, bool) {
 			p, ok := httpapi.PrincipalFromContext(c)
 			return p.UserID, ok

@@ -24,7 +24,7 @@ func (s *alertStubTransport) Query(context.Context, *domain.Environment, config.
 }
 
 func alertFixture() (*config.MetricsHistoryConfig, *alertStubTransport, *PrometheusResourceAlertProbe, *domain.Environment) {
-	history := config.Defaults().Oops.Metrics.History
+	history := config.Defaults().Metrics.History
 	history.IntervalSeconds = 30
 	transport := &alertStubTransport{response: `{"status":"success","data":{"resultType":"vector","result":[]}}`}
 	probe := NewPrometheusResourceAlertProbe(transport, history)

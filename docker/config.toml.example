@@ -1,0 +1,149 @@
+# ==============================================================================
+# Core Configuration
+# ==============================================================================
+
+[server]
+port = 8080
+
+[logging]
+level = "info"   # debug, info, warn, error
+format = "text"  # text, json
+
+[database]
+# Standard go-sql-driver/mysql DSN. Timezone is handled by the driver via `loc=...`
+# (e.g. loc=Local, loc=UTC, or loc=Asia%2FShanghai).
+# ----- Scenario A: docker-compose.yml (bundled mysql via compose network) -----
+dsn = "oops:oops@tcp(mysql:3306)/oops?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local"
+# ----- Scenario B: docker-compose.local.yml (external mysql on host) -----
+# dsn = "<your_user>:<your_password>@tcp(host.docker.internal:3306)/oops?charset=utf8mb4&collation=utf8mb4_unicode_ci&parseTime=true&loc=Local"
+max_open_conns = 25
+max_idle_conns = 10
+conn_max_lifetime = "30m"
+
+[admin]
+password = "admin123"
+
+[jwt]
+secret = "oops-jwt-secret-key-please-change-in-production-must-be-at-least-32-chars"
+expiration = 604_800_000  # 7 days in milliseconds
+
+[crypto]
+secret_key = "oops-crypto-secret-key-please-change-in-production"
+
+[ingress]
+cert_resolver = "letsencrypt-prod"
+
+
+# ==============================================================================
+# Optional Features & Tuning (uncomment to override defaults)
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Pipeline
+# ------------------------------------------------------------------------------
+# [pipeline.image]
+# clone = "alpine/git:v2.49.0"
+# zip = "alpine/curl:8.17.0"
+# push = "quay.io/buildah/stable:v1.43.1"
+# unzip_excludes = [
+#   ".git/*",
+#   "*/.git/*",
+#   "node_modules/*",
+#   "*/node_modules/*",
+#   "__MACOSX",
+#   "__MACOSX/*",
+#   "*/__MACOSX",
+#   "*/__MACOSX/*",
+#   ".DS_Store",
+#   "*/.DS_Store",
+# ]
+#
+# # Registry mirrors (keys containing dots must be quoted in TOML)
+# [pipeline.image.registry_mirrors]
+# "docker.io" = "docker.m.daocloud.io"
+#
+# [pipeline.cache]
+# enabled = false
+# repository = "oops-build-cache"
+# ttl = "168h"
+
+# ------------------------------------------------------------------------------
+# Metrics & Resource Alerts
+# ------------------------------------------------------------------------------
+# [metrics.history]
+# interval_seconds = 30
+# max_range_hours = 24
+#
+# [metrics.history.backend]
+# namespace = "monitoring"          # Leave blank to hide usage charts
+# service_name = "prometheus-operated"
+# port = 9090
+#
+# [metrics.alert]
+# enabled = false
+# repeat_interval_minutes = 30
+#
+# [metrics.alert.cpu]
+# threshold_percent = 95
+# sustained_minutes = 10
+#
+# [metrics.alert.memory]
+# threshold_percent = 90
+# sustained_minutes = 5
+
+# ------------------------------------------------------------------------------
+# Pod Filesystem Limits
+# ------------------------------------------------------------------------------
+# [pod_filesystem]
+# max_download_size_bytes = 52_428_800  # 50 MiB
+# max_upload_size_bytes = 52_428_800    # 50 MiB
+# max_edit_size_bytes = 1_048_576       # 1 MiB
+
+# ------------------------------------------------------------------------------
+# Feishu (Lark) Integration
+# ------------------------------------------------------------------------------
+# [feishu]
+# enabled = false
+# app_id = "cli_xxx"
+# app_secret = "xxx"
+# redirect_uri = "http://localhost:3000/auth/feishu/callback"
+# sync_user_deactivation = false
+
+# ------------------------------------------------------------------------------
+# Online IDE (code-server)
+# ------------------------------------------------------------------------------
+# [ide]
+# enabled = false
+# https = false
+# domain = "ide.k8s.example.com"
+# image = "codercom/code-server:4.112.0-39"
+# middlewares = ["code-server-csp-fix", "code-server-oss-redirect"]
+
+# ------------------------------------------------------------------------------
+# Object Storage (S3-compatible, for ZIP source uploads & static assets)
+# ------------------------------------------------------------------------------
+# [object_storage]
+# enabled = false
+# endpoint = "https://s3.oss-cn-hangzhou.aliyuncs.com"
+# region = "cn-hangzhou"
+# bucket = "oops-build-sources"
+# access_key = ""
+# secret_key = ""
+# path_style_access = false
+# key_prefix = "build-sources"
+# asset_key_prefix = "oops-assets"
+# asset_base_url = ""
+# upload_url_expiration_seconds = 900
+# download_url_expiration_seconds = 1800
+# max_file_size_bytes = 524_288_000     # 500 MiB
+
+# ------------------------------------------------------------------------------
+# Sandbox & Agent
+# ------------------------------------------------------------------------------
+# [sandbox]
+# images = ["python:3.12-slim", "node:20-slim"]
+#
+# [agent]
+# prompt = """
+# Optional free-form platform prompt injected into MCP and Skill CLI.
+# """

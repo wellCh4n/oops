@@ -89,12 +89,12 @@ kubectl -n oops port-forward svc/oops 8080:80
 拉取预构建镜像（`ghcr.io/wellch4n/oops-backend:latest` 与 `ghcr.io/wellch4n/oops-frontend:latest`）并附带 MySQL 8.4：
 
 ```bash
-cp docker/application.yml.example docker/application.yml
-# 编辑 docker/application.yml — 修改密钥及可选功能配置
+cp docker/config.toml.example docker/config.toml
+# 编辑 docker/config.toml — 修改密钥及可选功能配置
 docker compose -f docker/docker-compose.yml up -d
 ```
 
-打开 <http://localhost:8080>，使用默认管理员账号 `admin` / `admin123` 登录（可在 `application.yml` 中修改 `oops.admin.password`，或在 Helm 中通过 `--set config.admin.password=...` 覆盖）。
+打开 <http://localhost:8080>，使用默认管理员账号 `admin` / `admin123` 登录（可在 `config.toml` 中修改 `admin.password`，或在 Helm 中通过 `--set config.admin.password=...` 覆盖）。
 
 <details>
 <summary>其他部署方式（本地构建 Docker 镜像 / 从源码运行）</summary>
@@ -107,7 +107,7 @@ docker compose -f docker/docker-compose.yml up -d
 docker compose -f docker/docker-compose.build.yml up -d --build
 ```
 
-已有 MySQL — 先修改 `docker/application.yml` 中的 `database.dsn` 配置：
+已有 MySQL — 先修改 `docker/config.toml` 中的 `database.dsn` 配置：
 
 ```bash
 docker compose -f docker/docker-compose.local.yml up -d --build
@@ -119,7 +119,7 @@ docker compose -f docker/docker-compose.local.yml up -d --build
 
 ```bash
 # 后端
-cp config/application.yml.example config/application.yml
+cp config/config.toml.example config/config.toml
 go run ./cmd/oops
 
 # 前端

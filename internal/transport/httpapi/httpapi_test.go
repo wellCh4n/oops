@@ -155,7 +155,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Fatalf("jwt: %v", err)
 	}
 	cfg := config.Defaults()
-	cfg.Oops.Agent.Prompt = "hello \"agent\""
+	cfg.Agent.Prompt = "hello \"agent\""
 	router := NewRouter(Deps{
 		Config:   cfg,
 		JWT:      jwt,

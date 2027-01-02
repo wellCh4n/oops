@@ -72,7 +72,7 @@ helm uninstall oops --namespace oops
 | `mysql.persistence.enabled` | Enable PVC for bundled MySQL | `true` |
 | `mysql.persistence.size` | PVC size for bundled MySQL | `10Gi` |
 | `externalDatabase.dsn` | External MySQL DSN (required when `mysql.enabled=false`) | `""` |
-| `config.existingSecret` | Pre-created Secret containing `application.yml` | `""` |
+| `config.existingSecret` | Pre-created Secret containing `config.toml` or legacy `application.yml` | `""` |
 | `config.admin.password` | Initial `admin` bootstrap password | `admin123` |
 | `config.jwt.secret` | JWT signing key (auto-generated if empty, min 32 chars) | `""` |
 | `config.crypto.secretKey` | Encryption key for cluster tokens (auto-generated if empty) | `""` |

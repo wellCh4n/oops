@@ -223,7 +223,7 @@ type DownloadURLResolver interface {
 type Gateway struct {
 	Pool              *ClientPool
 	Informers         *InformerManager
-	Config            config.OopsConfig
+	Config            config.Config
 	Storage           DownloadURLResolver
 	ValidateImageRepo ImageRepoValidator
 }
@@ -231,7 +231,7 @@ type Gateway struct {
 // NewGateway starts informers lazily. Call Informers.Reconcile at startup
 // to monitor changes in environments that have not served a request yet.
 // The caller owns pool and closes it after closing the gateway.
-func NewGateway(pool *ClientPool, cfg config.OopsConfig, storage DownloadURLResolver, validate ImageRepoValidator) *Gateway {
+func NewGateway(pool *ClientPool, cfg config.Config, storage DownloadURLResolver, validate ImageRepoValidator) *Gateway {
 	return &Gateway{
 		Pool:              pool,
 		Informers:         NewInformerManager(pool),

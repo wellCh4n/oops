@@ -133,12 +133,12 @@ func TestUserServiceDeactivateProtectsLastAdmin(t *testing.T) {
 
 func TestFeatureServiceAndSandboxRuntimes(t *testing.T) {
 	cfg := config.Defaults()
-	cfg.Oops.Feishu.Enabled = true
-	cfg.Oops.IDE.Enabled = true
-	cfg.Oops.IDE.Domain = "ide.example.com"
-	cfg.Oops.IDE.HTTPS = true
-	cfg.Oops.ObjectStorage.Enabled = true
-	cfg.Oops.Sandbox.Images = []string{"python:3.12-slim", "node:20-slim"}
+	cfg.Feishu.Enabled = true
+	cfg.IDE.Enabled = true
+	cfg.IDE.Domain = "ide.example.com"
+	cfg.IDE.HTTPS = true
+	cfg.ObjectStorage.Enabled = true
+	cfg.Sandbox.Images = []string{"python:3.12-slim", "node:20-slim"}
 
 	fv := NewFeatureService(cfg).GetFeatures()
 	assert.True(t, fv.Feishu)
@@ -148,7 +148,7 @@ func TestFeatureServiceAndSandboxRuntimes(t *testing.T) {
 	assert.True(t, fv.IDEHTTPS)
 	assert.True(t, fv.ObjectStorage)
 
-	sb := NewSandboxService(nil, nil, nil, cfg.Oops.Sandbox)
+	sb := NewSandboxService(nil, nil, nil, cfg.Sandbox)
 	runtimes := sb.ListRuntimes()
 	assert.Equal(t, []string{"alpine-mate", "node:20-slim", "python:3.12-slim"}, runtimes)
 }

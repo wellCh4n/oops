@@ -214,12 +214,12 @@ services:
         condition: service_healthy
     volumes:
       - ${OOPS_BIN:-../../build/oops-linux}:/app/oops:ro
-      - ./application.yml:/app/application.yml:ro
+      - ./config.toml:/app/config.toml:ro
     environment:
       TZ: ${OOPS_TZ:-UTC}
     command: >
       /bin/sh -c "apk add --no-cache tzdata ca-certificates >/dev/null 2>&1 || true;
-      exec /app/oops --config=/app/application.yml --port=8080"
+      exec /app/oops --config=/app/config.toml --port=8080"
     ports:
       - "127.0.0.1:${OOPS_TEST_BACKEND_PORT:-8080}:8080"
     # No healthcheck here on purpose. The minimal alpine image ships no curl;

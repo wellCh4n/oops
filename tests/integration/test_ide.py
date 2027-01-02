@@ -1,6 +1,6 @@
 """The IDE endpoints, with the IDE feature switched off.
 
-`oops.ide.enabled` is `false` in `tests/integration/application.yml`, and that is
+`ide.enabled` is `false` in `tests/integration/config.toml`, and that is
 deliberate: a code-server instance is a long-lived pod with a domain of its own,
 so enabling it would make every run depend on ingress and DNS that the kind
 fixture does not provide.
@@ -66,7 +66,7 @@ def test_the_feature_flag_reports_the_ide_off(client):
         f"the IDE section on it and would fall back to hiding it forever")
     assert features["ide"] is False, (
         "the features endpoint reports the IDE as enabled, but "
-        "tests/integration/application.yml sets oops.ide.enabled=false — the "
+        "tests/integration/config.toml sets ide.enabled=false — the "
         "flag is not being read from configuration")
     # Documented, not endorsed: the host and scheme fields stay in the payload
     # when the feature is off, with the host null rather than the configured
