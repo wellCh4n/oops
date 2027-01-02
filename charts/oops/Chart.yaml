@@ -2,8 +2,8 @@ apiVersion: v2
 name: oops
 description: A Kubernetes PaaS where humans and AI Agents are equal first-class operators.
 type: application
-version: 3.0.3
-appVersion: "3.0.3"
+version: 3.0.4
+appVersion: "3.0.4"
 home: https://github.com/wellCh4n/oops
 icon: https://raw.githubusercontent.com/wellCh4n/oops/main/web/public/icon.png
 keywords:
