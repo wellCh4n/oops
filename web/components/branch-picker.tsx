@@ -5,7 +5,11 @@ import { Check, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { getApplicationBranches, type GitBranch } from "@/lib/api/applications"
+import {
+  getApplicationBranchCommit,
+  getApplicationBranches,
+  type GitBranch,
+} from "@/lib/api/applications"
 import { useLanguage } from "@/contexts/language-context"
 
 interface BranchPickerProps {
@@ -78,10 +82,13 @@ export function BranchPicker({
   const [activeRequestId, setActiveRequestId] = React.useState(0)
   const [settledRequestId, setSettledRequestId] = React.useState(0)
   const loading = activeRequestId > settledRequestId
+  const [loadingCommitKey, setLoadingCommitKey] = React.useState<string | null>(null)
   const [failed, setFailed] = React.useState(false)
   const [highlight, setHighlight] = React.useState(-1)
   const containerRef = React.useRef<HTMLDivElement>(null)
   const requestIdRef = React.useRef(0)
+  const commitRequestIdRef = React.useRef(0)
+  const resolvedCommitKeysRef = React.useRef<Set<string>>(new Set())
 
   // Branches are environment-scoped (the git credential lives on the environment), so anything
   // fetched for a previous environment is dropped.
@@ -105,15 +112,30 @@ export function BranchPicker({
     return () => document.removeEventListener("mousedown", handlePointerDown)
   }, [open])
 
-  const loadBranches = React.useCallback(async () => {
+  const loadBranches = React.useCallback(async (commitBranch?: string) => {
     if (!env) return
     const requestId = ++requestIdRef.current
+    const requestedBranch = commitLabel ? commitBranch?.trim() : undefined
     setActiveRequestId(requestId)
     setFailed(false)
     try {
-      const response = await getApplicationBranches(namespace, applicationName, env)
+      const response = await getApplicationBranches(namespace, applicationName, env, requestedBranch)
       if (requestIdRef.current !== requestId) return
-      setBranches(response.data ?? [])
+      const nextBranches = response.data ?? []
+      // Invalidate any stale per-branch commit fetch started against an earlier branch snapshot.
+      commitRequestIdRef.current += 1
+      setLoadingCommitKey(null)
+      const resolved = new Set<string>()
+      for (const branch of nextBranches) {
+        if (
+          branch.commitMessage != null ||
+          (requestedBranch && branch.name === requestedBranch)
+        ) {
+          resolved.add(`${branchScopeKey}|${branch.name}@${branch.commitId}`)
+        }
+      }
+      resolvedCommitKeysRef.current = resolved
+      setBranches(nextBranches)
     } catch {
       if (requestIdRef.current !== requestId) return
       setBranches([])
@@ -121,10 +143,10 @@ export function BranchPicker({
     } finally {
       setSettledRequestId((prev) => Math.max(prev, requestId))
     }
-  }, [namespace, applicationName, env])
+  }, [namespace, applicationName, env, commitLabel, branchScopeKey])
 
   const triggerInitialLoad = React.useEffectEvent(() => {
-    void loadBranches()
+    void loadBranches(value)
   })
 
   // Load once per environment so the commit next to the input shows without opening the list.
@@ -136,6 +158,7 @@ export function BranchPicker({
     return () => {
       clearTimeout(timer)
       requestIdRef.current += 1
+      commitRequestIdRef.current += 1
     }
   }, [env, disabled, namespace, applicationName])
 
@@ -143,11 +166,55 @@ export function BranchPicker({
     if (disabled) return
     setOpen(true)
     setHighlight(-1)
-    // The backend caches for a minute, so refetching on every open is what keeps the list fresh.
-    loadBranches()
+    // Skip duplicate fetch if a branch request is already in flight; otherwise refresh live
+    // from the remote so freshly pushed commits show up immediately.
+    if (!loading) {
+      void loadBranches(value)
+    }
   }
 
   const { exact, matches } = filterBranches(branches, value)
+  const exactBranchName = exact?.name ?? ""
+  const exactCommitId = exact?.commitId ?? ""
+  const exactCommitKey = exactBranchName ? `${branchScopeKey}|${exactBranchName}@${exactCommitId}` : ""
+  const commitLoading = Boolean(exactCommitKey && loadingCommitKey === exactCommitKey)
+
+  const loadSelectedCommit = React.useEffectEvent(async (branchName: string, commitKey: string) => {
+    if (!env) return
+    const requestId = ++commitRequestIdRef.current
+    setLoadingCommitKey(commitKey)
+    try {
+      const response = await getApplicationBranchCommit(namespace, applicationName, env, branchName)
+      if (commitRequestIdRef.current !== requestId) return
+      resolvedCommitKeysRef.current.add(commitKey)
+      const detail = response.data
+      if (detail) {
+        resolvedCommitKeysRef.current.add(`${branchScopeKey}|${detail.name}@${detail.commitId}`)
+        setBranches((prev) =>
+          prev.map((item) => (item.name === detail.name ? detail : item))
+        )
+      }
+    } catch {
+      if (commitRequestIdRef.current !== requestId) return
+      // Mark attempted for this commit snapshot so failed remotes degrade to SHA without looping.
+      resolvedCommitKeysRef.current.add(commitKey)
+    } finally {
+      if (commitRequestIdRef.current === requestId) {
+        setLoadingCommitKey(null)
+      }
+    }
+  })
+
+  // Fetch commit metadata on demand when switching to a branch whose commit wasn't loaded yet.
+  React.useEffect(() => {
+    if (!commitLabel || !env || disabled || loading || !exactBranchName || !exactCommitKey) {
+      return
+    }
+    if (resolvedCommitKeysRef.current.has(exactCommitKey)) {
+      return
+    }
+    void loadSelectedCommit(exactBranchName, exactCommitKey)
+  }, [commitLabel, env, disabled, loading, exactBranchName, exactCommitKey])
 
   const commit = (branch: GitBranch) => {
     onValueChange(branch.name)
@@ -199,7 +266,12 @@ export function BranchPicker({
         />
       )}
       {commitLabel && (
-        <BranchCommitSummary commitLabel={commitLabel} loading={loading} exact={exact} />
+        <BranchCommitSummary
+          commitLabel={commitLabel}
+          loading={loading}
+          commitLoading={commitLoading}
+          exact={exact}
+        />
       )}
     </div>
   )
@@ -274,15 +346,21 @@ function BranchDropdown({
 interface BranchCommitSummaryProps {
   commitLabel: string
   loading: boolean
+  commitLoading: boolean
   exact: GitBranch | null
 }
 
-function BranchCommitSummary({ commitLabel, loading, exact }: BranchCommitSummaryProps) {
+function BranchCommitSummary({ commitLabel, loading, commitLoading, exact }: BranchCommitSummaryProps) {
   return (
     <p className="mt-2 flex h-4 min-w-0 items-center gap-1 text-xs text-muted-foreground">
       <span className="shrink-0">{commitLabel}</span>
       {loading ? (
         <Skeleton className="h-3 w-64 max-w-full" />
+      ) : exact && commitLoading ? (
+        <>
+          <span className="shrink-0">{exact.commitId.slice(0, 7)}</span>
+          <Skeleton className="h-3 w-48 max-w-full" />
+        </>
       ) : exact ? (
         <BranchCommitLine branch={exact} className="truncate" />
       ) : (

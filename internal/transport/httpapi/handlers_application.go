@@ -143,12 +143,37 @@ func (h *Handler) listBranches(w http.ResponseWriter, r *http.Request) {
 		writeError(w, missingService("Git branch service"))
 		return
 	}
-	branches, err := h.deps.GitBranches.ListBranches(r.Context(), urlParam(r, "namespace"), urlParam(r, "name"), queryString(r, "environment"))
+	branches, err := h.deps.GitBranches.ListBranches(
+		r.Context(),
+		urlParam(r, "namespace"),
+		urlParam(r, "name"),
+		queryString(r, "environment"),
+		queryString(r, "branch"),
+	)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	writeSuccess(w, branches)
+}
+
+func (h *Handler) getBranchCommit(w http.ResponseWriter, r *http.Request) {
+	if h.deps.GitBranches == nil {
+		writeError(w, missingService("Git branch service"))
+		return
+	}
+	branch, err := h.deps.GitBranches.GetBranchCommit(
+		r.Context(),
+		urlParam(r, "namespace"),
+		urlParam(r, "name"),
+		queryString(r, "environment"),
+		queryString(r, "branch"),
+	)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeSuccess(w, branch)
 }
 
 func (h *Handler) getRuntimeSpec(w http.ResponseWriter, r *http.Request) {

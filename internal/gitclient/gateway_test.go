@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/wellch4n/oops/internal/domain"
 	"golang.org/x/crypto/ssh"
 )
 
-func TestListRemoteBranchesFromTemporaryLocalRepo(t *testing.T) {
+func TestListRemoteBranchesAndOnDemandCommitFromTemporaryLocalRepo(t *testing.T) {
 	repoDir := t.TempDir()
 	repository, err := git.PlainInit(repoDir, false)
 	if err != nil {
@@ -28,26 +29,51 @@ func TestListRemoteBranchesFromTemporaryLocalRepo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("worktree: %v", err)
 	}
-	readme := filepath.Join(repoDir, "README.md")
+	nestedDir := filepath.Join(repoDir, "a", "b", "c")
+	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	readme := filepath.Join(nestedDir, "README.md")
 	if err := os.WriteFile(readme, []byte("hello\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := worktree.Add("README.md"); err != nil {
+	if _, err := worktree.Add("a/b/c/README.md"); err != nil {
 		t.Fatalf("add: %v", err)
 	}
 	when := time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC)
-	if _, err := worktree.Commit("initial commit", &git.CommitOptions{
+	firstHash, err := worktree.Commit("initial commit", &git.CommitOptions{
 		Author: &object.Signature{Name: "Oops Tester", Email: "tester@example.com", When: when},
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("commit: %v", err)
 	}
 	head, err := repository.Head()
 	if err != nil {
 		t.Fatalf("head: %v", err)
 	}
-	if err := repository.Storer.SetReference(head); err != nil {
-		t.Fatalf("set head: %v", err)
+	defaultBranch := head.Name().Short()
+
+	// Create a second branch with a distinct commit so we can verify commit metadata
+	// is fetched only for the requested branch.
+	if err := worktree.Checkout(&git.CheckoutOptions{
+		Branch: plumbing.NewBranchReferenceName("feature/demo"),
+		Create: true,
+	}); err != nil {
+		t.Fatalf("checkout feature/demo: %v", err)
 	}
+	if err := os.WriteFile(readme, []byte("feature change\n"), 0o644); err != nil {
+		t.Fatalf("write feature: %v", err)
+	}
+	if _, err := worktree.Add("a/b/c/README.md"); err != nil {
+		t.Fatalf("add feature: %v", err)
+	}
+	featureHash, err := worktree.Commit("feature commit", &git.CommitOptions{
+		Author: &object.Signature{Name: "Feature Dev", Email: "dev@example.com", When: when.Add(time.Hour)},
+	})
+	if err != nil {
+		t.Fatalf("commit feature: %v", err)
+	}
+
 	cfg, err := repository.Config()
 	if err != nil {
 		t.Fatalf("config: %v", err)
@@ -58,27 +84,98 @@ func TestListRemoteBranchesFromTemporaryLocalRepo(t *testing.T) {
 	}
 
 	gateway := NewGoGitRepositoryGateway()
-	branches, err := gateway.ListRemoteBranches(context.Background(), &domain.Environment{Name: "prod"}, repoDir)
+	env := &domain.Environment{Name: "prod"}
+
+	// 1. Listing without commitBranch only returns branch names + commit SHAs (no packfile).
+	plainBranches, err := gateway.ListRemoteBranches(context.Background(), env, repoDir, "")
 	if err != nil {
-		t.Fatalf("list: %v", err)
+		t.Fatalf("list plain: %v", err)
 	}
-	if len(branches) == 0 {
-		t.Fatal("expected at least one branch")
+	if len(plainBranches) != 2 {
+		t.Fatalf("expected 2 branches, got %+v", plainBranches)
 	}
-	found := false
-	for _, branch := range branches {
-		if branch.CommitID == "" {
-			t.Fatalf("branch %s missing commit id", branch.Name)
+	for _, b := range plainBranches {
+		if b.CommitID == "" {
+			t.Fatalf("branch %s missing commit id", b.Name)
 		}
-		if branch.CommitMessage != nil && *branch.CommitMessage == "initial commit" {
-			found = true
-			if branch.CommitAuthor == nil || *branch.CommitAuthor != "Oops Tester" {
-				t.Fatalf("author = %v", branch.CommitAuthor)
-			}
+		if b.CommitMessage != nil {
+			t.Fatalf("expected nil commitMessage for %s when commitBranch is empty, got %q", b.Name, *b.CommitMessage)
 		}
 	}
-	if !found {
-		t.Fatalf("branches = %+v", branches)
+
+	// 2. Listing with commitBranch fetches commit metadata only for that branch (via tree:0).
+	branches, err := gateway.ListRemoteBranches(context.Background(), env, repoDir, defaultBranch)
+	if err != nil {
+		t.Fatalf("list with commitBranch: %v", err)
+	}
+	byName := make(map[string]domain.GitBranchView, len(branches))
+	for _, b := range branches {
+		byName[b.Name] = b
+	}
+	mainView := byName[defaultBranch]
+	if mainView.CommitID != firstHash.String() {
+		t.Fatalf("default branch commit = %s, want %s", mainView.CommitID, firstHash)
+	}
+	if mainView.CommitMessage == nil || *mainView.CommitMessage != "initial commit" {
+		t.Fatalf("default branch commitMessage = %v, want 'initial commit'", mainView.CommitMessage)
+	}
+	if mainView.CommitAuthor == nil || *mainView.CommitAuthor != "Oops Tester" {
+		t.Fatalf("default branch author = %v", mainView.CommitAuthor)
+	}
+	featureView := byName["feature/demo"]
+	if featureView.CommitID != featureHash.String() {
+		t.Fatalf("feature branch commit = %s, want %s", featureView.CommitID, featureHash)
+	}
+	if featureView.CommitMessage != nil {
+		t.Fatalf("non-selected branch should not have commitMessage fetched, got %q", *featureView.CommitMessage)
+	}
+
+	// 3. On-demand single-branch commit lookup returns metadata for the requested branch.
+	detail, err := gateway.GetRemoteBranchCommit(context.Background(), env, repoDir, "feature/demo")
+	if err != nil {
+		t.Fatalf("get branch commit: %v", err)
+	}
+	if detail == nil || detail.CommitID != featureHash.String() {
+		t.Fatalf("detail = %+v", detail)
+	}
+	if detail.CommitMessage == nil || *detail.CommitMessage != "feature commit" {
+		t.Fatalf("detail message = %v", detail.CommitMessage)
+	}
+	if detail.CommitAuthor == nil || *detail.CommitAuthor != "Feature Dev" {
+		t.Fatalf("detail author = %v", detail.CommitAuthor)
+	}
+
+	// 4. Missing branch returns (nil, nil).
+	missing, err := gateway.GetRemoteBranchCommit(context.Background(), env, repoDir, "does-not-exist")
+	if err != nil {
+		t.Fatalf("missing branch error: %v", err)
+	}
+	if missing != nil {
+		t.Fatalf("expected nil for missing branch, got %+v", missing)
+	}
+
+	// 5. No cross-call caching: a freshly pushed commit is visible immediately.
+	if err := os.WriteFile(readme, []byte("fresh push\n"), 0o644); err != nil {
+		t.Fatalf("write fresh: %v", err)
+	}
+	if _, err := worktree.Add("a/b/c/README.md"); err != nil {
+		t.Fatalf("add fresh: %v", err)
+	}
+	freshHash, err := worktree.Commit("fresh push commit", &git.CommitOptions{
+		Author: &object.Signature{Name: "Feature Dev", Email: "dev@example.com", When: when.Add(2 * time.Hour)},
+	})
+	if err != nil {
+		t.Fatalf("commit fresh: %v", err)
+	}
+	freshDetail, err := gateway.GetRemoteBranchCommit(context.Background(), env, repoDir, "feature/demo")
+	if err != nil {
+		t.Fatalf("get fresh commit: %v", err)
+	}
+	if freshDetail == nil || freshDetail.CommitID != freshHash.String() {
+		t.Fatalf("freshDetail = %+v, want %s", freshDetail, freshHash)
+	}
+	if freshDetail.CommitMessage == nil || *freshDetail.CommitMessage != "fresh push commit" {
+		t.Fatalf("freshDetail message = %v", freshDetail.CommitMessage)
 	}
 }
 
@@ -94,7 +191,7 @@ func TestSSHURLDetectionAndMissingPrivateKey(t *testing.T) {
 	}
 
 	gateway := NewGoGitRepositoryGateway()
-	_, err := gateway.ListRemoteBranches(context.Background(), &domain.Environment{Name: "prod"}, "git@github.com:org/repo.git")
+	_, err := gateway.ListRemoteBranches(context.Background(), &domain.Environment{Name: "prod"}, "git@github.com:org/repo.git", "")
 	if err == nil {
 		t.Fatal("expected missing private key error")
 	}

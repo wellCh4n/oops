@@ -218,7 +218,8 @@ type SandboxExecutionGateway interface {
 }
 
 type GitRepositoryGateway interface {
-	ListRemoteBranches(ctx context.Context, env *domain.Environment, repositoryURL string) ([]domain.GitBranchView, error)
+	ListRemoteBranches(ctx context.Context, env *domain.Environment, repositoryURL, commitBranch string) ([]domain.GitBranchView, error)
+	GetRemoteBranchCommit(ctx context.Context, env *domain.Environment, repositoryURL, branch string) (*domain.GitBranchView, error)
 }
 
 type ObjectStorage interface {

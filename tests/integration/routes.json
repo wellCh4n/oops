@@ -139,6 +139,12 @@
   },
   {
     "method": "GET",
+    "path": "/api/namespaces/{namespace}/applications/{name}/branches/commit",
+    "key": "GET /api/namespaces/{}/applications/{}/branches/commit",
+    "controller": "mountApplications"
+  },
+  {
+    "method": "GET",
     "path": "/api/namespaces/{namespace}/applications/{name}/build/config",
     "key": "GET /api/namespaces/{}/applications/{}/build/config",
     "controller": "mountApplications"

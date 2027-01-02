@@ -451,6 +451,7 @@ func TestCORSAndRegisteredAPIRoutes(t *testing.T) {
 		{"GET", "/api/namespaces/{namespace}/applications/active-deployments"},
 		{"GET", "/api/namespaces/{namespace}/applications/{name}"},
 		{"GET", "/api/namespaces/{namespace}/applications/{name}/branches"},
+		{"GET", "/api/namespaces/{namespace}/applications/{name}/branches/commit"},
 		{"GET", "/api/namespaces/{namespace}/applications/{name}/build/config"},
 		{"GET", "/api/namespaces/{namespace}/applications/{applicationName}/configmaps"},
 		{"GET", "/api/namespaces/{namespace}/applications/{name}/current-image"},
@@ -537,8 +538,8 @@ func TestCORSAndRegisteredAPIRoutes(t *testing.T) {
 		{"PUT", "/api/users/me/password"},
 		{"PUT", "/api/users/{id}"},
 	}
-	if len(apiRoutes) != 108 {
-		t.Fatalf("expected 108 api routes in fixture, got %d", len(apiRoutes))
+	if len(apiRoutes) != 109 {
+		t.Fatalf("expected 109 api routes in fixture, got %d", len(apiRoutes))
 	}
 	for _, route := range apiRoutes {
 		key := route[0] + " " + route[1]
