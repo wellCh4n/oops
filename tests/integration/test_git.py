@@ -114,6 +114,26 @@ def test_branch_listing_carries_the_tip_commit(client, namespace, application,
             f"{branch['commitId']!r}")
 
 
+def test_branch_commit_detail_is_fetched_on_demand(client, namespace,
+                                                   application, environment,
+                                                   gitea_available):
+    """Single-branch commit lookup returns the tip SHA and best-effort metadata."""
+    client.put_build_config(namespace, application, {
+        "namespace": namespace,
+        "applicationName": application,
+        "sourceType": "GIT",
+        "repository": repository(GITEA_URL, "public-fixture"),
+    })
+
+    detail = client.get(
+        f"/api/namespaces/{namespace}/applications/{application}/branches/commit"
+        f"?environment={environment}&branch=main").data
+
+    assert detail is not None, "main branch commit detail should be returned"
+    assert detail.get("name") == "main"
+    assert detail.get("commitId") and len(detail["commitId"]) >= 7
+
+
 def test_a_private_repository_without_credentials_is_refused(
         client, namespace, application, environment, gitea_available):
     """The failure has to be legible, because this is a common misconfiguration.
